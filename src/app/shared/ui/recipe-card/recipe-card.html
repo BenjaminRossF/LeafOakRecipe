@@ -1,0 +1,23 @@
+<article
+  class="group h-full rounded-2xl border border-sage/40 bg-surface shadow-[var(--shadow-card)] transition duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-[var(--shadow-card-hover)]"
+>
+  <a
+    [routerLink]="['/recipes', recipe().id]"
+    class="flex h-full flex-col gap-2 border-l-[3px] border-l-moss p-5 text-inherit no-underline"
+  >
+    <div class="flex items-baseline justify-between gap-3 text-xs font-semibold tracking-wide text-ink-muted">
+      <span>{{ recipe().ingredients.length }} ingredients</span>
+      <span class="font-sans tabular-nums text-ink">
+        {{ recipe().price | currency: 'USD' : 'symbol-narrow' : '1.2-2' }}
+      </span>
+    </div>
+
+    <h2 class="font-display text-lg font-semibold leading-snug tracking-tight text-ink line-clamp-2 group-hover:text-moss-deep">
+      {{ recipe().name }}
+    </h2>
+
+    <p class="text-sm leading-relaxed text-ink-muted line-clamp-3">
+      {{ recipe().description }}
+    </p>
+  </a>
+</article>
