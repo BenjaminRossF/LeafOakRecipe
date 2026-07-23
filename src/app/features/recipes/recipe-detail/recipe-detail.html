@@ -1,0 +1,82 @@
+<div>
+  <a
+    routerLink="/recipes"
+    class="inline-flex min-h-11 items-center text-sm font-semibold text-moss hover:text-moss-deep"
+  >
+    &leftarrow; Recipes
+  </a>
+
+  <div class="mt-6" [attr.aria-busy]="recipeResource.isLoading()">
+    @if (recipeResource.isLoading()) {
+      <p class="sr-only">Loading recipe…</p>
+      <div class="space-y-4" aria-hidden="true">
+        <div class="h-10 w-2/3 animate-pulse rounded bg-cream-deep"></div>
+        <div class="h-4 w-1/4 animate-pulse rounded bg-cream-deep"></div>
+        <div class="h-24 w-full animate-pulse rounded bg-cream-deep"></div>
+      </div>
+    } @else if (recipeResource.error()) {
+      <div class="rounded-2xl border border-danger/30 bg-surface p-6" role="alert">
+        <h1 class="font-display text-2xl font-semibold text-ink">Couldn't load this recipe.</h1>
+        <a
+          routerLink="/recipes"
+          class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
+        >
+          Browse recipes
+        </a>
+      </div>
+    } @else if (!recipeResource.value()) {
+      <div class="rounded-2xl border border-sage/40 bg-surface p-6">
+        <h1 class="font-display text-2xl font-semibold text-ink">
+          That recipe isn't in the pantry.
+        </h1>
+        <a
+          routerLink="/recipes"
+          class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
+        >
+          Browse recipes
+        </a>
+      </div>
+    } @else {
+      @let recipe = recipeResource.value()!;
+
+      <div class="md:grid md:grid-cols-5 md:gap-10">
+        <div class="md:col-span-3">
+          <h1 class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+            {{ recipe.name }}
+          </h1>
+          <p class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-ink-muted">
+            <span class="text-base font-semibold tabular-nums text-ink">
+              {{ recipe.price | currency: 'USD' : 'symbol-narrow' : '1.2-2' }}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{{ recipe.ingredients.length }} ingredients</span>
+          </p>
+          <p class="mt-6 max-w-xl text-base leading-relaxed text-ink">
+            {{ recipe.description }}
+          </p>
+        </div>
+
+        <aside
+          class="mt-10 md:col-span-2 md:mt-0 md:sticky md:top-24 md:self-start"
+          aria-labelledby="ingredients-heading"
+        >
+          <div class="rounded-2xl border border-sage/40 bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 id="ingredients-heading" class="font-display text-lg font-semibold text-ink">
+              Ingredients
+            </h2>
+            <ul class="mt-4 max-h-[min(28rem,60vh)] space-y-2 overflow-y-auto">
+              @for (ing of recipe.ingredients; track ing.name) {
+                <li
+                  class="flex items-baseline justify-between gap-4 border-b border-sage/30 py-2 text-sm last:border-0"
+                >
+                  <span class="text-ink">{{ ing.name }}</span>
+                  <span class="shrink-0 tabular-nums text-ink-muted">{{ ing.quantity }}</span>
+                </li>
+              }
+            </ul>
+          </div>
+        </aside>
+      </div>
+    }
+  </div>
+</div>
