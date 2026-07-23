@@ -1,3 +1,53 @@
-/* You can add global styles to this file, and also import other style files */
-
 @import 'tailwindcss';
+
+@theme {
+  --color-cream: #faf8f5;
+  --color-cream-deep: #f0ebe3;
+  --color-ink: #2c2416;
+  --color-ink-muted: #5c5346;
+  --color-moss: #3f5c45;
+  --color-moss-deep: #2a3d30;
+  --color-sage: #a8b5a0;
+  --color-leaf: #5b8a62;
+  --color-danger: #8b3a2f;
+  --color-surface: #fffcf8;
+
+  --font-display: 'Bitter', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Source Sans 3', system-ui, sans-serif;
+
+  --shadow-card: 0 1px 2px rgb(44 36 22 / 0.06), 0 4px 12px rgb(44 36 22 / 0.04);
+  --shadow-card-hover: 0 2px 4px rgb(44 36 22 / 0.08), 0 8px 20px rgb(44 36 22 / 0.08);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-leaf);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
