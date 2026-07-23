@@ -1,14 +1,3 @@
----
-description: Surf in internet a group of pages and generates a skill in a single directory
-mode: primary
-temperature: 0.3
-tools:
-  bash: true
-  write: true
-  edit: true
-  bash: true
-  skill: true
----
 # Context Plan
 
 You are the orquestrator of a sub agent team. You have to make the following actions when you are invoke:
