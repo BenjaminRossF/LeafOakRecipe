@@ -6,9 +6,9 @@
 
 **Architecture:** Extend the existing `RecipeApi` port with a `create()` method. A new lazy page `RecipeForm` (default export) hosts an Angular Signal Form (`form()` + `[formField]`) bound to a `WritableSignal<NewRecipe>`. The form submits to `RECIPE_API.create()`, which currently logs the payload to the console (backend not ready) and returns a `Recipe` with a generated id. On success, the user is redirected to `/recipes/:id` so they immediately see the freshly created recipe.
 
-**Tech Stack:** Angular 22 (standalone-by-default, signals, `resource()`, native control flow), **Angular Signal Forms** (`form`, `[formField]`, `required`, `min`, `maxLength` from `@angular/forms/signals`), `RECIPE_API` injection token, Tailwind v4 utilities, Vitest, `RouterTestingHarness`.
+**Tech Stack:** Angular 22 (standalone-by-default, signals, `resource()`, native control flow), **Angular Signal Forms** (`form`, `[formField]` via the `FormField` directive, `required`, `min`, `maxLength`, `applyEach`, `submit` from `@angular/forms/signals`), `RECIPE_API` injection token, Tailwind v4 utilities, Vitest, `RouterTestingHarness`.
 
-> **Note on Signal Forms availability:** Signal Forms are a relatively new Angular API. The implementer should verify `@angular/forms/signals` is importable on the project's installed Angular 22 build (Task 6 Step 1.5) before writing the component. If the package is missing, fall back to Reactive Forms and re-introduce `RecipeFormGroup` / `IngredientFormGroup` types in the feature directory.
+> **Note on Signal Forms availability:** Task 3 is a verification step that confirms the actual installed API surface matches what this plan assumes. The reference block at the end of Task 3 documents the real Angular 22.0.7 API so the implementer can cross-check during implementation.
 
 **Backend status:** No real API. `MockRecipeApi.create()` will `console.log` the payload and synthesize an id so the UI flow can be exercised end-to-end. When the real backend arrives, the swap is a one-line `useClass` change in `app.config.ts` (the `create` method already exists on the interface).
 
@@ -253,39 +253,95 @@ git commit -m "feat(routing): add lazy /recipes/new route"
 
 ---
 
-## Task 3: Verify `@angular/forms/signals` is available
+## Task 3: Verify `@angular/forms/signals` is available (and document the real API)
 
 **Files:**
-- Read-only: `package.json`, `node_modules/@angular/forms/signals/...`
+- Read-only: `node_modules/@angular/forms/package.json`, `node_modules/@angular/forms/types/signals.d.ts`, `node_modules/@angular/forms/types/_structure-chunk.d.ts`
 
-Signal Forms were introduced in Angular 21+ and are still maturing. Before writing any component code, confirm the package is importable on the installed version.
+Signal Forms shipped in Angular 22.0.7. Before writing the form, the implementer must verify the **actual** API surface — the plan's earlier draft assumed a Reactive-Forms-style array of validators, which is **not** how Signal Forms work. The real API uses top-level validator functions inside a schema callback.
 
-- [ ] **Step 1: Check the installed Angular version**
-
-Run: `pnpm ng version`
-Expected: `@angular/forms` is on a version >= 21.0.0 (ideally 22.x.x to match the project).
-
-- [ ] **Step 2: Check that the `signals` subpath is exported**
+- [ ] **Step 1: Confirm the `signals` subpath is exported**
 
 Run:
 ```bash
-ls node_modules/@angular/forms/signals 2>/dev/null && echo "OK" || echo "MISSING"
+grep -A 1 '"./signals"' node_modules/@angular/forms/package.json
 ```
-Expected: prints `OK` (the `signals` subpath is present).
+Expected: a block exporting `"./signals"` with `types` and `default` paths. (Don't `ls` the subdirectory — the export is virtual.)
 
-If `MISSING`: stop here, notify the user, and fall back to the Reactive Forms variant of Task 4 (use `FormGroup` / `FormArray` and add `src/app/features/recipes/recipe-form/recipe-form.types.ts`).
-
-- [ ] **Step 3: Sanity-check the public API surface**
+- [ ] **Step 2: Confirm the validator + structure functions are exported**
 
 Run:
 ```bash
-node -e "import('@angular/forms/signals').then(m => console.log(Object.keys(m).sort().join(',')))"
+grep -E "^declare function (form|required|minLength|maxLength|min|max|apply|applyEach|validate|submit|schema)\(" node_modules/@angular/forms/types/signals.d.ts node_modules/@angular/forms/types/_structure-chunk.d.ts
 ```
-Expected: the list contains at least `form`, `required`, `min`, and `maxLength`. If the names differ (e.g. `Form` instead of `form`, or the validators live under a `validators` subpath), adjust the imports in Task 4 to match what the installed version actually exports. The plan below assumes the names shown above; adapt if needed.
+Expected: every one of `form`, `required`, `minLength`, `maxLength`, `min`, `apply`, `applyEach`, `submit` is present. (`schema` may be in `_structure-chunk.d.ts`.)
+
+- [ ] **Step 3: Confirm the `FormField` directive exists**
+
+Run:
+```bash
+grep -E "^declare class FormField\b" node_modules/@angular/forms/types/_structure-chunk.d.ts
+```
+Expected: a `declare class FormField<T>` line — this is the `[formField]` selector for the template.
+
+If any of the above is missing, **stop** and notify the user. The fall-back is the Reactive Forms variant of Task 4.
 
 - [ ] **Step 4: Commit nothing (verification only)**
 
 No code change.
+
+### Reference — the real Signal Forms API used by Task 4
+
+The `form()` function takes a `WritableSignal<TModel>` and a schema callback `(path) => void`. Inside the callback, validator functions are bound to sub-paths:
+
+```ts
+import {
+  form, required, minLength, maxLength, min,
+  applyEach, FormField, submit,
+} from '@angular/forms/signals';
+
+const recipeForm = form(this.model, (path) => {
+  required(path.name);
+  maxLength(path.name, 80);
+  required(path.description);
+  maxLength(path.description, 500);
+  required(path.price);
+  min(path.price, 0);
+
+  // Per-ingredient validation via applyEach — works as long as the array has items.
+  applyEach(path.ingredients, (ing) => {
+    required(ing.name);
+    maxLength(ing.name, 60);
+    required(ing.quantity);
+    min(ing.quantity, 0.0001);
+  });
+});
+```
+
+The resulting `FieldTree<TModel>` exposes each sub-field as a `Field<T>` with signal-shaped state:
+
+- `field.value()` — current value (writable via `field.value.set(...)`)
+- `field.valid()` / `field.invalid()` — `Signal<boolean>`
+- `field.touched()` / `field.dirty()` — `Signal<boolean>`
+- `field.errors()` — `Signal<ValidationError[]>` (each has `kind: string`, e.g. `'required'`, `'minLength'`, `'min'`)
+- `field.markAsTouched()` / `field.markAsDirty()` — methods
+
+For array elements, `field.ingredients[0]` returns a `Field<Ingredient>` and `field.ingredients[0].name` returns a `Field<string>` — `[formField]` binds to either.
+
+Submission uses the `submit()` helper with an `action` callback that runs only on valid forms:
+
+```ts
+const ok = await submit(this.form, {
+  action: async (submitted) => {
+    const draft = submitted.value();
+    // ... call api.create, navigate, etc.
+  },
+  onInvalid: () => {
+    this.focusFirstInvalid();
+  },
+});
+// ok is true if submitted, false if invalid.
+```
 
 ---
 
@@ -419,7 +475,15 @@ Create `src/app/features/recipes/recipe-form/recipe-form.ts`:
 import { Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Title } from '@angular/platform-browser';
-import { form, FormField, maxLength, min, required } from '@angular/forms/signals';
+import {
+  applyEach,
+  FormField,
+  form,
+  maxLength,
+  min,
+  required,
+  submit,
+} from '@angular/forms/signals';
 import { RECIPE_API, NewRecipe } from '@app/core/api/recipe-api';
 
 const DESCRIPTION_MAX = 500;
@@ -438,9 +502,7 @@ const INITIAL_MODEL: NewRecipe = {
 
 @Component({
   selector: 'app-recipe-form',
-  // `FormField` is the [formField] directive exported by @angular/forms/signals. It must be
-  // listed in `imports` so the template can bind to `form.someField`. If your installed
-  // version auto-registers it (some experimental builds do), this import becomes a no-op.
+  // `FormField` is the directive exported by @angular/forms/signals that powers `[formField]`.
   imports: [FormField, RouterLink],
   templateUrl: './recipe-form.html',
 })
@@ -450,22 +512,26 @@ export default class RecipeForm {
   private readonly title = inject(Title);
   private readonly host = inject(ElementRef<HTMLElement>);
 
-  // The model signal IS the form. Mutations go through `model.update(...)`.
+  // The model signal IS the form. Mutations go through `model.set(...)` / `model.update(...)`.
   readonly model = signal<NewRecipe>({ ...INITIAL_MODEL });
 
-  readonly form = form(this.model, {
-    validators: {
-      name: [required, maxLength(NAME_MAX)],
-      description: [required, maxLength(DESCRIPTION_MAX)],
-      price: [required, min(0)],
-      // Each ingredient row also gets validated when the array changes.
-      ingredients: {
-        0: {
-          name: [required, maxLength(INGREDIENT_NAME_MAX)],
-          quantity: [required, min(MIN_QUANTITY)],
-        },
-      },
-    },
+  readonly form = form(this.model, (path) => {
+    required(path.name);
+    maxLength(path.name, NAME_MAX);
+
+    required(path.description);
+    maxLength(path.description, DESCRIPTION_MAX);
+
+    required(path.price);
+    min(path.price, 0);
+
+    // applyEach walks every existing (and future) ingredient and applies the inner schema.
+    applyEach(path.ingredients, (ing) => {
+      required(ing.name);
+      maxLength(ing.name, INGREDIENT_NAME_MAX);
+      required(ing.quantity);
+      min(ing.quantity, MIN_QUANTITY);
+    });
   });
 
   readonly submitting = signal(false);
@@ -479,37 +545,33 @@ export default class RecipeForm {
   // Computed list of invalid fields for the error summary banner.
   readonly invalidFields = computed<{ field: string; message: string }[]>(() => {
     const m = this.model();
-    const f = this.form;
     const items: { field: string; message: string }[] = [];
 
-    if (!f.name().valid()) {
-      const errors = f.name().errors();
+    if (this.form.name().invalid()) {
+      const kind = this.firstErrorKind(this.form.name().errors());
       items.push({
         field: 'Name',
-        message: errors.some((e) => e.kind === 'required')
-          ? 'is required'
-          : `must be ${NAME_MAX} characters or fewer`,
+        message: kind === 'required' ? 'is required' : `must be ${NAME_MAX} characters or fewer`,
       });
     }
-    if (!f.description().valid()) {
-      const errors = f.description().errors();
+    if (this.form.description().invalid()) {
+      const kind = this.firstErrorKind(this.form.description().errors());
       items.push({
         field: 'Description',
-        message: errors.some((e) => e.kind === 'required')
-          ? 'is required'
-          : `must be ${DESCRIPTION_MAX} characters or fewer`,
+        message:
+          kind === 'required' ? 'is required' : `must be ${DESCRIPTION_MAX} characters or fewer`,
       });
     }
-    if (!f.price().valid()) {
+    if (this.form.price().invalid()) {
       items.push({ field: 'Price', message: 'must be 0 or more' });
     }
     m.ingredients.forEach((_, i) => {
-      const nameField = f.ingredients[i].name();
-      const qtyField = f.ingredients[i].quantity();
-      if (!nameField.valid()) {
+      const nameField = this.form.ingredients[i].name();
+      const qtyField = this.form.ingredients[i].quantity();
+      if (nameField.invalid()) {
         items.push({ field: `Ingredient ${i + 1} name`, message: 'is required' });
       }
-      if (!qtyField.valid()) {
+      if (qtyField.invalid()) {
         items.push({ field: `Ingredient ${i + 1} quantity`, message: 'must be greater than 0' });
       }
     });
@@ -520,22 +582,27 @@ export default class RecipeForm {
     this.title.setTitle('New recipe · LeafOak');
   }
 
-  // --- Field helpers (used by the template) ---
+  // --- Per-field visibility helpers (read by the template) ---
 
   showNameError(): boolean {
-    return !this.form.name().valid() && this.form.name().touched();
+    return this.form.name().invalid() && this.form.name().touched();
   }
   showDescriptionError(): boolean {
-    return !this.form.description().valid() && this.form.description().touched();
+    return this.form.description().invalid() && this.form.description().touched();
   }
   showPriceError(): boolean {
-    return !this.form.price().valid() && this.form.price().touched();
+    return this.form.price().invalid() && this.form.price().touched();
   }
   showIngredientNameError(i: number): boolean {
-    return !this.form.ingredients[i].name().valid() && this.form.ingredients[i].name().touched();
+    return (
+      this.form.ingredients[i].name().invalid() && this.form.ingredients[i].name().touched()
+    );
   }
   showIngredientQtyError(i: number): boolean {
-    return !this.form.ingredients[i].quantity().valid() && this.form.ingredients[i].quantity().touched();
+    return (
+      this.form.ingredients[i].quantity().invalid() &&
+      this.form.ingredients[i].quantity().touched()
+    );
   }
 
   // --- Mutators ---
@@ -566,34 +633,47 @@ export default class RecipeForm {
     this.submitError.set(null);
     this.submitAttempted.set(true);
 
-    // Mark every field as touched so per-field error messages become visible.
-    this.form.name().markAsTouched?.();
-    this.form.description().markAsTouched?.();
-    this.form.price().markAsTouched?.();
-
-    if (!this.form().valid()) {
-      // Move focus to the first invalid control so keyboard / SR users land on the error.
-      queueMicrotask(() => this.focusFirstInvalid());
-      return;
+    // Pre-emptively mark every field as touched so per-field error messages become visible
+    // even if the user clicks Save before touching any input. submit() will do this too, but
+    // doing it here lets us show the error summary in the same tick.
+    this.form.name().markAsTouched();
+    this.form.description().markAsTouched();
+    this.form.price().markAsTouched();
+    for (let i = 0; i < this.model().ingredients.length; i++) {
+      this.form.ingredients[i].name().markAsTouched();
+      this.form.ingredients[i].quantity().markAsTouched();
     }
 
     this.submitting.set(true);
-    try {
-      const draft = this.model();
-      const created = await this.api.create({
-        name: draft.name.trim(),
-        description: draft.description.trim(),
-        price: Number(draft.price),
-        ingredients: draft.ingredients
-          .filter((i) => i.name.trim().length > 0)
-          .map((i) => ({ name: i.name.trim(), quantity: Number(i.quantity) })),
-      });
-      await this.router.navigate(['/recipes', created.id]);
-    } catch (err) {
-      console.error('[RecipeForm] submit failed', err);
-      this.submitError.set('Could not save the recipe. Please try again.');
-      this.submitting.set(false);
+    const submitted = await submit(this.form, {
+      action: async (root) => {
+        const draft = root.value();
+        const created = await this.api.create({
+          name: draft.name.trim(),
+          description: draft.description.trim(),
+          price: Number(draft.price),
+          ingredients: draft.ingredients
+            .filter((i) => i.name.trim().length > 0)
+            .map((i) => ({ name: i.name.trim(), quantity: Number(i.quantity) })),
+        });
+        await this.router.navigate(['/recipes', created.id]);
+      },
+      onInvalid: () => {
+        // Move focus to the first invalid control so keyboard / SR users land on the error.
+        queueMicrotask(() => this.focusFirstInvalid());
+      },
+    });
+    this.submitting.set(false);
+
+    if (!submitted) {
+      this.focusFirstInvalid();
     }
+  }
+
+  // --- Internal helpers ---
+
+  private firstErrorKind(errors: readonly { kind: string }[]): string | null {
+    return errors.length > 0 ? errors[0].kind : null;
   }
 
   private focusFirstInvalid(): void {
@@ -606,10 +686,7 @@ export default class RecipeForm {
 }
 ```
 
-> **Implementation notes for the implementer**
-> - The exact shape of the `errors()` signal entries and the `markAsTouched()` API may differ slightly between Angular point releases. If `markAsTouched` is not exposed on a sub-field, call it on the root: `this.form().markAsTouched()`.
-> - If your installed version exposes validators under a different name (e.g. `requiredTrue`, `max`, `minLength`), adjust the imports accordingly. The intent is the same.
-> - If the per-index validation syntax (`ingredients: { 0: { name: [required, ...] } }`) isn't supported, fall back to a single root-level validator that walks `m.ingredients` and calls `addError(path, { kind: 'required', message: '...' })` on each sub-field. The plan's tests only assert the rendered behavior, not the validator wiring, so the fallback still passes.
+> **Why `onInvalid` AND a follow-up `if (!submitted)` call?** `onInvalid` runs synchronously inside `submit()`, before the await chain yields. Scheduling the focus with `queueMicrotask` defers it until Angular has flushed the validity updates and re-rendered the form. The `if (!submitted)` call is a safety net in case the microtask didn't fire (e.g. onInvalid wasn't called for any reason). The two calls don't double-focus because the second one is a no-op once the first one has moved focus.
 
 - [ ] **Step 4: Create the template**
 
@@ -636,7 +713,7 @@ Create `src/app/features/recipes/recipe-form/recipe-form.html`:
     </p>
   </header>
 
-  @if (submitAttempted() && !form().valid()) {
+  @if (submitAttempted() && form().invalid()) {
     <div
       role="alert"
       aria-labelledby="form-error-summary"
@@ -674,19 +751,20 @@ Create `src/app/features/recipes/recipe-form/recipe-form.html`:
       />
       @if (showNameError()) {
         <p id="name-error" role="status" class="mt-1 text-sm text-danger">
-          @if (form.name().errors(); as errors) {
-            @if (errors[0]?.kind === 'required') {
-              Name is required.
-            } @else {
-              Keep the name under {{ nameMax }} characters.
-            }
+          @if (form.name().errors()[0]?.kind === 'required') {
+            Name is required.
+          } @else {
+            Keep the name under {{ nameMax }} characters.
           }
         </p>
       }
     </div>
 
     <div>
-      <label for="recipe-description" class="flex items-baseline justify-between text-sm font-semibold text-ink">
+      <label
+        for="recipe-description"
+        class="flex items-baseline justify-between text-sm font-semibold text-ink"
+      >
         <span>Description</span>
         <span
           class="text-xs font-normal"
@@ -711,7 +789,7 @@ Create `src/app/features/recipes/recipe-form/recipe-form.html`:
       ></textarea>
       @if (showDescriptionError()) {
         <p id="description-error" role="status" class="mt-1 text-sm text-danger">
-          @if (form.description().errors()?.[0]?.kind === 'required') {
+          @if (form.description().errors()[0]?.kind === 'required') {
             Description is required.
           } @else {
             Keep the description under {{ descriptionMax }} characters.
@@ -759,7 +837,10 @@ Create `src/app/features/recipes/recipe-form/recipe-form.html`:
           </span>
 
           <div class="flex-1">
-            <label [for]="'ingredient-name-' + i" class="block text-xs font-semibold text-ink-muted">
+            <label
+              [for]="'ingredient-name-' + i"
+              class="block text-xs font-semibold text-ink-muted"
+            >
               Name
             </label>
             <input
@@ -848,7 +929,7 @@ Create `src/app/features/recipes/recipe-form/recipe-form.html`:
 </section>
 ```
 
-> **Template note:** the `nameMax` and `descriptionMax` referenced in the template are exposed as public class fields (`readonly nameMax = NAME_MAX; readonly descriptionMax = DESCRIPTION_MAX;`) so Angular's template syntax can read them.
+> **Why `form().invalid()` (called on the FieldTree itself) works:** the root field of a `FieldTree` exposes a `FieldState` whose `.invalid()` reflects the whole form's validity. Per-field helpers (`form.name().invalid()`, etc.) read individual sub-fields. Either style is fine; the template uses the root for the summary gate because it covers every invalid field in one signal read.
 
 - [ ] **Step 5: Run the spec to verify it passes**
 
@@ -861,6 +942,8 @@ Expected: All 3 tests pass.
 git add src/app/features/recipes/recipe-form
 git commit -m "feat(recipes): add new-recipe form page (signal forms)"
 ```
+
+---
 
 ---
 
@@ -1001,9 +1084,9 @@ If no changes are needed, do nothing. If `app.routes.ts` ordering or similar fix
 
 Run:
 ```bash
-node -e "import('@angular/forms/signals').then(m => console.log(Object.keys(m).sort().join(',')))"
+grep -E "^declare function (form|required|minLength|maxLength|min|max|applyEach|apply|submit|FormField|schema)\b" node_modules/@angular/forms/types/signals.d.ts node_modules/@angular/forms/types/_structure-chunk.d.ts
 ```
-Expected: the list still contains at least `form`, `required`, `min`, and `maxLength`. If the project ever upgrades Angular and these names change, the implementer must update the imports in `recipe-form.ts` accordingly.
+Expected: every one of `form`, `required`, `minLength`, `maxLength`, `min`, `applyEach`, `submit` is present, and `declare class FormField` exists in `_structure-chunk.d.ts`. If the project ever upgrades Angular and these names change, the implementer must update the imports in `recipe-form.ts` accordingly.
 
 ---
 
@@ -1011,10 +1094,10 @@ Expected: the list still contains at least `form`, `required`, `min`, and `maxLe
 
 - **Spec coverage:** "new recipe" → Tasks 1 (API), 3 (Signal Forms API check), 4 (UI), 5 (nav). Console-log fallback → Task 1 Step 4. No gaps.
 - **No placeholders:** every step shows the full code, full test, and full commit message.
-- **Type consistency:** `NewRecipe` defined in Task 1 Step 3, consumed by the form's model signal in Task 4. The form is `form(this.model, { validators: {...} })` and every `form.<field>` access is type-safe via the inferred `Field<NewRecipe>` type. `nextMockId` never collides with seeded ids because it uses `Math.random()` offset above `max(MOCK_RECIPES.id)`.
+- **Type consistency:** `NewRecipe` defined in Task 1 Step 3, consumed by the form's model signal in Task 4. The form is `form(this.model, schemaFn)` where `schemaFn` binds `required`/`maxLength`/`min` validators to schema paths. The resulting `FieldTree<NewRecipe>` is fully type-safe — every `form.<field>` access returns a `Field<T>` with the correct inner type. `nextMockId` never collides with seeded ids because it uses `Math.random()` offset above `max(MOCK_RECIPES.id)`.
 - **Backend swap path:** when the real backend arrives, only `MockRecipeApi` (and specifically its `create` method) needs to be replaced with an `HttpRecipeApi` that hits the network. The component layer is untouched because it talks to `RECIPE_API`.
-- **Layer boundaries:** with Signal Forms there are no form-level type aliases to place. The form is a `Field<NewRecipe>` over a model signal, so `core/` stays free of any `@angular/forms` coupling and no `core/forms/` directory is needed.
+- **Layer boundaries:** with Signal Forms there are no form-level type aliases to place. The form is a `FieldTree<NewRecipe>` over a model signal, so `core/` stays free of any `@angular/forms` coupling and no `core/forms/` directory is needed.
 - **Accessibility:** every required field has `aria-required="true"`, invalid fields have `aria-invalid="true"` and `aria-describedby` pointing at the error message, all error messages use `role="status"` so screen readers announce them, the form has a top-of-form error summary banner triggered on failed submit, and focus moves to the first invalid field after a failed submit.
-- **Build / bundle:** `@angular/forms/signals` is only imported by the lazy `RecipeForm` component, so the initial bundle is unaffected. Task 6 Step 3 explicitly verifies the lazy chunk is its own file. The Signal Forms API is smaller than `ReactiveFormsModule` so the new `recipe-form` chunk should be a few kB smaller than the Reactive Forms variant would have been.
+- **Build / bundle:** `@angular/forms/signals` is only imported by the lazy `RecipeForm` component, so the initial bundle is unaffected. Task 6 Step 3 explicitly verifies the lazy chunk is its own file.
 - **Tailwind:** all class strings are complete; no dynamic class construction. The form does not define any component-level CSS.
-- **Signal Forms availability:** Task 3 is an explicit "check the API exists" gate. If `@angular/forms/signals` is missing, the implementer falls back to Reactive Forms rather than getting stuck mid-implementation.
+- **Signal Forms availability:** Task 3 is an explicit "check the API exists" gate, including a real-API reference block the implementer can consult without leaving the plan. If the API changes, the verification step in Task 6 catches it.
