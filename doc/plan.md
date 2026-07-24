@@ -332,11 +332,13 @@ Submission uses the `submit()` helper with an `action` callback that runs only o
 
 ```ts
 const ok = await submit(this.form, {
-  action: async (submitted) => {
-    const draft = submitted.value();
+  action: async (field, _detail) => {
+    // field is a FieldTree<NewRecipe> bound to this.form.
+    // _detail is { root, submitted } -- not used here.
+    const draft = field.value();
     // ... call api.create, navigate, etc.
   },
-  onInvalid: () => {
+  onInvalid: (field, _detail) => {
     this.focusFirstInvalid();
   },
 });
@@ -458,6 +460,48 @@ describe('RecipeForm', () => {
     // Detail page must render the created recipe (proves navigation + binding work).
     const detailEl = harness.routeNativeElement() as HTMLElement;
     expect(detailEl.textContent).toContain('New Soup');
+  });
+});
+
+describe('RecipeForm (api error path)', () => {
+  it('surfaces a user-friendly error when api.create rejects', async () => {
+    await TestBed.configureTestingModule({
+      providers: [
+        provideRouter(
+          [{ path: 'recipes/new', component: RecipeForm }],
+          withComponentInputBinding(),
+        ),
+        {
+          provide: RECIPE_API,
+          useValue: {
+            getAll: async () => [],
+            getById: async () => undefined,
+            create: async () => {
+              throw new Error('boom');
+            },
+          },
+        },
+      ],
+    }).compileComponents();
+
+    const harness = await RouterTestingHarness.create();
+    const fixture = await harness.navigateByUrl('/recipes/new', RecipeForm);
+    await fixture.whenStable();
+
+    const component = fixture.componentInstance as InstanceType<typeof RecipeForm>;
+    component.model.set({
+      name: 'New Soup',
+      description: 'A test soup',
+      price: 6.5,
+      ingredients: [{ name: 'Water', quantity: 2 }],
+    });
+    await fixture.whenStable();
+
+    component.onSubmit();
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Could not save the recipe');
   });
 });
 ```
@@ -645,28 +689,38 @@ export default class RecipeForm {
     }
 
     this.submitting.set(true);
-    const submitted = await submit(this.form, {
-      action: async (root) => {
-        const draft = root.value();
-        const created = await this.api.create({
-          name: draft.name.trim(),
-          description: draft.description.trim(),
-          price: Number(draft.price),
-          ingredients: draft.ingredients
-            .filter((i) => i.name.trim().length > 0)
-            .map((i) => ({ name: i.name.trim(), quantity: Number(i.quantity) })),
-        });
-        await this.router.navigate(['/recipes', created.id]);
-      },
-      onInvalid: () => {
-        // Move focus to the first invalid control so keyboard / SR users land on the error.
-        queueMicrotask(() => this.focusFirstInvalid());
-      },
-    });
-    this.submitting.set(false);
+    try {
+      const submitted = await submit(this.form, {
+        action: async (field) => {
+          // `field` is a FieldTree<NewRecipe> bound to this.form. `field.value()` reads the
+          // current model state. The second arg (`detail`) is unused here.
+          const draft = field.value();
+          const created = await this.api.create({
+            name: draft.name.trim(),
+            description: draft.description.trim(),
+            price: Number(draft.price),
+            ingredients: draft.ingredients
+              .filter((i) => i.name.trim().length > 0)
+              .map((i) => ({ name: i.name.trim(), quantity: Number(i.quantity) })),
+          });
+          await this.router.navigate(['/recipes', created.id]);
+        },
+        onInvalid: () => {
+          // Move focus to the first invalid control so keyboard / SR users land on the error.
+          queueMicrotask(() => this.focusFirstInvalid());
+        },
+      });
 
-    if (!submitted) {
-      this.focusFirstInvalid();
+      if (!submitted) {
+        this.focusFirstInvalid();
+      }
+    } catch (err) {
+      // submit()'s `action` only runs on valid forms; if api.create() rejects, the
+      // exception bubbles up here. Surface a user-friendly error and reset submitting.
+      console.error('[RecipeForm] submit failed', err);
+      this.submitError.set('Could not save the recipe. Please try again.');
+    } finally {
+      this.submitting.set(false);
     }
   }
 
@@ -825,6 +879,13 @@ Create `src/app/features/recipes/recipe-form/recipe-form.html`:
       <legend class="text-sm font-semibold text-ink">What goes in the pot</legend>
 
       @for (ingredient of model().ingredients; track $index; let i = $index) {
+        <!--
+          We track by $index because `Ingredient` has no unique id. When a user removes
+          a middle row, the indices of subsequent rows shift, which causes Angular to
+          re-render the remaining rows. For a small list of ingredients (typically <20)
+          this is fine; if the form ever scales up, give each ingredient a client-side
+          `id` (e.g. a UUID or auto-increment) and switch to `track ingredient.id`.
+        -->
         <div
           data-test="ingredient-row"
           class="flex items-end gap-3 rounded-xl border border-sage/40 bg-surface p-3"
@@ -929,7 +990,7 @@ Create `src/app/features/recipes/recipe-form/recipe-form.html`:
 </section>
 ```
 
-> **Why `form().invalid()` (called on the FieldTree itself) works:** the root field of a `FieldTree` exposes a `FieldState` whose `.invalid()` reflects the whole form's validity. Per-field helpers (`form.name().invalid()`, etc.) read individual sub-fields. Either style is fine; the template uses the root for the summary gate because it covers every invalid field in one signal read.
+> **Why `form().invalid()` (called on the FieldTree itself) works:** the root field's `.invalid()` aggregates every descendant field's invalid state, so a single read tells you whether any part of the form is invalid. Per-field helpers (`form.name().invalid()`, etc.) read individual sub-fields. Either style is fine; the template uses the root for the summary gate because it covers every invalid field in one signal read.
 
 - [ ] **Step 5: Run the spec to verify it passes**
 
