@@ -1,11 +1,19 @@
 <section aria-labelledby="recipes-heading">
-  <header class="mb-8 max-w-2xl">
-    <h1 id="recipes-heading" class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-      Recipes
-    </h1>
-    <p class="mt-2 text-base text-ink-muted">
-      Dishes for the home table — what they cost and what goes in the pot.
-    </p>
+  <header class="mb-8 flex flex-wrap items-end justify-between gap-4 max-w-2xl">
+    <div>
+      <h1 id="recipes-heading" class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+        Recipes
+      </h1>
+      <p class="mt-2 text-base text-ink-muted">
+        Dishes for the home table — what they cost and what goes in the pot.
+      </p>
+    </div>
+    <a
+      routerLink="/recipes/new"
+      class="min-h-11 inline-flex items-center rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep"
+    >
+      New recipe
+    </a>
   </header>
 
   <div role="search" class="mb-6 flex flex-col gap-3 sm:max-w-sm">

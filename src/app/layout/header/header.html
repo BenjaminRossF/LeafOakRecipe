@@ -6,13 +6,22 @@
     >
       LeafOak
     </a>
-    <nav aria-label="Primary">
+    <nav aria-label="Primary" class="flex items-center gap-1">
       <a
         routerLink="/recipes"
         routerLinkActive="text-moss-deep underline decoration-leaf underline-offset-4"
+        [routerLinkActiveOptions]="{ exact: true }"
         class="min-h-11 min-w-11 inline-flex items-center px-2 text-sm font-semibold text-moss hover:text-moss-deep"
       >
         Recipes
+      </a>
+      <a
+        routerLink="/recipes/new"
+        routerLinkActive="text-moss-deep underline decoration-leaf underline-offset-4"
+        [routerLinkActiveOptions]="{ exact: true }"
+        class="min-h-11 min-w-11 inline-flex items-center px-2 text-sm font-semibold text-moss hover:text-moss-deep"
+      >
+        New recipe
       </a>
     </nav>
   </div>

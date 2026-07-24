@@ -1,11 +1,12 @@
 import { Component, computed, inject, resource, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import { RECIPE_API } from '@app/core/api/recipe-api';
 import { RecipeCard } from '@shared/ui/recipe-card/recipe-card';
 
 @Component({
   selector: 'app-recipe-list',
-  imports: [RecipeCard],
+  imports: [RecipeCard, RouterLink],
   templateUrl: './recipe-list.html',
 })
 export default class RecipeList {
