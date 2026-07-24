@@ -7,6 +7,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/recipes/recipe-list/recipe-list'),
   },
   {
+    path: 'recipes/new',
+    loadComponent: () => import('./features/recipes/recipe-form/recipe-form'),
+  },
+  {
     path: 'recipes/:id',
     loadComponent: () => import('./features/recipes/recipe-detail/recipe-detail'),
   },
