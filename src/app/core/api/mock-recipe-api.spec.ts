@@ -53,3 +53,56 @@ describe('MockRecipeApi', () => {
     await expect(api.getAll(controller.signal)).rejects.toThrow('Aborted');
   });
 });
+
+describe('MockRecipeApi.create', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('returns a Recipe with a numeric id and echoes the input', async () => {
+    const api = new MockRecipeApi();
+    const draft = {
+      name: 'Test Recipe',
+      description: 'Just checking',
+      price: 7.5,
+      ingredients: [{ name: 'Salt', quantity: 1 }],
+    };
+    const result = await api.create(draft);
+
+    expect(result).toMatchObject(draft);
+    expect(typeof result.id).toBe('number');
+    expect(result.id).toBeGreaterThan(0);
+  });
+
+  it('logs the payload to the console', async () => {
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const api = new MockRecipeApi();
+    const draft = {
+      name: 'Logged Recipe',
+      description: 'Should be logged',
+      price: 3.25,
+      ingredients: [],
+    };
+
+    await api.create(draft);
+
+    expect(consoleSpy).toHaveBeenCalledWith(
+      '[MockRecipeApi.create] payload:',
+      draft,
+    );
+    consoleSpy.mockRestore();
+  });
+
+  it('assigns unique ids across successive calls', async () => {
+    const api = new MockRecipeApi();
+    const draft = {
+      name: 'Repeat',
+      description: 'Id counter',
+      price: 1,
+      ingredients: [],
+    };
+    const first = await api.create(draft);
+    const second = await api.create(draft);
+    expect(first.id).not.toBe(second.id);
+  });
+});
