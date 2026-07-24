@@ -693,7 +693,7 @@ export default class RecipeForm {
       const submitted = await submit(this.form, {
         action: async (field) => {
           // `field` is a FieldTree<NewRecipe> bound to this.form. `field.value()` reads the
-          // current model state. The second arg (`detail`) is unused here.
+          // current model state. submit() also passes a `detail` arg; we don't need it here.
           const draft = field.value();
           const created = await this.api.create({
             name: draft.name.trim(),
