@@ -1,0 +1,221 @@
+<section aria-labelledby="new-recipe-heading" class="max-w-2xl">
+  <a
+    routerLink="/recipes"
+    class="inline-flex min-h-11 items-center text-sm font-semibold text-moss hover:text-moss-deep"
+  >
+    &leftarrow; Recipes
+  </a>
+
+  <header class="mt-6 mb-8">
+    <h1
+      id="new-recipe-heading"
+      class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+    >
+      New recipe
+    </h1>
+    <p class="mt-2 text-base text-ink-muted">
+      Add a dish to the shelf — name it, price it, list what goes in the pot.
+    </p>
+  </header>
+
+  @if (submitAttempted() && form().invalid()) {
+    <div
+      role="alert"
+      aria-labelledby="form-error-summary"
+      data-test="form-error-summary"
+      class="mb-6 rounded-2xl border border-danger/30 bg-surface p-6"
+    >
+      <p id="form-error-summary" class="font-display text-lg text-ink">
+        Please fix the following errors:
+      </p>
+      <ul class="mt-2 list-disc pl-5 text-sm text-danger">
+        @for (item of invalidFields(); track item.field) {
+          <li>
+            <span class="font-semibold">{{ item.field }}</span> {{ item.message }}
+          </li>
+        }
+      </ul>
+    </div>
+  }
+
+  <form (submit)="onSubmit(); $event.preventDefault()" novalidate class="space-y-6">
+    <div>
+      <label for="recipe-name" class="block text-sm font-semibold text-ink">Name</label>
+      <input
+        id="recipe-name"
+        type="text"
+        [formField]="form.name"
+        autocomplete="off"
+        aria-required="true"
+        [attr.aria-invalid]="showNameError() ? 'true' : null"
+        [attr.aria-describedby]="showNameError() ? 'name-error' : null"
+        class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+        placeholder="Herb Garden Frittata"
+      />
+      @if (showNameError()) {
+        <p id="name-error" role="status" class="mt-1 text-sm text-danger">
+          @if (form.name().errors()[0]?.kind === 'required') {
+            Name is required.
+          } @else {
+            Keep the name under {{ nameMax }} characters.
+          }
+        </p>
+      }
+    </div>
+
+    <div>
+      <label
+        for="recipe-description"
+        class="flex items-baseline justify-between text-sm font-semibold text-ink"
+      >
+        <span>Description</span>
+        <span
+          class="text-xs font-normal"
+          [class.text-ink-muted]="descriptionLength() < 450"
+          [class.text-ink]="descriptionLength() >= 450 && descriptionLength() <= descriptionMax"
+          [class.text-danger]="descriptionLength() > descriptionMax"
+        >
+          {{ descriptionLength() }}/{{ descriptionMax }}
+        </span>
+      </label>
+      <textarea
+        id="recipe-description"
+        rows="3"
+        [formField]="form.description"
+        aria-required="true"
+        [attr.aria-invalid]="showDescriptionError() ? 'true' : null"
+        [attr.aria-describedby]="showDescriptionError() ? 'description-error' : null"
+        class="mt-1 w-full rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+        placeholder="Eggs, soft herbs, and a warm skillet breakfast for slow mornings."
+      ></textarea>
+      @if (showDescriptionError()) {
+        <p id="description-error" role="status" class="mt-1 text-sm text-danger">
+          @if (form.description().errors()[0]?.kind === 'required') {
+            Description is required.
+          } @else {
+            Keep the description under {{ descriptionMax }} characters.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="max-w-xs">
+      <label for="recipe-price" class="block text-sm font-semibold text-ink">Price (USD)</label>
+      <input
+        id="recipe-price"
+        type="number"
+        inputmode="decimal"
+        step="0.01"
+        [formField]="form.price"
+        aria-required="true"
+        [attr.aria-invalid]="showPriceError() ? 'true' : null"
+        [attr.aria-describedby]="showPriceError() ? 'price-error' : null"
+        class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+      />
+      @if (showPriceError()) {
+        <p id="price-error" role="status" class="mt-1 text-sm text-danger">
+          Price must be 0 or more.
+        </p>
+      }
+    </div>
+
+    <fieldset class="space-y-3">
+      <legend class="text-sm font-semibold text-ink">What goes in the pot</legend>
+
+      @for (ingredient of model().ingredients; track $index; let i = $index) {
+        <div
+          data-test="ingredient-row"
+          class="flex items-end gap-3 rounded-xl border border-sage/40 bg-surface p-3"
+        >
+          <span
+            aria-hidden="true"
+            class="shrink-0 self-center font-display text-base font-semibold tabular-nums text-ink-muted"
+          >
+            {{ i + 1 }}.
+          </span>
+
+          <div class="flex-1">
+            <label
+              [for]="'ingredient-name-' + i"
+              class="block text-xs font-semibold text-ink-muted"
+            >
+              Name
+            </label>
+            <input
+              [id]="'ingredient-name-' + i"
+              type="text"
+              [formField]="form.ingredients[i].name"
+              autocomplete="off"
+              aria-required="true"
+              [attr.aria-invalid]="showIngredientNameError(i) ? 'true' : null"
+              class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-leaf"
+              placeholder="Forest Mushroom"
+            />
+            @if (showIngredientNameError(i)) {
+              <p role="status" class="mt-1 text-xs text-danger">Name is required.</p>
+            }
+          </div>
+
+          <div class="w-24">
+            <label [for]="'ingredient-qty-' + i" class="block text-xs font-semibold text-ink-muted">
+              Quantity
+            </label>
+            <input
+              [id]="'ingredient-qty-' + i"
+              type="number"
+              inputmode="decimal"
+              step="0.25"
+              [formField]="form.ingredients[i].quantity"
+              aria-required="true"
+              [attr.aria-invalid]="showIngredientQtyError(i) ? 'true' : null"
+              class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-leaf"
+            />
+            @if (showIngredientQtyError(i)) {
+              <p role="status" class="mt-1 text-xs text-danger">Must be greater than 0.</p>
+            }
+          </div>
+
+          <button
+            type="button"
+            (click)="removeIngredient(i)"
+            [disabled]="!canRemoveIngredient()"
+            class="min-h-11 min-w-11 shrink-0 rounded-lg border border-sage/40 bg-cream px-3 text-sm font-semibold text-moss hover:bg-cream-deep disabled:cursor-not-allowed disabled:opacity-50"
+            [attr.aria-label]="'Remove ingredient ' + (i + 1)"
+          >
+            Remove
+          </button>
+        </div>
+      }
+
+      <button
+        type="button"
+        (click)="addIngredient()"
+        class="min-h-11 rounded-lg border border-leaf bg-cream px-4 text-sm font-semibold text-moss hover:bg-cream-deep"
+      >
+        + Add ingredient
+      </button>
+    </fieldset>
+
+    @if (submitError(); as message) {
+      <div role="alert" class="rounded-2xl border border-danger/30 bg-surface p-6">
+        <p class="text-sm text-danger">{{ message }}</p>
+      </div>
+    }
+
+    <div class="flex items-center gap-3 pt-2">
+      <button
+        type="submit"
+        [disabled]="submitting()"
+        class="min-h-11 min-w-[10rem] rounded-lg bg-moss px-5 text-sm font-semibold text-cream hover:bg-moss-deep disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {{ submitting() ? 'Saving…' : 'Save recipe' }}
+      </button>
+      <a
+        routerLink="/recipes"
+        class="min-h-11 inline-flex items-center px-3 text-sm font-semibold text-moss hover:text-moss-deep"
+      >
+        Cancel
+      </a>
+    </div>
+  </form>
+</section>
