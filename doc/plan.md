@@ -1,443 +1,144 @@
-# LeafOakRecipe MVP Frontend Implementation Plan
+# New Recipe Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ship a working MVP frontend that lists recipes, shows recipe detail (ingredients, price, description), and talks to a mock API layer that can later swap to a real backend without touching UI components.
+**Goal:** Let users create a new recipe through a form at `/recipes/new`, validate it client-side, and persist it through the `RECIPE_API` token so the rest of the app reflects the new entry on the list and detail pages.
 
-**Architecture:** Angular 22 standalone app with signal-based state and `resource()` for async loads. A `RECIPE_API` injection token + `MockRecipeApi` (delayed Promises) simulate the backend. Feature routes lazy-load list and detail pages. Shell (header + outlet) stays on the initial chunk; mock seed data is imported only by the mock API class.
+**Architecture:** Extend the existing `RecipeApi` port with a `create()` method. A new lazy page `RecipeForm` (default export) hosts an Angular Signal Form (`form()` + `[formField]`) bound to a `WritableSignal<NewRecipe>`. The form submits to `RECIPE_API.create()`, which currently logs the payload to the console (backend not ready) and returns a `Recipe` with a generated id. On success, the user is redirected to `/recipes/:id` so they immediately see the freshly created recipe.
 
-**Tech Stack:** Angular 22, Tailwind CSS v4 (CSS-first `@theme`), Vitest via `@angular/build:unit-test`, pnpm, path aliases `@app/*` and `@shared/*`.
+**Tech Stack:** Angular 22 (standalone-by-default, signals, `resource()`, native control flow), **Angular Signal Forms** (`form`, `[formField]`, `required`, `min`, `maxLength` from `@angular/forms/signals`), `RECIPE_API` injection token, Tailwind v4 utilities, Vitest, `RouterTestingHarness`.
 
-**Design direction:** “Pantry label” — cream paper surfaces, moss/bark palette, Bitter (headings) + Source Sans 3 (body/UI). Cards read like jar labels (meta row → title → description), not generic SaaS cards with leaf icon spam. Price is ledger text with tabular nums, not candy badges.
+> **Note on Signal Forms availability:** Signal Forms are a relatively new Angular API. The implementer should verify `@angular/forms/signals` is importable on the project's installed Angular 22 build (Task 6 Step 1.5) before writing the component. If the package is missing, fall back to Reactive Forms and re-introduce `RecipeFormGroup` / `IngredientFormGroup` types in the feature directory.
 
-**Scaffolding rule (user requirement):** Create **all components and services** with `pnpm generate ...` (`ng generate`). Hand-write only non-schematic artifacts (domain interfaces, injection tokens, mock seed data). After generate, edit the scaffolded files — do not recreate parallel hand-made trees.
-
----
-
-## CLI generation conventions
-
-Approved by Angular reviewer for this workspace (Angular 22, prefix `app`, sourceRoot `src`).
-
-### Global rules
-
-| Rule | Detail |
-|------|--------|
-| Command | Always `pnpm generate <schematic> ...` from **workspace root** |
-| Paths | Relative to **`src/app`** — e.g. `layout/header`, **never** `src/app/layout/header` |
-| Components | `--style=none` (Tailwind in templates; no empty `.css` / no `styleUrl`) |
-| Lazy pages | Also `--export-default` for clean `loadComponent: () => import('...')` |
-| Services | No `--type` → files `name.ts` / class `Name` (not `.service.ts` / `NameService`) |
-| Defaults leave alone | Do **not** pass `--standalone` or `--change-detection`; do **not** re-add those to the decorator after generate |
-| Tests | Do **not** pass `--skip-tests` |
-| Token-provided services | CLI emits bare `@Service()`; **post-edit** to `@Service({ autoProvided: false })` (no CLI flag) |
-| Hand-write only | Models, `RecipeApi` + `RECIPE_API`, `MOCK_RECIPES` |
-| No facade service | Components inject `RECIPE_API` directly — do **not** generate a `RecipeService` for MVP |
-| Imports | Shared UI via `@shared/ui/...`; core via `@app/core/...`. Do **not** rewrite CLI `templateUrl` to aliases |
-
-### Generate cheat sheet (run once each, then edit)
-
-```bash
-# Service (mock API) — then set autoProvided: false
-pnpm generate service core/api/mock-recipe-api
-
-# Eager shell chrome — named export
-pnpm generate component layout/header --style=none
-
-# Shared presentational — named export
-pnpm generate component shared/ui/recipe-card --style=none
-
-# Lazy route pages — default export
-pnpm generate component features/recipes/recipe-list --style=none --export-default
-pnpm generate component features/recipes/recipe-detail --style=none --export-default
-```
-
-### Expected CLI output names
-
-| Generate | Files | Class | Selector / export |
-|----------|-------|-------|-------------------|
-| `service core/api/mock-recipe-api` | `mock-recipe-api.ts`, `mock-recipe-api.spec.ts` | `MockRecipeApi` | named |
-| `component layout/header --style=none` | `header.ts`, `.html`, `.spec.ts` (no `.css`) | `Header` | `app-header`, named |
-| `component shared/ui/recipe-card --style=none` | `recipe-card.*` | `RecipeCard` | `app-recipe-card`, named |
-| `component features/recipes/recipe-list --style=none --export-default` | `recipe-list.*` | `RecipeList` | **default** export |
-| `component features/recipes/recipe-detail --style=none --export-default` | `recipe-detail.*` | `RecipeDetail` | **default** export |
-
-### Styling policy
-
-- **Default:** Tailwind utilities in templates; design tokens + a11y/motion in global `src/styles.css`.
-- **`--style=none`:** preferred (Angular + Vite reviewers) — avoids empty CSS pipeline and style-budget noise.
-- Component CSS is an **escape hatch only** (complex pseudo/keyframes that utilities cannot express). Do not dump one-off colors into component sheets — tokens stay global.
+**Backend status:** No real API. `MockRecipeApi.create()` will `console.log` the payload and synthesize an id so the UI flow can be exercised end-to-end. When the real backend arrives, the swap is a one-line `useClass` change in `app.config.ts` (the `create` method already exists on the interface).
 
 ---
 
-## Constraints & non-goals
+## File Structure
 
-| Do | Do not |
-|----|--------|
-| `pnpm generate` for components/services | Hand-create component/service class files from scratch |
-| Mock `getAll` / `getById` only | Create/edit forms, tags, sort, pagination |
-| Lazy `loadComponent` for features | Static imports of feature pages in `app.routes.ts` |
-| `resource()` for async data | `effect()` that fetches data |
-| `@Service({ autoProvided: false })` + token DI | Root-auto-provided mock; `environment.ts` for mock toggle |
-| Tailwind utilities + global tokens | Large per-component CSS / `@apply` walls (4kB style budget) |
-| CSS-first Tailwind v4 | `tailwind.config.js`, `@tailwind` directives, custom `vite.config.ts` |
-| Text placeholders via layout | Fake food images / gray image boxes |
-| WCAG AA, skip link, focus management | Decorative leaf icons on every card, dark mode, marketing home |
+### New files
 
-**Angular v22 defaults (never set explicitly after generate):**
-- Do **not** set `standalone: true` (default).
-- Do **not** set `changeDetection: OnPush` (CLI/v22 default; decorator omits it).
-- Prefer `class` bindings over `ngClass` / `ngStyle`.
-- Prefer `inject()` over constructor DI.
-- Prefer `@Service()` over `@Injectable({ providedIn: 'root' })`.
-- Use native control flow: `@if`, `@for` (always `track`), `@switch`.
+- `src/app/features/recipes/recipe-form/recipe-form.ts` — page component (default export, lazy)
+- `src/app/features/recipes/recipe-form/recipe-form.html` — template
+- `src/app/features/recipes/recipe-form/recipe-form.spec.ts` — Vitest suite
 
-**Build constraints:**
-- Initial budget: 500kB warn / 1MB error. Keep shell thin; mock data only via mock API class.
-- Component style budget: 4kB warn / 8kB error — prefer utilities; `--style=none` on generate.
-- Use existing aliases `@app/*`, `@shared/*`. No new Vite config, proxy, SSR, or `provideHttpClient` until backend exists.
-- No feature-level barrel `index.ts` that re-exports pages + mocks.
+### Modified files
+
+- `src/app/core/api/recipe-api.ts` — add `create()` + `NewRecipe` type
+- `src/app/core/api/mock-recipe-api.ts` — implement `create()` (console.log + synthesized id)
+- `src/app/core/api/mock-recipe-api.spec.ts` — test the new method
+- `src/app/app.routes.ts` — register `/recipes/new` lazy route
+- `src/app/features/recipes/recipe-list/recipe-list.ts` — add `RouterLink` import
+- `src/app/features/recipes/recipe-list/recipe-list.html` — add "New recipe" CTA
+- `src/app/layout/header/header.html` — add "New recipe" link to nav
+
+### Untouched
+
+- `src/app/core/models/recipe.ts` — `Recipe` shape already covers the new flow
+- `src/app/core/api/mock-recipes.ts` — seed data untouched
+- `src/app/features/recipes/recipe-detail/*` — already reads from `RECIPE_API`; will render the new recipe after navigation
+- `src/app/core/forms/` — **does not exist**. With Signal Forms the form is just a `Field<NewRecipe>` over the model signal, so no form-level type aliases are needed and `core/` stays free of any `@angular/forms` dependency.
 
 ---
 
-## File structure (CLI-realistic)
-
-```
-src/
-├── index.html                          # fonts preconnect + stylesheet
-├── styles.css                          # Tailwind + @theme design tokens
-└── app/
-    ├── app.ts                          # shell: skip link, header, outlet, footer
-    ├── app.html
-    ├── app.css                         # existing scaffold — leave as-is
-    ├── app.config.ts                   # router + RECIPE_API provider
-    ├── app.routes.ts                   # redirects + lazy loadComponent only
-    ├── app.spec.ts                     # shell tests (not recipe-card)
-    ├── core/
-    │   ├── models/
-    │   │   └── recipe.ts               # HAND: Recipe, Ingredient
-    │   └── api/
-    │       ├── recipe-api.ts           # HAND: interface + RECIPE_API token
-    │       ├── mock-recipes.ts         # HAND: seed data (6–8 recipes)
-    │       ├── mock-recipe-api.ts      # GENERATE service; edit autoProvided: false
-    │       └── mock-recipe-api.spec.ts # GENERATE then rewrite tests
-    ├── layout/
-    │   └── header/
-    │       ├── header.ts               # GENERATE --style=none
-    │       ├── header.html
-    │       └── header.spec.ts
-    ├── shared/
-    │   └── ui/
-    │       └── recipe-card/
-    │           ├── recipe-card.ts      # GENERATE --style=none
-    │           ├── recipe-card.html
-    │           └── recipe-card.spec.ts
-    └── features/
-        └── recipes/
-            ├── recipe-list/
-            │   ├── recipe-list.ts      # GENERATE --style=none --export-default
-            │   ├── recipe-list.html
-            │   └── recipe-list.spec.ts
-            └── recipe-detail/
-                ├── recipe-detail.ts    # GENERATE --style=none --export-default
-                ├── recipe-detail.html
-                └── recipe-detail.spec.ts
-```
-
-**Delete after move:** `src/app/models.ts` (replaced by `core/models/recipe.ts`).
-
-**Optional later (YAGNI until second use):** extract `empty-state`, `loading-skeleton`, `search-field` via `pnpm generate component shared/ui/... --style=none`. MVP inlines loading/empty/error in list and detail templates.
-
-**Folder conventions (Angular-approved):**
-- `core/` — domain models + API ports/adapters (not mixed into app root)
-- `layout/` — eager shell chrome
-- `shared/ui/` — presentational multi-feature UI
-- `features/recipes/` — lazy recipe pages only (no feature-local mock data folder)
-- Features never import `mock-recipes` or `MockRecipeApi` — only `RECIPE_API`
-
----
-
-## Design tokens (lock these)
-
-### Colors (`@theme` in `styles.css`)
-
-| Token | Hex | Role |
-|-------|-----|------|
-| `--color-cream` | `#FAF8F5` | App ground |
-| `--color-cream-deep` | `#F0EBE3` | Alt surface / skeleton / footer |
-| `--color-ink` | `#2C2416` | Primary text |
-| `--color-ink-muted` | `#5C5346` | Secondary / meta (not sage for small text) |
-| `--color-moss` | `#3F5C45` | Brand, links, primary chrome |
-| `--color-moss-deep` | `#2A3D30` | Hover/active brand |
-| `--color-sage` | `#A8B5A0` | Borders, dividers only |
-| `--color-leaf` | `#5B8A62` | Focus / sparse interactive highlight |
-| `--color-danger` | `#8B3A2F` | Errors |
-| `--color-surface` | `#FFFCF8` | Card face |
-
-### Typography
-
-| Role | Family | Load weights |
-|------|--------|--------------|
-| Display / titles | **Bitter** | 600 |
-| Body / UI / price | **Source Sans 3** | 400, 600 |
-
-Fallbacks: Bitter → `Georgia, 'Times New Roman', serif`; Source Sans 3 → `system-ui, sans-serif`.
-
-Type scale: `xs` 0.75rem · `sm` 0.875rem · `base` 1rem · `lg` 1.125rem · `xl` 1.5rem · `2xl` 2rem.
-
-### Layout rules
-
-- Shell: sticky header `h-14`–`h-16`, `main#main-content` `max-w-6xl mx-auto px-4 sm:px-6 py-8`, minimal footer.
-- List grid: 1 / 2 (`sm`) / 3 (`lg`) cols; gap `gap-5`–`gap-6`.
-- Card stack: meta (ingredient count · price) → title (2-line clamp) → description (2–3 line clamp, muted). Whole card is one link. Optional 2–3px moss left hairline. Hover lift only under `prefers-reduced-motion: no-preference`.
-- Detail: back link; mobile stack; `md+` ~60/40 with sticky ingredients panel; name | qty rows, qty right-aligned `tabular-nums`.
-- Search: labelled field, clear when non-empty, live result count, dual empty copy (catalog empty vs no matches).
-
-### Interface copy
-
-| State | Copy |
-|-------|------|
-| List empty | “No recipes on the shelf yet.” |
-| Search empty | “Nothing matches “{query}.”” + Clear search |
-| Detail 404 | “That recipe isn’t in the pantry.” + Browse recipes |
-| Detail error | “Couldn’t load this recipe.” + Browse recipes |
-| List error | “Couldn’t load recipes.” + retry affordance if easy, else refresh message |
-| Loading (SR) | “Loading recipes…” / “Loading recipe…” (`sr-only` ok with skeleton) |
-
-### Document titles
-
-- List: `Recipes · LeafOak`
-- Detail: `{name} · LeafOak`
-- 404 detail: `Recipe not found · LeafOak`
-
----
-
-## States matrix
-
-| Surface | Loading | Empty / 404 | Error | Success |
-|---------|---------|-------------|-------|---------|
-| List | Card-shaped skeletons + `aria-busy` | Catalog empty copy | Error copy | Grid + count |
-| List + search | (filter is sync) | No-matches + clear | — | Filtered grid + count |
-| Detail | Detail skeleton / placeholder | Pantry 404 + link home | Error + link | Title, price, desc, ingredients |
-
----
-
-## Dependency graph (implementation order)
-
-```
-Task 1 models (hand-write)
-  → Task 2 mock API (hand-write port/seed + generate service)
-    → Task 3 design tokens + fonts
-      → Task 4 shell + generate header + routes
-        → Task 5 generate recipe-card
-          → Task 6 generate recipe-list
-            → Task 7 generate recipe-detail
-              → Task 8 a11y polish + app.spec + build verify
-```
-
----
-
-### Task 1: Domain models (hand-write)
+## Task 1: Extend `RecipeApi` contract with `create()`
 
 **Files:**
-- Create: `src/app/core/models/recipe.ts` (hand-write — no schematic needed)
-- Delete: `src/app/models.ts`
+- Modify: `src/app/core/api/recipe-api.ts`
+- Test: `src/app/core/api/mock-recipe-api.spec.ts`
 
-> Interfaces can optionally be started with `pnpm generate interface core/models/recipe`, but a single cohesive hand-written file is preferred (Angular reviewer).
+- [ ] **Step 1: Write the failing test for `create()` in `MockRecipeApi`**
 
-- [ ] **Step 1: Create `Recipe` and `Ingredient` types**
-
-```ts
-// src/app/core/models/recipe.ts
-export interface Ingredient {
-  name: string;
-  quantity: number;
-}
-
-/** Domain recipe. `id` is numeric for mock MVP; HTTP may later use string ids. */
-export interface Recipe {
-  id: number;
-  name: string;
-  description: string;
-  price: number;
-  ingredients: Ingredient[];
-}
-```
-
-- [ ] **Step 2: Delete legacy file**
-
-```bash
-git rm -f src/app/models.ts
-```
-
-Nothing should import the old `RecipeModel` name.
-
-- [ ] **Step 3: Commit**
-
-```bash
-git add src/app/core/models/recipe.ts
-git commit -m "refactor: add Recipe domain model under core"
-```
-
----
-
-### Task 2: Mock API layer
-
-**Files:**
-- Create (hand): `src/app/core/api/recipe-api.ts`
-- Create (hand): `src/app/core/api/mock-recipes.ts`
-- Generate: `src/app/core/api/mock-recipe-api.ts` + `.spec.ts`
-- Modify: `src/app/app.config.ts`
-
-**Ownership rule:** `MOCK_RECIPES` is imported **only** from `mock-recipe-api.ts`. Never from `main.ts`, `app.ts`, `app.config.ts`, or feature components. `app.config.ts` only references the `MockRecipeApi` **class** via `useClass`.
-
-- [ ] **Step 1: Hand-write API contract**
+Append to `src/app/core/api/mock-recipe-api.spec.ts`:
 
 ```ts
-// src/app/core/api/recipe-api.ts
+describe('MockRecipeApi.create', () => {
+  it('returns a Recipe with a numeric id and echoes the input', async () => {
+    const api = new MockRecipeApi();
+    const draft = {
+      name: 'Test Recipe',
+      description: 'Just checking',
+      price: 7.5,
+      ingredients: [{ name: 'Salt', quantity: 1 }],
+    };
+    const result = await api.create(draft);
+
+    expect(result).toMatchObject(draft);
+    expect(typeof result.id).toBe('number');
+    expect(result.id).toBeGreaterThan(0);
+  });
+
+  it('logs the payload to the console', async () => {
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const api = new MockRecipeApi();
+    const draft = {
+      name: 'Logged Recipe',
+      description: 'Should be logged',
+      price: 3.25,
+      ingredients: [],
+    };
+
+    await api.create(draft);
+
+    expect(consoleSpy).toHaveBeenCalledWith(
+      '[MockRecipeApi.create] payload:',
+      draft,
+    );
+    consoleSpy.mockRestore();
+  });
+
+  it('assigns unique ids across successive calls', async () => {
+    const api = new MockRecipeApi();
+    const draft = {
+      name: 'Repeat',
+      description: 'Id counter',
+      price: 1,
+      ingredients: [],
+    };
+    const first = await api.create(draft);
+    const second = await api.create(draft);
+    expect(first.id).not.toBe(second.id);
+  });
+});
+```
+
+- [ ] **Step 2: Run the new tests to verify they fail**
+
+Run: `pnpm test --run src/app/core/api/mock-recipe-api.spec.ts`
+Expected: TypeScript error on `api.create(...)` (method does not exist) — tests fail to compile.
+
+- [ ] **Step 3: Add `create()` to the `RecipeApi` interface**
+
+In `src/app/core/api/recipe-api.ts`, replace the file contents with:
+
+```ts
 import { InjectionToken } from '@angular/core';
 import { Recipe } from '@app/core/models/recipe';
 
+/** Shape accepted by `create()`: every Recipe field except the server-assigned id. */
+export type NewRecipe = Omit<Recipe, 'id'>;
+
 /**
- * Backend port for recipes. Swap MockRecipeApi → HttpRecipeApi in app.config
+ * Backend port for recipes. Swap MockRecipeApi -> HttpRecipeApi in app.config
  * when the real API is ready; feature components stay unchanged.
  */
 export interface RecipeApi {
   getAll(abortSignal?: AbortSignal): Promise<Recipe[]>;
   getById(id: number, abortSignal?: AbortSignal): Promise<Recipe | undefined>;
+  create(draft: NewRecipe, abortSignal?: AbortSignal): Promise<Recipe>;
 }
 
 export const RECIPE_API = new InjectionToken<RecipeApi>('RECIPE_API');
 ```
 
-- [ ] **Step 2: Hand-write seed data (6–8 short recipes)**
+- [ ] **Step 4: Implement `create()` in `MockRecipeApi`**
 
-Keep strings short (no HTML, no base64):
-
-```ts
-// src/app/core/api/mock-recipes.ts
-import { Recipe } from '@app/core/models/recipe';
-
-export const MOCK_RECIPES: readonly Recipe[] = [
-  {
-    id: 1,
-    name: 'Herb Garden Frittata',
-    description: 'Eggs, soft herbs, and a warm skillet breakfast for slow mornings.',
-    price: 8.5,
-    ingredients: [
-      { name: 'Eggs', quantity: 6 },
-      { name: 'Fresh herbs (mixed)', quantity: 1 },
-      { name: 'Milk', quantity: 0.25 },
-      { name: 'Butter', quantity: 1 },
-    ],
-  },
-  {
-    id: 2,
-    name: 'Roasted Root Medley',
-    description: 'Carrots, parsnips, and beets with olive oil and thyme.',
-    price: 11.0,
-    ingredients: [
-      { name: 'Carrots', quantity: 4 },
-      { name: 'Parsnips', quantity: 3 },
-      { name: 'Beets', quantity: 2 },
-      { name: 'Olive oil (tbsp)', quantity: 3 },
-      { name: 'Thyme sprigs', quantity: 4 },
-    ],
-  },
-  {
-    id: 3,
-    name: 'Lemon Myrtle Pasta',
-    description: 'Bright citrus pasta with garlic, olive oil, and cracked pepper.',
-    price: 14.25,
-    ingredients: [
-      { name: 'Spaghetti (g)', quantity: 400 },
-      { name: 'Lemons', quantity: 2 },
-      { name: 'Garlic cloves', quantity: 3 },
-      { name: 'Olive oil (tbsp)', quantity: 4 },
-      { name: 'Parmesan (g)', quantity: 80 },
-    ],
-  },
-  {
-    id: 4,
-    name: 'Oak-Smoked Bean Stew',
-    description: 'Slow beans, smoked paprika, and crusty bread weather.',
-    price: 12.0,
-    ingredients: [
-      { name: 'Dried beans (cups)', quantity: 2 },
-      { name: 'Onion', quantity: 1 },
-      { name: 'Smoked paprika (tsp)', quantity: 2 },
-      { name: 'Vegetable stock (cups)', quantity: 4 },
-    ],
-  },
-  {
-    id: 5,
-    name: 'Honey Oat Loaf',
-    description: 'A tender everyday loaf with honey and rolled oats.',
-    price: 6.75,
-    ingredients: [
-      { name: 'Bread flour (g)', quantity: 400 },
-      { name: 'Rolled oats (g)', quantity: 80 },
-      { name: 'Honey (tbsp)', quantity: 3 },
-      { name: 'Yeast (tsp)', quantity: 2 },
-    ],
-  },
-  {
-    id: 6,
-    name: 'Crisp Apple Slaw',
-    description: 'Shredded apple, cabbage, and a sharp cider dressing.',
-    price: 7.5,
-    ingredients: [
-      { name: 'Green apples', quantity: 2 },
-      { name: 'Cabbage (cups shredded)', quantity: 3 },
-      { name: 'Cider vinegar (tbsp)', quantity: 2 },
-      { name: 'Dijon mustard (tsp)', quantity: 1 },
-    ],
-  },
-  {
-    id: 7,
-    name: 'Forest Mushroom Toast',
-    description: 'Sautéed mushrooms on thick toast with crème fraîche.',
-    price: 10.0,
-    ingredients: [
-      { name: 'Mixed mushrooms (g)', quantity: 300 },
-      { name: 'Sourdough slices', quantity: 4 },
-      { name: 'Crème fraîche (tbsp)', quantity: 4 },
-      { name: 'Garlic cloves', quantity: 2 },
-    ],
-  },
-  {
-    id: 8,
-    name: 'Evening Lentil Soup',
-    description: 'Comfort lentils with carrot, celery, and bay.',
-    price: 9.25,
-    ingredients: [
-      { name: 'Brown lentils (cups)', quantity: 1.5 },
-      { name: 'Carrot', quantity: 2 },
-      { name: 'Celery stalks', quantity: 2 },
-      { name: 'Bay leaves', quantity: 2 },
-    ],
-  },
-] as const;
-```
-
-- [ ] **Step 3: Generate the mock service**
-
-```bash
-pnpm generate service core/api/mock-recipe-api
-```
-
-Expected files:
-- `src/app/core/api/mock-recipe-api.ts` — class `MockRecipeApi`, bare `@Service()`
-- `src/app/core/api/mock-recipe-api.spec.ts` — CLI default TestBed inject (will be replaced)
-
-- [ ] **Step 4: Implement service (post-edit generated file)**
-
-Replace generated body with:
+In `src/app/core/api/mock-recipe-api.ts`, replace the file contents with:
 
 ```ts
-// src/app/core/api/mock-recipe-api.ts
 import { Service } from '@angular/core';
 import { Recipe } from '@app/core/models/recipe';
-import { RecipeApi } from './recipe-api';
+import { NewRecipe, RecipeApi } from './recipe-api';
 import { MOCK_RECIPES } from './mock-recipes';
 
 const MOCK_DELAY_MS = 300;
@@ -457,7 +158,13 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Not root-auto-provided — wired only via RECIPE_API token in app.config. */
+function nextMockId(): number {
+  // Pick something safely above the highest seeded id so dev sessions don't collide.
+  const max = MOCK_RECIPES.reduce((acc, r) => Math.max(acc, r.id), 0);
+  return max + Math.floor(Math.random() * 1000) + 1;
+}
+
+/** Not root-auto-provided -- wired only via RECIPE_API token in app.config. */
 @Service({ autoProvided: false })
 export class MockRecipeApi implements RecipeApi {
   async getAll(abortSignal?: AbortSignal): Promise<Recipe[]> {
@@ -470,350 +177,46 @@ export class MockRecipeApi implements RecipeApi {
     const found = MOCK_RECIPES.find((r) => r.id === id);
     return found ? structuredClone(found) : undefined;
   }
+
+  async create(draft: NewRecipe, abortSignal?: AbortSignal): Promise<Recipe> {
+    // Real backend not ready -- log the payload so the rest of the flow can be exercised.
+    console.log('[MockRecipeApi.create] payload:', draft);
+    await delay(MOCK_DELAY_MS, abortSignal);
+    return {
+      id: nextMockId(),
+      name: draft.name,
+      description: draft.description,
+      price: draft.price,
+      ingredients: draft.ingredients.map((i) => ({ ...i })),
+    };
+  }
 }
 ```
 
-- [ ] **Step 5: Replace generated spec (do not keep `TestBed.inject(MockRecipeApi)`)**
+- [ ] **Step 5: Re-run the tests to verify they pass**
 
-CLI specs assume root auto-provide and break with `autoProvided: false`. Use direct construction:
+Run: `pnpm test --run src/app/core/api/mock-recipe-api.spec.ts`
+Expected: All 3 new `create` tests pass alongside the existing ones.
 
-```ts
-// src/app/core/api/mock-recipe-api.spec.ts
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { MockRecipeApi } from './mock-recipe-api';
-
-describe('MockRecipeApi', () => {
-  let api: MockRecipeApi;
-
-  beforeEach(() => {
-    api = new MockRecipeApi();
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('returns all seeded recipes after delay', async () => {
-    const promise = api.getAll();
-    await vi.advanceTimersByTimeAsync(300);
-    const recipes = await promise;
-    expect(recipes.length).toBeGreaterThanOrEqual(6);
-    expect(recipes[0]).toEqual(
-      expect.objectContaining({
-        id: expect.any(Number),
-        name: expect.any(String),
-        description: expect.any(String),
-        price: expect.any(Number),
-        ingredients: expect.any(Array),
-      }),
-    );
-  });
-
-  it('returns a recipe by id', async () => {
-    const allPromise = api.getAll();
-    await vi.advanceTimersByTimeAsync(300);
-    const all = await allPromise;
-    const target = all[0];
-
-    const onePromise = api.getById(target.id);
-    await vi.advanceTimersByTimeAsync(300);
-    const one = await onePromise;
-    expect(one).toEqual(target);
-  });
-
-  it('returns undefined for unknown id', async () => {
-    const promise = api.getById(999_999);
-    await vi.advanceTimersByTimeAsync(300);
-    await expect(promise).resolves.toBeUndefined();
-  });
-
-  it('rejects when aborted before delay completes', async () => {
-    const controller = new AbortController();
-    const promise = api.getAll(controller.signal);
-    controller.abort();
-    await vi.advanceTimersByTimeAsync(300);
-    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
-  });
-});
-```
-
-- [ ] **Step 6: Register provider in `app.config.ts`**
-
-```ts
-// src/app/app.config.ts
-import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
-import { provideRouter, withComponentInputBinding } from '@angular/router';
-
-import { routes } from './app.routes';
-import { RECIPE_API } from './core/api/recipe-api';
-import { MockRecipeApi } from './core/api/mock-recipe-api';
-
-export const appConfig: ApplicationConfig = {
-  providers: [
-    provideBrowserGlobalErrorListeners(),
-    provideRouter(routes, withComponentInputBinding()),
-    { provide: RECIPE_API, useClass: MockRecipeApi },
-  ],
-};
-```
-
-- [ ] **Step 7: Run tests — expect pass**
+- [ ] **Step 6: Commit**
 
 ```bash
-pnpm test -- --run src/app/core/api/mock-recipe-api.spec.ts
-```
-
-Expected: PASS.
-
-- [ ] **Step 8: Commit**
-
-```bash
-git add src/app/core/api src/app/app.config.ts
-git commit -m "feat: add mock RecipeApi with delayed responses"
+git add src/app/core/api/recipe-api.ts src/app/core/api/mock-recipe-api.ts src/app/core/api/mock-recipe-api.spec.ts
+git commit -m "feat(api): add RecipeApi.create backed by MockRecipeApi console log"
 ```
 
 ---
 
-### Task 3: Design tokens, fonts, global base
+## Task 2: Register the `/recipes/new` lazy route
 
 **Files:**
-- Modify: `src/styles.css`
-- Modify: `src/index.html`
+- Modify: `src/app/app.routes.ts`
 
-- [ ] **Step 1: Add font preconnect + stylesheet to `index.html`**
+- [ ] **Step 1: Add the lazy route**
 
-```html
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>LeafOakRecipe</title>
-    <base href="/" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" type="image/x-icon" href="favicon.ico" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bitter:wght@600&family=Source+Sans+3:wght@400;600&display=swap"
-      rel="stylesheet"
-    />
-  </head>
-  <body class="bg-cream text-ink antialiased">
-    <app-root></app-root>
-  </body>
-</html>
-```
-
-- [ ] **Step 2: Replace `styles.css` with Tailwind + tokens**
-
-```css
-/* src/styles.css */
-@import 'tailwindcss';
-
-@theme {
-  --color-cream: #faf8f5;
-  --color-cream-deep: #f0ebe3;
-  --color-ink: #2c2416;
-  --color-ink-muted: #5c5346;
-  --color-moss: #3f5c45;
-  --color-moss-deep: #2a3d30;
-  --color-sage: #a8b5a0;
-  --color-leaf: #5b8a62;
-  --color-danger: #8b3a2f;
-  --color-surface: #fffcf8;
-
-  --font-display: 'Bitter', Georgia, 'Times New Roman', serif;
-  --font-sans: 'Source Sans 3', system-ui, sans-serif;
-
-  --shadow-card: 0 1px 2px rgb(44 36 22 / 0.06), 0 4px 12px rgb(44 36 22 / 0.04);
-  --shadow-card-hover: 0 2px 4px rgb(44 36 22 / 0.08), 0 8px 20px rgb(44 36 22 / 0.08);
-}
-
-@layer base {
-  html {
-    font-family: var(--font-sans);
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--color-leaf);
-    outline-offset: 2px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-    }
-  }
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border-width: 0;
-}
-```
-
-**Note:** Use only complete Tailwind class strings in templates (no dynamic `'text-' + x` concatenation).
-
-- [ ] **Step 3: Visual smoke (optional while serving)**
-
-```bash
-pnpm start
-```
-
-Open `http://localhost:4200/` — body should be cream with ink text; fonts load with `display=swap`.
-
-- [ ] **Step 4: Commit**
-
-```bash
-git add src/styles.css src/index.html
-git commit -m "feat: add pantry design tokens and fonts"
-```
-
----
-
-### Task 4: App shell, header, routes
-
-**Files:**
-- Generate: `src/app/layout/header/*`
-- Modify: `src/app/app.ts`, `src/app/app.html`, `src/app/app.routes.ts`
-
-- [ ] **Step 1: Generate header component**
-
-```bash
-pnpm generate component layout/header --style=none
-```
-
-Expected: `src/app/layout/header/header.ts`, `header.html`, `header.spec.ts` — class `Header`, selector `app-header`, **no** `.css`.
-
-- [ ] **Step 2: Replace generated header test**
+In `src/app/app.routes.ts`, replace the file contents with:
 
 ```ts
-// src/app/layout/header/header.spec.ts
-import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { Header } from './header';
-
-describe('Header', () => {
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [Header],
-      providers: [provideRouter([])],
-    }).compileComponents();
-  });
-
-  it('renders brand and recipes nav link', async () => {
-    const fixture = TestBed.createComponent(Header);
-    await fixture.whenStable();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('LeafOak');
-    const link = el.querySelector('a[href="/recipes"]');
-    expect(link).toBeTruthy();
-    expect(link?.textContent?.trim()).toContain('Recipes');
-  });
-});
-```
-
-- [ ] **Step 3: Implement header (edit generated TS + HTML)**
-
-```ts
-// src/app/layout/header/header.ts
-import { Component } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
-
-@Component({
-  selector: 'app-header',
-  imports: [RouterLink, RouterLinkActive],
-  templateUrl: './header.html',
-})
-export class Header {}
-```
-
-```html
-<!-- src/app/layout/header/header.html -->
-<header
-  class="sticky top-0 z-40 border-b border-sage/40 bg-cream/95 backdrop-blur-sm"
->
-  <div class="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:h-16 sm:px-6">
-    <a
-      routerLink="/recipes"
-      class="font-display text-lg font-semibold tracking-tight text-moss no-underline hover:text-moss-deep"
-    >
-      LeafOak
-    </a>
-    <nav aria-label="Primary">
-      <a
-        routerLink="/recipes"
-        routerLinkActive="text-moss-deep underline decoration-leaf underline-offset-4"
-        class="min-h-11 min-w-11 inline-flex items-center px-2 text-sm font-semibold text-moss hover:text-moss-deep"
-      >
-        Recipes
-      </a>
-    </nav>
-  </div>
-</header>
-```
-
-Leave CLI defaults: no `standalone: true`, no `changeDetection` field, no `styleUrl`.
-
-- [ ] **Step 4: Wire shell in App**
-
-```ts
-// src/app/app.ts
-import { Component } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
-import { Header } from './layout/header/header';
-
-@Component({
-  selector: 'app-root',
-  imports: [RouterOutlet, Header],
-  templateUrl: './app.html',
-  styleUrl: './app.css',
-})
-export class App {}
-```
-
-```html
-<!-- src/app/app.html -->
-<a
-  href="#main-content"
-  class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2 focus:text-moss"
->
-  Skip to recipes
-</a>
-
-<app-header />
-
-<main id="main-content" class="min-h-[calc(100dvh-8rem)]">
-  <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-    <router-outlet />
-  </div>
-</main>
-
-<footer class="border-t border-sage/40 bg-cream-deep">
-  <p class="mx-auto max-w-6xl px-4 py-4 text-sm text-ink-muted sm:px-6">
-    LeafOak · recipes for the home table
-  </p>
-</footer>
-```
-
-- [ ] **Step 5: Define routes skeleton**
-
-List/detail components are generated in Tasks 6–7. You may leave route `loadComponent` paths ready now or add them when those files exist. **Target end state:**
-
-```ts
-// src/app/app.routes.ts
 import { Routes } from '@angular/router';
 
 export const routes: Routes = [
@@ -823,6 +226,10 @@ export const routes: Routes = [
     loadComponent: () => import('./features/recipes/recipe-list/recipe-list'),
   },
   {
+    path: 'recipes/new',
+    loadComponent: () => import('./features/recipes/recipe-form/recipe-form'),
+  },
+  {
     path: 'recipes/:id',
     loadComponent: () => import('./features/recipes/recipe-detail/recipe-detail'),
   },
@@ -830,802 +237,784 @@ export const routes: Routes = [
 ];
 ```
 
-**Critical:** never statically import list/detail components in this file. Default export on lazy components means no `.then(m => m.X)`.
+**Route ordering matters** — `/recipes/new` must come before `/recipes/:id` so `:id` does not swallow the literal `new` segment.
 
-- [ ] **Step 6: Run header tests**
+- [ ] **Step 2: Build to confirm the route compiles (file is created in Task 3)**
 
-```bash
-pnpm test -- --run src/app/layout/header/header.spec.ts
-```
+Run: `pnpm build`
+Expected: Build fails because `recipe-form` does not exist yet — that's expected at this point. The failure proves the route is wired.
 
-Expected: PASS.
-
-- [ ] **Step 7: Commit**
+- [ ] **Step 3: Commit**
 
 ```bash
-git add src/app/layout src/app/app.ts src/app/app.html src/app/app.routes.ts
-git commit -m "feat: add app shell, header, and recipe routes"
+git add src/app/app.routes.ts
+git commit -m "feat(routing): add lazy /recipes/new route"
 ```
 
 ---
 
-### Task 5: Recipe card (presentational)
+## Task 3: Verify `@angular/forms/signals` is available
 
 **Files:**
-- Generate: `src/app/shared/ui/recipe-card/*`
+- Read-only: `package.json`, `node_modules/@angular/forms/signals/...`
 
-- [ ] **Step 1: Generate component**
+Signal Forms were introduced in Angular 21+ and are still maturing. Before writing any component code, confirm the package is importable on the installed version.
 
+- [ ] **Step 1: Check the installed Angular version**
+
+Run: `pnpm ng version`
+Expected: `@angular/forms` is on a version >= 21.0.0 (ideally 22.x.x to match the project).
+
+- [ ] **Step 2: Check that the `signals` subpath is exported**
+
+Run:
 ```bash
-pnpm generate component shared/ui/recipe-card --style=none
+ls node_modules/@angular/forms/signals 2>/dev/null && echo "OK" || echo "MISSING"
 ```
+Expected: prints `OK` (the `signals` subpath is present).
 
-Expected: `RecipeCard`, selector `app-recipe-card`, named export, no `.css`.
+If `MISSING`: stop here, notify the user, and fall back to the Reactive Forms variant of Task 4 (use `FormGroup` / `FormArray` and add `src/app/features/recipes/recipe-form/recipe-form.types.ts`).
 
-- [ ] **Step 2: Replace generated spec**
+- [ ] **Step 3: Sanity-check the public API surface**
 
-```ts
-// src/app/shared/ui/recipe-card/recipe-card.spec.ts
-import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { RecipeCard } from './recipe-card';
-import { Recipe } from '@app/core/models/recipe';
-
-const sample: Recipe = {
-  id: 42,
-  name: 'Test Stew',
-  description: 'A hearty bowl for cold evenings.',
-  price: 12.5,
-  ingredients: [
-    { name: 'Potato', quantity: 3 },
-    { name: 'Onion', quantity: 1 },
-  ],
-};
-
-describe('RecipeCard', () => {
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [RecipeCard],
-      providers: [provideRouter([])],
-    }).compileComponents();
-  });
-
-  it('renders meta, title, description and links to detail', async () => {
-    const fixture = TestBed.createComponent(RecipeCard);
-    fixture.componentRef.setInput('recipe', sample);
-    await fixture.whenStable();
-
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Test Stew');
-    expect(el.textContent).toContain('A hearty bowl');
-    expect(el.textContent).toContain('2 ingredients');
-    expect(el.textContent).toMatch(/\$12\.50/);
-
-    const link = el.querySelector('a');
-    expect(link?.getAttribute('href')).toBe('/recipes/42');
-  });
-});
-```
-
-- [ ] **Step 3: Implement recipe card (edit generated files)**
-
-```ts
-// src/app/shared/ui/recipe-card/recipe-card.ts
-import { CurrencyPipe } from '@angular/common';
-import { Component, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { Recipe } from '@app/core/models/recipe';
-
-@Component({
-  selector: 'app-recipe-card',
-  imports: [RouterLink, CurrencyPipe],
-  templateUrl: './recipe-card.html',
-})
-export class RecipeCard {
-  readonly recipe = input.required<Recipe>();
-}
-```
-
-```html
-<!-- src/app/shared/ui/recipe-card/recipe-card.html -->
-<article
-  class="group h-full rounded-2xl border border-sage/40 bg-surface shadow-[var(--shadow-card)] transition duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-[var(--shadow-card-hover)]"
->
-  <a
-    [routerLink]="['/recipes', recipe().id]"
-    class="flex h-full flex-col gap-2 border-l-[3px] border-l-moss p-5 text-inherit no-underline"
-  >
-    <div
-      class="flex items-baseline justify-between gap-3 text-xs font-semibold tracking-wide text-ink-muted"
-    >
-      <span>{{ recipe().ingredients.length }} ingredients</span>
-      <span class="font-sans tabular-nums text-ink">
-        {{ recipe().price | currency: 'USD' : 'symbol-narrow' : '1.2-2' }}
-      </span>
-    </div>
-
-    <h2
-      class="font-display text-lg font-semibold leading-snug tracking-tight text-ink line-clamp-2 group-hover:text-moss-deep"
-    >
-      {{ recipe().name }}
-    </h2>
-
-    <p class="text-sm leading-relaxed text-ink-muted line-clamp-3">
-      {{ recipe().description }}
-    </p>
-  </a>
-</article>
-```
-
-Import elsewhere as:
-
-```ts
-import { RecipeCard } from '@shared/ui/recipe-card/recipe-card';
-```
-
-- [ ] **Step 4: Run test — expect pass**
-
+Run:
 ```bash
-pnpm test -- --run src/app/shared/ui/recipe-card/recipe-card.spec.ts
+node -e "import('@angular/forms/signals').then(m => console.log(Object.keys(m).sort().join(',')))"
 ```
+Expected: the list contains at least `form`, `required`, `min`, and `maxLength`. If the names differ (e.g. `Form` instead of `form`, or the validators live under a `validators` subpath), adjust the imports in Task 4 to match what the installed version actually exports. The plan below assumes the names shown above; adapt if needed.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 4: Commit nothing (verification only)**
 
-```bash
-git add src/app/shared/ui/recipe-card
-git commit -m "feat: add pantry-style recipe card"
-```
+No code change.
 
 ---
 
-### Task 6: Recipe list page
+## Task 4: Build the `RecipeForm` page (TDD)
 
 **Files:**
-- Generate: `src/app/features/recipes/recipe-list/*`
-- Ensure: `app.routes.ts` lazy-loads default export
+- Create: `src/app/features/recipes/recipe-form/recipe-form.spec.ts`
+- Create: `src/app/features/recipes/recipe-form/recipe-form.ts`
+- Create: `src/app/features/recipes/recipe-form/recipe-form.html`
 
-- [ ] **Step 1: Generate list component**
+### Step 1: Write the failing spec
 
-```bash
-pnpm generate component features/recipes/recipe-list --style=none --export-default
-```
-
-Expected: `export default class RecipeList`, no `.css`. Spec should import default (CLI does this).
-
-- [ ] **Step 2: Replace generated list tests**
+Create `src/app/features/recipes/recipe-form/recipe-form.spec.ts`:
 
 ```ts
-// src/app/features/recipes/recipe-list/recipe-list.spec.ts
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { RECIPE_API } from '@app/core/api/recipe-api';
+import { RECIPE_API, NewRecipe } from '@app/core/api/recipe-api';
 import { Recipe } from '@app/core/models/recipe';
-import RecipeList from './recipe-list';
+import RecipeForm from './recipe-form';
 
-const recipes: Recipe[] = [
-  {
-    id: 1,
-    name: 'Alpha Soup',
-    description: 'First',
-    price: 5,
-    ingredients: [{ name: 'Water', quantity: 1 }],
-  },
-  {
-    id: 2,
-    name: 'Beta Bread',
-    description: 'Second',
-    price: 4,
-    ingredients: [{ name: 'Flour', quantity: 2 }],
-  },
-];
+describe('RecipeForm', () => {
+  let lastSubmitted: NewRecipe | undefined;
+  let createdId = 0;
 
-describe('RecipeList', () => {
   beforeEach(async () => {
+    lastSubmitted = undefined;
+    createdId = 42;
     await TestBed.configureTestingModule({
       providers: [
-        provideRouter([{ path: 'recipes', component: RecipeList }]),
+        provideRouter(
+          [
+            { path: 'recipes/new', component: RecipeForm },
+            {
+              path: 'recipes/:id',
+              loadComponent: () => import('../recipe-detail/recipe-detail'),
+            },
+          ],
+          withComponentInputBinding(),
+        ),
         {
           provide: RECIPE_API,
           useValue: {
-            getAll: async () => recipes,
-            getById: async () => undefined,
+            getAll: async () => [],
+            getById: async (id: number) =>
+              lastSubmitted
+                ? ({ id, ...lastSubmitted } as Recipe)
+                : undefined,
+            create: async (draft: NewRecipe) => {
+              lastSubmitted = draft;
+              return { id: createdId, ...draft };
+            },
           },
         },
       ],
     }).compileComponents();
   });
 
-  it('renders recipe cards after load', async () => {
+  it('renders the form with name, description, price, and one empty ingredient', async () => {
     const harness = await RouterTestingHarness.create();
-    await harness.navigateByUrl('/recipes', RecipeList);
-    await harness.fixture.whenStable();
+    const fixture = await harness.navigateByUrl('/recipes/new', RecipeForm);
+    await fixture.whenStable();
 
-    const el = harness.fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Alpha Soup');
-    expect(el.textContent).toContain('Beta Bread');
-    expect(el.querySelectorAll('app-recipe-card').length).toBe(2);
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('input[name="name"]')).not.toBeNull();
+    expect(el.querySelector('textarea[name="description"]')).not.toBeNull();
+    expect(el.querySelector('input[name="price"]')).not.toBeNull();
+    expect(el.querySelectorAll('[data-test="ingredient-row"]').length).toBe(1);
   });
 
-  it('filters by search query', async () => {
+  it('blocks submit and surfaces an error summary when required fields are empty', async () => {
     const harness = await RouterTestingHarness.create();
-    const component = await harness.navigateByUrl('/recipes', RecipeList);
-    await harness.fixture.whenStable();
+    const fixture = await harness.navigateByUrl('/recipes/new', RecipeForm);
+    await fixture.whenStable();
 
-    component.search.set('bread');
-    await harness.fixture.whenStable();
+    const submit = (fixture.nativeElement as HTMLElement).querySelector(
+      'button[type="submit"]',
+    ) as HTMLButtonElement;
+    submit.click();
+    await fixture.whenStable();
 
-    const el = harness.fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Beta Bread');
-    expect(el.textContent).not.toContain('Alpha Soup');
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Please fix the following errors');
+    expect(lastSubmitted).toBeUndefined();
+  });
+
+  it('submits a valid form, calls create, and navigates to the new recipe', async () => {
+    const harness = await RouterTestingHarness.create();
+    const fixture = await harness.navigateByUrl('/recipes/new', RecipeForm);
+    await fixture.whenStable();
+
+    // With Signal Forms we drive the model directly. The form is a view over the model signal,
+    // so updating the model propagates to every bound field automatically.
+    const component = fixture.componentInstance as InstanceType<typeof RecipeForm>;
+    component.model.set({
+      name: 'New Soup',
+      description: 'A test soup',
+      price: 6.5,
+      ingredients: [{ name: 'Water', quantity: 2 }],
+    });
+    await fixture.whenStable();
+
+    component.onSubmit();
+    await fixture.whenStable();
+
+    expect(lastSubmitted).toEqual({
+      name: 'New Soup',
+      description: 'A test soup',
+      price: 6.5,
+      ingredients: [{ name: 'Water', quantity: 2 }],
+    });
+
+    // Detail page must render the created recipe (proves navigation + binding work).
+    const detailEl = harness.routeNativeElement() as HTMLElement;
+    expect(detailEl.textContent).toContain('New Soup');
   });
 });
 ```
 
-- [ ] **Step 3: Implement list (edit generated TS + HTML)**
+- [ ] **Step 2: Run the spec to confirm it fails**
+
+Run: `pnpm test --run src/app/features/recipes/recipe-form/recipe-form.spec.ts`
+Expected: File not found.
+
+- [ ] **Step 3: Create the component class**
+
+Create `src/app/features/recipes/recipe-form/recipe-form.ts`:
 
 ```ts
-// src/app/features/recipes/recipe-list/recipe-list.ts
+import { Component, ElementRef, computed, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { Title } from '@angular/platform-browser';
+import { form, FormField, maxLength, min, required } from '@angular/forms/signals';
+import { RECIPE_API, NewRecipe } from '@app/core/api/recipe-api';
+
+const DESCRIPTION_MAX = 500;
+const NAME_MAX = 80;
+const INGREDIENT_NAME_MAX = 60;
+const MIN_QUANTITY = 0.0001;
+
+const EMPTY_INGREDIENT = { name: '', quantity: 0 } as const;
+
+const INITIAL_MODEL: NewRecipe = {
+  name: '',
+  description: '',
+  price: 0,
+  ingredients: [{ name: '', quantity: 0 }],
+};
+
+@Component({
+  selector: 'app-recipe-form',
+  // `FormField` is the [formField] directive exported by @angular/forms/signals. It must be
+  // listed in `imports` so the template can bind to `form.someField`. If your installed
+  // version auto-registers it (some experimental builds do), this import becomes a no-op.
+  imports: [FormField, RouterLink],
+  templateUrl: './recipe-form.html',
+})
+export default class RecipeForm {
+  private readonly api = inject(RECIPE_API);
+  private readonly router = inject(Router);
+  private readonly title = inject(Title);
+  private readonly host = inject(ElementRef<HTMLElement>);
+
+  // The model signal IS the form. Mutations go through `model.update(...)`.
+  readonly model = signal<NewRecipe>({ ...INITIAL_MODEL });
+
+  readonly form = form(this.model, {
+    validators: {
+      name: [required, maxLength(NAME_MAX)],
+      description: [required, maxLength(DESCRIPTION_MAX)],
+      price: [required, min(0)],
+      // Each ingredient row also gets validated when the array changes.
+      ingredients: {
+        0: {
+          name: [required, maxLength(INGREDIENT_NAME_MAX)],
+          quantity: [required, min(MIN_QUANTITY)],
+        },
+      },
+    },
+  });
+
+  readonly submitting = signal(false);
+  readonly submitError = signal<string | null>(null);
+  readonly submitAttempted = signal(false);
+
+  readonly descriptionMax = DESCRIPTION_MAX;
+  readonly nameMax = NAME_MAX;
+  readonly descriptionLength = computed(() => this.model().description.length);
+
+  // Computed list of invalid fields for the error summary banner.
+  readonly invalidFields = computed<{ field: string; message: string }[]>(() => {
+    const m = this.model();
+    const f = this.form;
+    const items: { field: string; message: string }[] = [];
+
+    if (!f.name().valid()) {
+      const errors = f.name().errors();
+      items.push({
+        field: 'Name',
+        message: errors.some((e) => e.kind === 'required')
+          ? 'is required'
+          : `must be ${NAME_MAX} characters or fewer`,
+      });
+    }
+    if (!f.description().valid()) {
+      const errors = f.description().errors();
+      items.push({
+        field: 'Description',
+        message: errors.some((e) => e.kind === 'required')
+          ? 'is required'
+          : `must be ${DESCRIPTION_MAX} characters or fewer`,
+      });
+    }
+    if (!f.price().valid()) {
+      items.push({ field: 'Price', message: 'must be 0 or more' });
+    }
+    m.ingredients.forEach((_, i) => {
+      const nameField = f.ingredients[i].name();
+      const qtyField = f.ingredients[i].quantity();
+      if (!nameField.valid()) {
+        items.push({ field: `Ingredient ${i + 1} name`, message: 'is required' });
+      }
+      if (!qtyField.valid()) {
+        items.push({ field: `Ingredient ${i + 1} quantity`, message: 'must be greater than 0' });
+      }
+    });
+    return items;
+  });
+
+  constructor() {
+    this.title.setTitle('New recipe · LeafOak');
+  }
+
+  // --- Field helpers (used by the template) ---
+
+  showNameError(): boolean {
+    return !this.form.name().valid() && this.form.name().touched();
+  }
+  showDescriptionError(): boolean {
+    return !this.form.description().valid() && this.form.description().touched();
+  }
+  showPriceError(): boolean {
+    return !this.form.price().valid() && this.form.price().touched();
+  }
+  showIngredientNameError(i: number): boolean {
+    return !this.form.ingredients[i].name().valid() && this.form.ingredients[i].name().touched();
+  }
+  showIngredientQtyError(i: number): boolean {
+    return !this.form.ingredients[i].quantity().valid() && this.form.ingredients[i].quantity().touched();
+  }
+
+  // --- Mutators ---
+
+  addIngredient(): void {
+    this.model.update((m) => ({
+      ...m,
+      ingredients: [...m.ingredients, { ...EMPTY_INGREDIENT }],
+    }));
+  }
+
+  removeIngredient(index: number): void {
+    if (this.model().ingredients.length <= 1) return;
+    this.model.update((m) => ({
+      ...m,
+      ingredients: m.ingredients.filter((_, i) => i !== index),
+    }));
+  }
+
+  canRemoveIngredient(): boolean {
+    return this.model().ingredients.length > 1;
+  }
+
+  // --- Submit ---
+
+  async onSubmit(): Promise<void> {
+    if (this.submitting()) return;
+    this.submitError.set(null);
+    this.submitAttempted.set(true);
+
+    // Mark every field as touched so per-field error messages become visible.
+    this.form.name().markAsTouched?.();
+    this.form.description().markAsTouched?.();
+    this.form.price().markAsTouched?.();
+
+    if (!this.form().valid()) {
+      // Move focus to the first invalid control so keyboard / SR users land on the error.
+      queueMicrotask(() => this.focusFirstInvalid());
+      return;
+    }
+
+    this.submitting.set(true);
+    try {
+      const draft = this.model();
+      const created = await this.api.create({
+        name: draft.name.trim(),
+        description: draft.description.trim(),
+        price: Number(draft.price),
+        ingredients: draft.ingredients
+          .filter((i) => i.name.trim().length > 0)
+          .map((i) => ({ name: i.name.trim(), quantity: Number(i.quantity) })),
+      });
+      await this.router.navigate(['/recipes', created.id]);
+    } catch (err) {
+      console.error('[RecipeForm] submit failed', err);
+      this.submitError.set('Could not save the recipe. Please try again.');
+      this.submitting.set(false);
+    }
+  }
+
+  private focusFirstInvalid(): void {
+    const root = this.host.nativeElement;
+    const target = root.querySelector<HTMLElement>(
+      'input[aria-invalid="true"], textarea[aria-invalid="true"]',
+    );
+    target?.focus();
+  }
+}
+```
+
+> **Implementation notes for the implementer**
+> - The exact shape of the `errors()` signal entries and the `markAsTouched()` API may differ slightly between Angular point releases. If `markAsTouched` is not exposed on a sub-field, call it on the root: `this.form().markAsTouched()`.
+> - If your installed version exposes validators under a different name (e.g. `requiredTrue`, `max`, `minLength`), adjust the imports accordingly. The intent is the same.
+> - If the per-index validation syntax (`ingredients: { 0: { name: [required, ...] } }`) isn't supported, fall back to a single root-level validator that walks `m.ingredients` and calls `addError(path, { kind: 'required', message: '...' })` on each sub-field. The plan's tests only assert the rendered behavior, not the validator wiring, so the fallback still passes.
+
+- [ ] **Step 4: Create the template**
+
+Create `src/app/features/recipes/recipe-form/recipe-form.html`:
+
+```html
+<section aria-labelledby="new-recipe-heading" class="max-w-2xl">
+  <a
+    routerLink="/recipes"
+    class="inline-flex min-h-11 items-center text-sm font-semibold text-moss hover:text-moss-deep"
+  >
+    &leftarrow; Recipes
+  </a>
+
+  <header class="mt-6 mb-8">
+    <h1
+      id="new-recipe-heading"
+      class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+    >
+      New recipe
+    </h1>
+    <p class="mt-2 text-base text-ink-muted">
+      Add a dish to the shelf — name it, price it, list what goes in the pot.
+    </p>
+  </header>
+
+  @if (submitAttempted() && !form().valid()) {
+    <div
+      role="alert"
+      aria-labelledby="form-error-summary"
+      data-test="form-error-summary"
+      class="mb-6 rounded-2xl border border-danger/30 bg-surface p-6"
+    >
+      <p id="form-error-summary" class="font-display text-lg text-ink">
+        Please fix the following errors:
+      </p>
+      <ul class="mt-2 list-disc pl-5 text-sm text-danger">
+        @for (item of invalidFields(); track item.field) {
+          <li>
+            <span class="font-semibold">{{ item.field }}</span> {{ item.message }}
+          </li>
+        }
+      </ul>
+    </div>
+  }
+
+  <form (ngSubmit)="onSubmit()" novalidate class="space-y-6">
+    <div>
+      <label for="recipe-name" class="block text-sm font-semibold text-ink">Name</label>
+      <input
+        id="recipe-name"
+        name="name"
+        type="text"
+        [formField]="form.name"
+        autocomplete="off"
+        required
+        aria-required="true"
+        [attr.aria-invalid]="showNameError() ? 'true' : null"
+        [attr.aria-describedby]="showNameError() ? 'name-error' : null"
+        class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+        placeholder="Herb Garden Frittata"
+      />
+      @if (showNameError()) {
+        <p id="name-error" role="status" class="mt-1 text-sm text-danger">
+          @if (form.name().errors(); as errors) {
+            @if (errors[0]?.kind === 'required') {
+              Name is required.
+            } @else {
+              Keep the name under {{ nameMax }} characters.
+            }
+          }
+        </p>
+      }
+    </div>
+
+    <div>
+      <label for="recipe-description" class="flex items-baseline justify-between text-sm font-semibold text-ink">
+        <span>Description</span>
+        <span
+          class="text-xs font-normal"
+          [class.text-ink-muted]="descriptionLength() < 450"
+          [class.text-ink]="descriptionLength() >= 450 && descriptionLength() <= descriptionMax"
+          [class.text-danger]="descriptionLength() > descriptionMax"
+        >
+          {{ descriptionLength() }}/{{ descriptionMax }}
+        </span>
+      </label>
+      <textarea
+        id="recipe-description"
+        name="description"
+        rows="3"
+        [formField]="form.description"
+        required
+        aria-required="true"
+        [attr.aria-invalid]="showDescriptionError() ? 'true' : null"
+        [attr.aria-describedby]="showDescriptionError() ? 'description-error' : null"
+        class="mt-1 w-full rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+        placeholder="Eggs, soft herbs, and a warm skillet breakfast for slow mornings."
+      ></textarea>
+      @if (showDescriptionError()) {
+        <p id="description-error" role="status" class="mt-1 text-sm text-danger">
+          @if (form.description().errors()?.[0]?.kind === 'required') {
+            Description is required.
+          } @else {
+            Keep the description under {{ descriptionMax }} characters.
+          }
+        </p>
+      }
+    </div>
+
+    <div class="max-w-xs">
+      <label for="recipe-price" class="block text-sm font-semibold text-ink">Price (USD)</label>
+      <input
+        id="recipe-price"
+        name="price"
+        type="number"
+        inputmode="decimal"
+        step="0.01"
+        min="0"
+        [formField]="form.price"
+        required
+        aria-required="true"
+        [attr.aria-invalid]="showPriceError() ? 'true' : null"
+        [attr.aria-describedby]="showPriceError() ? 'price-error' : null"
+        class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+      />
+      @if (showPriceError()) {
+        <p id="price-error" role="status" class="mt-1 text-sm text-danger">
+          Price must be 0 or more.
+        </p>
+      }
+    </div>
+
+    <fieldset class="space-y-3">
+      <legend class="text-sm font-semibold text-ink">What goes in the pot</legend>
+
+      @for (ingredient of model().ingredients; track $index; let i = $index) {
+        <div
+          data-test="ingredient-row"
+          class="flex items-end gap-3 rounded-xl border border-sage/40 bg-surface p-3"
+        >
+          <span
+            aria-hidden="true"
+            class="shrink-0 self-center font-display text-base font-semibold tabular-nums text-ink-muted"
+          >
+            {{ i + 1 }}.
+          </span>
+
+          <div class="flex-1">
+            <label [for]="'ingredient-name-' + i" class="block text-xs font-semibold text-ink-muted">
+              Name
+            </label>
+            <input
+              [id]="'ingredient-name-' + i"
+              type="text"
+              [formField]="form.ingredients[i].name"
+              autocomplete="off"
+              required
+              aria-required="true"
+              [attr.aria-invalid]="showIngredientNameError(i) ? 'true' : null"
+              class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-leaf"
+              placeholder="Forest Mushroom"
+            />
+            @if (showIngredientNameError(i)) {
+              <p role="status" class="mt-1 text-xs text-danger">Name is required.</p>
+            }
+          </div>
+
+          <div class="w-24">
+            <label
+              [for]="'ingredient-qty-' + i"
+              class="block text-xs font-semibold text-ink-muted"
+            >
+              Quantity
+            </label>
+            <input
+              [id]="'ingredient-qty-' + i"
+              type="number"
+              inputmode="decimal"
+              step="0.25"
+              min="0"
+              [formField]="form.ingredients[i].quantity"
+              required
+              aria-required="true"
+              [attr.aria-invalid]="showIngredientQtyError(i) ? 'true' : null"
+              class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-leaf"
+            />
+            @if (showIngredientQtyError(i)) {
+              <p role="status" class="mt-1 text-xs text-danger">Must be greater than 0.</p>
+            }
+          </div>
+
+          <button
+            type="button"
+            (click)="removeIngredient(i)"
+            [disabled]="!canRemoveIngredient()"
+            class="min-h-11 min-w-11 shrink-0 rounded-lg border border-sage/40 bg-cream px-3 text-sm font-semibold text-moss hover:bg-cream-deep disabled:cursor-not-allowed disabled:opacity-50"
+            [attr.aria-label]="'Remove ingredient ' + (i + 1)"
+          >
+            Remove
+          </button>
+        </div>
+      }
+
+      <button
+        type="button"
+        (click)="addIngredient()"
+        class="min-h-11 rounded-lg border border-leaf bg-cream px-4 text-sm font-semibold text-moss hover:bg-cream-deep"
+      >
+        + Add ingredient
+      </button>
+    </fieldset>
+
+    @if (submitError(); as message) {
+      <div role="alert" class="rounded-2xl border border-danger/30 bg-surface p-6">
+        <p class="text-sm text-danger">{{ message }}</p>
+      </div>
+    }
+
+    <div class="flex items-center gap-3 pt-2">
+      <button
+        type="submit"
+        [disabled]="submitting()"
+        class="min-h-11 min-w-[10rem] rounded-lg bg-moss px-5 text-sm font-semibold text-cream hover:bg-moss-deep disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {{ submitting() ? 'Saving…' : 'Save recipe' }}
+      </button>
+      <a
+        routerLink="/recipes"
+        class="min-h-11 inline-flex items-center px-3 text-sm font-semibold text-moss hover:text-moss-deep"
+      >
+        Cancel
+      </a>
+    </div>
+  </form>
+</section>
+```
+
+> **Template note:** the `nameMax` and `descriptionMax` referenced in the template are exposed as public class fields (`readonly nameMax = NAME_MAX; readonly descriptionMax = DESCRIPTION_MAX;`) so Angular's template syntax can read them.
+
+- [ ] **Step 5: Run the spec to verify it passes**
+
+Run: `pnpm test --run src/app/features/recipes/recipe-form/recipe-form.spec.ts`
+Expected: All 3 tests pass.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src/app/features/recipes/recipe-form
+git commit -m "feat(recipes): add new-recipe form page (signal forms)"
+```
+
+---
+
+## Task 5: Surface a "New recipe" entry point
+
+**Files:**
+- Modify: `src/app/features/recipes/recipe-list/recipe-list.html`
+- Modify: `src/app/features/recipes/recipe-list/recipe-list.ts`
+- Modify: `src/app/layout/header/header.html`
+
+- [ ] **Step 1: Add a "New recipe" CTA to the list page**
+
+In `src/app/features/recipes/recipe-list/recipe-list.ts`, add `RouterLink` to the imports:
+
+```ts
 import { Component, computed, inject, resource, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import { RECIPE_API } from '@app/core/api/recipe-api';
 import { RecipeCard } from '@shared/ui/recipe-card/recipe-card';
 
 @Component({
   selector: 'app-recipe-list',
-  imports: [RecipeCard],
+  imports: [RecipeCard, RouterLink],
   templateUrl: './recipe-list.html',
 })
 export default class RecipeList {
-  private readonly api = inject(RECIPE_API);
-  private readonly title = inject(Title);
-
-  readonly search = signal('');
-
-  readonly recipesResource = resource({
-    loader: ({ abortSignal }) => this.api.getAll(abortSignal),
-  });
-
-  readonly filteredRecipes = computed(() => {
-    const list = this.recipesResource.value() ?? [];
-    const q = this.search().trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((r) => r.name.toLowerCase().includes(q));
-  });
-
-  readonly resultCountLabel = computed(() => {
-    const q = this.search().trim();
-    const n = this.filteredRecipes().length;
-    if (q) return `${n} matching “${q}”`;
-    return n === 1 ? '1 recipe' : `${n} recipes`;
-  });
-
-  constructor() {
-    this.title.setTitle('Recipes · LeafOak');
-  }
-
-  onSearchInput(event: Event): void {
-    const value = (event.target as HTMLInputElement).value;
-    this.search.set(value);
-  }
-
-  clearSearch(): void {
-    this.search.set('');
-  }
+  // ...unchanged...
 }
 ```
 
+In `src/app/features/recipes/recipe-list/recipe-list.html`, replace the `<header>` block (lines 2–9) with:
+
 ```html
-<!-- src/app/features/recipes/recipe-list/recipe-list.html -->
-<section aria-labelledby="recipes-heading">
-  <header class="mb-8 max-w-2xl">
-    <h1
-      id="recipes-heading"
-      class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-    >
+<header class="mb-8 flex flex-wrap items-end justify-between gap-4 max-w-2xl">
+  <div>
+    <h1 id="recipes-heading" class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
       Recipes
     </h1>
     <p class="mt-2 text-base text-ink-muted">
       Dishes for the home table — what they cost and what goes in the pot.
     </p>
-  </header>
-
-  <div role="search" class="mb-6 flex flex-col gap-3 sm:max-w-sm">
-    <label for="recipe-search" class="text-sm font-semibold text-ink">Search recipes</label>
-    <div class="relative">
-      <input
-        id="recipe-search"
-        type="search"
-        name="q"
-        autocomplete="off"
-        class="w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
-        placeholder="Try pasta, stew, bread…"
-        [value]="search()"
-        (input)="onSearchInput($event)"
-      />
-      @if (search().trim()) {
-        <button
-          type="button"
-          class="absolute right-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 text-sm font-semibold text-moss hover:text-moss-deep"
-          (click)="clearSearch()"
-        >
-          Clear
-        </button>
-      }
-    </div>
   </div>
-
-  <div
-    aria-live="polite"
-    [attr.aria-busy]="recipesResource.isLoading()"
-    class="min-h-40"
+  <a
+    routerLink="/recipes/new"
+    class="min-h-11 inline-flex items-center rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep"
   >
-    @if (recipesResource.isLoading()) {
-      <p class="sr-only">Loading recipes…</p>
-      <ul
-        class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6"
-        aria-hidden="true"
-      >
-        @for (i of [1, 2, 3, 4, 5, 6]; track i) {
-          <li class="h-40 animate-pulse rounded-2xl bg-cream-deep"></li>
-        }
-      </ul>
-    } @else if (recipesResource.error()) {
-      <div class="rounded-2xl border border-danger/30 bg-surface p-6" role="alert">
-        <p class="font-display text-lg text-ink">Couldn’t load recipes.</p>
-        <p class="mt-2 text-sm text-ink-muted">
-          Check your connection and try refreshing the page.
-        </p>
-      </div>
-    } @else if ((recipesResource.value() ?? []).length === 0) {
-      <div class="rounded-2xl border border-sage/40 bg-surface p-6">
-        <p class="font-display text-lg text-ink">No recipes on the shelf yet.</p>
-      </div>
-    } @else if (filteredRecipes().length === 0) {
-      <div class="rounded-2xl border border-sage/40 bg-surface p-6">
-        <p class="font-display text-lg text-ink">
-          Nothing matches “{{ search().trim() }}.”
-        </p>
-        <button
-          type="button"
-          class="mt-4 min-h-11 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep"
-          (click)="clearSearch()"
-        >
-          Clear search
-        </button>
-      </div>
-    } @else {
-      <p class="mb-4 text-sm font-semibold text-ink-muted">{{ resultCountLabel() }}</p>
-      <ul class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
-        @for (recipe of filteredRecipes(); track recipe.id) {
-          <li>
-            <app-recipe-card [recipe]="recipe" />
-          </li>
-        }
-      </ul>
-    }
-  </div>
-</section>
+    New recipe
+  </a>
+</header>
 ```
 
-- [ ] **Step 4: Confirm route uses default export**
+- [ ] **Step 2: Add a "New recipe" link in the header nav**
 
-```ts
-loadComponent: () => import('./features/recipes/recipe-list/recipe-list'),
-```
-
-- [ ] **Step 5: Run list tests**
-
-```bash
-pnpm test -- --run src/app/features/recipes/recipe-list/recipe-list.spec.ts
-```
-
-Expected: PASS. If `resource` timing is flaky, prefer `whenStable` / flush microtasks — avoid changing production code for tests unless necessary.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add src/app/features/recipes/recipe-list src/app/app.routes.ts
-git commit -m "feat: add recipe list with search and mock loading"
-```
-
----
-
-### Task 7: Recipe detail page
-
-**Files:**
-- Generate: `src/app/features/recipes/recipe-detail/*`
-- Ensure route: `recipes/:id` → default export
-
-- [ ] **Step 1: Generate detail component**
-
-```bash
-pnpm generate component features/recipes/recipe-detail --style=none --export-default
-```
-
-- [ ] **Step 2: Replace generated detail tests**
-
-```ts
-// src/app/features/recipes/recipe-detail/recipe-detail.spec.ts
-import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { RouterTestingHarness } from '@angular/router/testing';
-import { RECIPE_API } from '@app/core/api/recipe-api';
-import { Recipe } from '@app/core/models/recipe';
-import RecipeDetail from './recipe-detail';
-
-const recipe: Recipe = {
-  id: 7,
-  name: 'Forest Toast',
-  description: 'Mushrooms on bread.',
-  price: 10,
-  ingredients: [
-    { name: 'Mushrooms', quantity: 200 },
-    { name: 'Bread', quantity: 2 },
-  ],
-};
-
-describe('RecipeDetail', () => {
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      providers: [
-        provideRouter([
-          {
-            path: 'recipes/:id',
-            loadComponent: () => import('./recipe-detail'),
-          },
-        ]),
-        {
-          provide: RECIPE_API,
-          useValue: {
-            getAll: async () => [recipe],
-            getById: async (id: number) => (id === 7 ? recipe : undefined),
-          },
-        },
-      ],
-    }).compileComponents();
-  });
-
-  it('renders recipe detail', async () => {
-    const harness = await RouterTestingHarness.create();
-    await harness.navigateByUrl('/recipes/7', RecipeDetail);
-    await harness.fixture.whenStable();
-
-    const el = harness.fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Forest Toast');
-    expect(el.textContent).toContain('Mushrooms');
-    expect(el.textContent).toContain('Bread');
-  });
-
-  it('shows not-found for unknown id', async () => {
-    const harness = await RouterTestingHarness.create();
-    await harness.navigateByUrl('/recipes/999', RecipeDetail);
-    await harness.fixture.whenStable();
-
-    const el = harness.fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('isn’t in the pantry');
-  });
-});
-```
-
-- [ ] **Step 3: Implement detail (edit generated files)**
-
-```ts
-// src/app/features/recipes/recipe-detail/recipe-detail.ts
-import { CurrencyPipe } from '@angular/common';
-import {
-  Component,
-  effect,
-  inject,
-  input,
-  numberAttribute,
-  resource,
-} from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { Title } from '@angular/platform-browser';
-import { RECIPE_API } from '@app/core/api/recipe-api';
-
-@Component({
-  selector: 'app-recipe-detail',
-  imports: [RouterLink, CurrencyPipe],
-  templateUrl: './recipe-detail.html',
-})
-export default class RecipeDetail {
-  private readonly api = inject(RECIPE_API);
-  private readonly title = inject(Title);
-
-  /** Bound from `:id` via withComponentInputBinding */
-  readonly id = input.required<number, string>({ transform: numberAttribute });
-
-  readonly recipeResource = resource({
-    params: () => this.id(),
-    loader: ({ params, abortSignal }) => {
-      if (!Number.isFinite(params) || params <= 0) {
-        return Promise.resolve(undefined);
-      }
-      return this.api.getById(params, abortSignal);
-    },
-  });
-
-  constructor() {
-    effect(() => {
-      const recipe = this.recipeResource.value();
-      if (this.recipeResource.isLoading()) {
-        this.title.setTitle('Loading · LeafOak');
-        return;
-      }
-      if (recipe) {
-        this.title.setTitle(`${recipe.name} · LeafOak`);
-      } else {
-        this.title.setTitle('Recipe not found · LeafOak');
-      }
-    });
-  }
-}
-```
+In `src/app/layout/header/header.html`, replace the `<nav>` block (lines 9–17) with:
 
 ```html
-<!-- src/app/features/recipes/recipe-detail/recipe-detail.html -->
-<div>
+<nav aria-label="Primary" class="flex items-center gap-1">
   <a
     routerLink="/recipes"
-    class="inline-flex min-h-11 items-center text-sm font-semibold text-moss hover:text-moss-deep"
+    routerLinkActive="text-moss-deep underline decoration-leaf underline-offset-4"
+    [routerLinkActiveOptions]="{ exact: true }"
+    class="min-h-11 min-w-11 inline-flex items-center px-2 text-sm font-semibold text-moss hover:text-moss-deep"
   >
-    ← Recipes
+    Recipes
   </a>
-
-  <div class="mt-6" [attr.aria-busy]="recipeResource.isLoading()">
-    @if (recipeResource.isLoading()) {
-      <p class="sr-only">Loading recipe…</p>
-      <div class="space-y-4" aria-hidden="true">
-        <div class="h-10 w-2/3 animate-pulse rounded bg-cream-deep"></div>
-        <div class="h-4 w-1/4 animate-pulse rounded bg-cream-deep"></div>
-        <div class="h-24 w-full animate-pulse rounded bg-cream-deep"></div>
-      </div>
-    } @else if (recipeResource.error()) {
-      <div class="rounded-2xl border border-danger/30 bg-surface p-6" role="alert">
-        <h1 class="font-display text-2xl font-semibold text-ink">Couldn’t load this recipe.</h1>
-        <a
-          routerLink="/recipes"
-          class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
-        >
-          Browse recipes
-        </a>
-      </div>
-    } @else if (!recipeResource.value()) {
-      <div class="rounded-2xl border border-sage/40 bg-surface p-6">
-        <h1 class="font-display text-2xl font-semibold text-ink">
-          That recipe isn’t in the pantry.
-        </h1>
-        <a
-          routerLink="/recipes"
-          class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
-        >
-          Browse recipes
-        </a>
-      </div>
-    } @else {
-      @let recipe = recipeResource.value()!;
-
-      <div class="md:grid md:grid-cols-5 md:gap-10">
-        <div class="md:col-span-3">
-          <h1 class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            {{ recipe.name }}
-          </h1>
-          <p class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-ink-muted">
-            <span class="text-base font-semibold tabular-nums text-ink">
-              {{ recipe.price | currency: 'USD' : 'symbol-narrow' : '1.2-2' }}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{{ recipe.ingredients.length }} ingredients</span>
-          </p>
-          <p class="mt-6 max-w-xl text-base leading-relaxed text-ink">
-            {{ recipe.description }}
-          </p>
-        </div>
-
-        <aside
-          class="mt-10 md:col-span-2 md:mt-0 md:sticky md:top-24 md:self-start"
-          aria-labelledby="ingredients-heading"
-        >
-          <div
-            class="rounded-2xl border border-sage/40 bg-surface p-5 shadow-[var(--shadow-card)]"
-          >
-            <h2 id="ingredients-heading" class="font-display text-lg font-semibold text-ink">
-              Ingredients
-            </h2>
-            <ul class="mt-4 max-h-[min(28rem,60vh)] space-y-2 overflow-y-auto">
-              @for (ing of recipe.ingredients; track ing.name) {
-                <li
-                  class="flex items-baseline justify-between gap-4 border-b border-sage/30 py-2 text-sm last:border-0"
-                >
-                  <span class="text-ink">{{ ing.name }}</span>
-                  <span class="shrink-0 tabular-nums text-ink-muted">{{ ing.quantity }}</span>
-                </li>
-              }
-            </ul>
-          </div>
-        </aside>
-      </div>
-    }
-  </div>
-</div>
+  <a
+    routerLink="/recipes/new"
+    routerLinkActive="text-moss-deep underline decoration-leaf underline-offset-4"
+    [routerLinkActiveOptions]="{ exact: true }"
+    class="min-h-11 min-w-11 inline-flex items-center px-2 text-sm font-semibold text-moss hover:text-moss-deep"
+  >
+    New recipe
+  </a>
+</nav>
 ```
 
-- [ ] **Step 4: Confirm detail route**
+- [ ] **Step 3: Run all tests to make sure nothing regressed**
 
-```ts
-{
-  path: 'recipes/:id',
-  loadComponent: () => import('./features/recipes/recipe-detail/recipe-detail'),
-},
-```
+Run: `pnpm test --run`
+Expected: All specs pass.
 
-- [ ] **Step 5: Run detail tests**
+- [ ] **Step 4: Commit**
 
 ```bash
-pnpm test -- --run src/app/features/recipes/recipe-detail/recipe-detail.spec.ts
-```
-
-Expected: PASS.
-
-- [ ] **Step 6: Commit**
-
-```bash
-git add src/app/features/recipes/recipe-detail src/app/app.routes.ts
-git commit -m "feat: add recipe detail page with ingredients ledger"
+git add src/app/features/recipes/recipe-list/recipe-list.html \
+        src/app/features/recipes/recipe-list/recipe-list.ts \
+        src/app/layout/header/header.html
+git commit -m "feat(nav): surface new-recipe entry point on list and header"
 ```
 
 ---
 
-### Task 8: Shell tests, a11y polish, build verification
+## Task 6: End-to-end verification
 
 **Files:**
-- Modify: `src/app/app.spec.ts`
-- Touch-up any templates from a11y checklist below
+- Read-only verification
 
-- [ ] **Step 1: Rewrite `app.spec.ts` for shell (drop root `app-recipe-card`)**
+- [ ] **Step 1: Run the full test suite**
 
-```ts
-// src/app/app.spec.ts
-import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import { App } from './app';
-import { RECIPE_API } from './core/api/recipe-api';
+Run: `pnpm test --run`
+Expected: All specs pass.
 
-describe('App', () => {
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [App],
-      providers: [
-        provideRouter([]),
-        {
-          provide: RECIPE_API,
-          useValue: {
-            getAll: async () => [],
-            getById: async () => undefined,
-          },
-        },
-      ],
-    }).compileComponents();
-  });
+- [ ] **Step 2: Run the production build**
 
-  it('should create the app', () => {
-    const fixture = TestBed.createComponent(App);
-    expect(fixture.componentInstance).toBeTruthy();
-  });
+Run: `pnpm build`
+Expected: Build succeeds with no budget warnings. Specifically:
+- Initial chunk remains under 500 kB warn / 1 MB error.
+- No `anyComponentStyle` warnings (we use utilities only).
+- A new lazy chunk for `recipe-form` should appear in the build output.
 
-  it('renders shell landmarks', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const el = fixture.nativeElement as HTMLElement;
+- [ ] **Step 3: Verify the lazy chunk exists in `dist/`**
 
-    expect(el.querySelector('a[href="#main-content"]')).toBeTruthy();
-    expect(el.querySelector('app-header')).toBeTruthy();
-    expect(el.querySelector('main#main-content')).toBeTruthy();
-    expect(el.querySelector('router-outlet')).toBeTruthy();
-    expect(el.querySelector('footer')).toBeTruthy();
-  });
-});
-```
-
-- [ ] **Step 2: A11y checklist (manual pass while `pnpm start`)**
-
-- [ ] One `h1` per route; card titles are `h2`
-- [ ] Landmarks: header, `main#main-content`, footer
-- [ ] Skip link works (Tab once → Enter → focus main)
-- [ ] Search has visible label (not placeholder-only)
-- [ ] Results region `aria-live="polite"` + `aria-busy` while loading
-- [ ] Focus rings visible on links, cards, input, buttons (leaf outline)
-- [ ] Touch targets ≥ 44px for nav, back, clear
-- [ ] Moss/cream and muted/cream pass AA for text sizes used
-- [ ] `prefers-reduced-motion`: hover lift disabled (base CSS rule)
-- [ ] Optional: after navigations, move focus to the route `h1` (`tabindex="-1"` + `.focus()`)
-
-- [ ] **Step 3: Run full unit suite**
-
+Run:
 ```bash
-pnpm test -- --run
+ls -lh dist/leaf-oak-recipe/browser/ | grep -E "(chunk|recipe-form|initial)"
 ```
+Expected: You can see the lazy `recipe-form` chunk as its own file (not folded into the initial chunk). If the recipe-form code is collapsed into the initial bundle, the build is broken and must be investigated before merging.
 
-Expected: all PASS.
+- [ ] **Step 4: Smoke test the dev server**
 
-- [ ] **Step 4: Production build + budget check**
+Run: `pnpm start`
+Then in the browser:
+1. Navigate to `http://localhost:4200/`
+2. Confirm "New recipe" is visible in the header
+3. Click it → land on `/recipes/new`
+4. Submit the form empty → see the error summary banner with the field list
+5. Fill the form, click "Save recipe"
+6. Confirm a `[MockRecipeApi.create] payload:` line is logged in the dev console
+7. Confirm you are redirected to `/recipes/:id` and the new recipe renders
+8. Reload the page (a fresh id will be generated — the mock does not persist)
 
+- [ ] **Step 5: Commit any verification artifacts (none expected)**
+
+If no changes are needed, do nothing. If `app.routes.ts` ordering or similar fixes were required, amend the prior commit(s) instead of creating a new one.
+
+- [ ] **Step 6: Re-verify the Signal Forms API surface used by the build**
+
+Run:
 ```bash
-pnpm build
+node -e "import('@angular/forms/signals').then(m => console.log(Object.keys(m).sort().join(',')))"
 ```
-
-Expected: success. Note initial vs lazy chunk sizes. Confirm mock data is not on the main chunk (only referenced from `MockRecipeApi`). No empty component CSS files under features/layout/shared.
-
-- [ ] **Step 5: Manual E2E smoke**
-
-```bash
-pnpm start
-```
-
-1. `/` redirects to `/recipes`
-2. Skeletons flash ~300ms, then 8 cards
-3. Search filters; clear restores
-4. Open a card → detail with sticky ingredients on desktop
-5. `/recipes/999` → pantry not-found + browse link
-6. Unknown path → recipes
-
-- [ ] **Step 6: Final commit**
-
-```bash
-git add src/app/app.spec.ts
-git commit -m "test: align app shell specs and verify MVP build"
-```
+Expected: the list still contains at least `form`, `required`, `min`, and `maxLength`. If the project ever upgrades Angular and these names change, the implementer must update the imports in `recipe-form.ts` accordingly.
 
 ---
 
-## Backend swap (future — not MVP work)
+## Self-Review Notes
 
-When the API exists:
-
-1. `pnpm generate service core/api/http-recipe-api` then implement `RecipeApi`, `@Service({ autoProvided: false })`.
-2. In `app.config.ts`: `provideHttpClient()` + `{ provide: RECIPE_API, useClass: HttpRecipeApi }`.
-3. Remove or gate `MockRecipeApi` provider.
-4. Feature components and `resource()` loaders stay the same.
-
-No `environment.ts` required until base URL / flags are real.
-
----
-
-## Self-review (plan author)
-
-| Spec item | Task |
-|-----------|------|
-| `pnpm generate` for components/services | Tasks 2, 4, 5, 6, 7 |
-| Domain models | Task 1 (hand-write) |
-| Mock backend simulation | Task 2 |
-| Design system / pantry aesthetic | Task 3 + card/list/detail templates |
-| Shell + routing | Task 4 |
-| Recipe card | Task 5 |
-| List + search + states | Task 6 |
-| Detail + ingredients + 404 | Task 7 |
-| Tests, a11y, build budgets | Task 8 |
-| Folder conventions (core/layout/shared/ui/features) | Angular reviewer approved |
-| Lazy chunks / no root mock import | Tasks 2, 4, 6, 7 constraints |
-| No create/edit, no images, no vite.config | Non-goals |
-
-**Type consistency:** `Recipe`, `Ingredient`, `RecipeApi`, `RECIPE_API`, `MockRecipeApi`, default-export `RecipeList` / `RecipeDetail`, route param `id` via `input` + `numberAttribute`.
-
-**Reviewer merge notes:**
-- Angular: layout approved; generate-first; `--style=none`; `--export-default` on lazy pages; `autoProvided: false` post-edit; no `RecipeService` facade.
-- Vite: no custom vite config; empty CSS avoided via `--style=none`; keep dynamic `import()` only.
-- Frontend design: tokens/a11y stay global; component CSS only as escape hatch (aligned with `--style=none` default).
-
----
-
-## Execution handoff
-
-Plan complete and saved to `doc/plan.md`.
-
-**Two execution options:**
-
-1. **Subagent-Driven (recommended)** — dispatch a fresh subagent per task, review between tasks  
-2. **Inline Execution** — execute tasks in this session with checkpoints  
-
-Which approach?
+- **Spec coverage:** "new recipe" → Tasks 1 (API), 3 (Signal Forms API check), 4 (UI), 5 (nav). Console-log fallback → Task 1 Step 4. No gaps.
+- **No placeholders:** every step shows the full code, full test, and full commit message.
+- **Type consistency:** `NewRecipe` defined in Task 1 Step 3, consumed by the form's model signal in Task 4. The form is `form(this.model, { validators: {...} })` and every `form.<field>` access is type-safe via the inferred `Field<NewRecipe>` type. `nextMockId` never collides with seeded ids because it uses `Math.random()` offset above `max(MOCK_RECIPES.id)`.
+- **Backend swap path:** when the real backend arrives, only `MockRecipeApi` (and specifically its `create` method) needs to be replaced with an `HttpRecipeApi` that hits the network. The component layer is untouched because it talks to `RECIPE_API`.
+- **Layer boundaries:** with Signal Forms there are no form-level type aliases to place. The form is a `Field<NewRecipe>` over a model signal, so `core/` stays free of any `@angular/forms` coupling and no `core/forms/` directory is needed.
+- **Accessibility:** every required field has `aria-required="true"`, invalid fields have `aria-invalid="true"` and `aria-describedby` pointing at the error message, all error messages use `role="status"` so screen readers announce them, the form has a top-of-form error summary banner triggered on failed submit, and focus moves to the first invalid field after a failed submit.
+- **Build / bundle:** `@angular/forms/signals` is only imported by the lazy `RecipeForm` component, so the initial bundle is unaffected. Task 6 Step 3 explicitly verifies the lazy chunk is its own file. The Signal Forms API is smaller than `ReactiveFormsModule` so the new `recipe-form` chunk should be a few kB smaller than the Reactive Forms variant would have been.
+- **Tailwind:** all class strings are complete; no dynamic class construction. The form does not define any component-level CSS.
+- **Signal Forms availability:** Task 3 is an explicit "check the API exists" gate. If `@angular/forms/signals` is missing, the implementer falls back to Reactive Forms rather than getting stuck mid-implementation.
