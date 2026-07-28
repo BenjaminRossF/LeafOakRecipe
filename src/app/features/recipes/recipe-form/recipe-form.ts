@@ -1,4 +1,5 @@
 import { Component, ElementRef, computed, inject, signal } from '@angular/core';
+import { CurrencyPipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import {
@@ -17,18 +18,25 @@ const NAME_MAX = 80;
 const INGREDIENT_NAME_MAX = 60;
 const MIN_QUANTITY = 0.0001;
 
-const EMPTY_INGREDIENT = { name: '', quantity: 0 } as const;
+const EMPTY_INGREDIENT: { name: string; quantity: number; price: number } = {
+  name: '',
+  quantity: 0,
+  price: 0,
+};
 
-const INITIAL_MODEL: NewRecipe = {
+const INITIAL_MODEL: {
+  name: string;
+  description: string;
+  ingredients: typeof EMPTY_INGREDIENT[];
+} = {
   name: '',
   description: '',
-  price: 0,
-  ingredients: [{ name: '', quantity: 0 }],
+  ingredients: [{ ...EMPTY_INGREDIENT }],
 };
 
 @Component({
   selector: 'app-recipe-form',
-  imports: [FormField, RouterLink],
+  imports: [CurrencyPipe, FormField, RouterLink],
   templateUrl: './recipe-form.html',
 })
 export default class RecipeForm {
@@ -37,7 +45,7 @@ export default class RecipeForm {
   private readonly title = inject(Title);
   private readonly host = inject(ElementRef<HTMLElement>);
 
-  readonly model = signal<NewRecipe>({ ...INITIAL_MODEL });
+  readonly model = signal(INITIAL_MODEL);
 
   readonly form = form(this.model, (path) => {
     required(path.name);
@@ -46,14 +54,13 @@ export default class RecipeForm {
     required(path.description);
     maxLength(path.description, DESCRIPTION_MAX);
 
-    required(path.price);
-    min(path.price, 0);
-
     applyEach(path.ingredients, (ing) => {
       required(ing.name);
       maxLength(ing.name, INGREDIENT_NAME_MAX);
       required(ing.quantity);
       min(ing.quantity, MIN_QUANTITY);
+      required(ing.price);
+      min(ing.price, 0);
     });
   });
 
@@ -64,6 +71,10 @@ export default class RecipeForm {
   readonly descriptionMax = DESCRIPTION_MAX;
   readonly nameMax = NAME_MAX;
   readonly descriptionLength = computed(() => this.model().description.length);
+
+  readonly totalPrice = computed(() =>
+    this.model().ingredients.reduce((sum, i) => sum + i.price, 0),
+  );
 
   readonly invalidFields = computed<{ field: string; message: string }[]>(() => {
     const m = this.model();
@@ -84,17 +95,18 @@ export default class RecipeForm {
           kind === 'required' ? 'is required' : `must be ${DESCRIPTION_MAX} characters or fewer`,
       });
     }
-    if (this.form.price().invalid()) {
-      items.push({ field: 'Price', message: 'must be 0 or more' });
-    }
     m.ingredients.forEach((_, i) => {
       const nameField = this.form.ingredients[i].name();
       const qtyField = this.form.ingredients[i].quantity();
+      const priceField = this.form.ingredients[i].price();
       if (nameField.invalid()) {
         items.push({ field: `Ingredient ${i + 1} name`, message: 'is required' });
       }
       if (qtyField.invalid()) {
         items.push({ field: `Ingredient ${i + 1} quantity`, message: 'must be greater than 0' });
+      }
+      if (priceField.invalid()) {
+        items.push({ field: `Ingredient ${i + 1} price`, message: 'must be 0 or more' });
       }
     });
     return items;
@@ -110,9 +122,6 @@ export default class RecipeForm {
   showDescriptionError(): boolean {
     return this.form.description().invalid() && this.form.description().touched();
   }
-  showPriceError(): boolean {
-    return this.form.price().invalid() && this.form.price().touched();
-  }
   showIngredientNameError(i: number): boolean {
     return this.form.ingredients[i].name().invalid() && this.form.ingredients[i].name().touched();
   }
@@ -120,6 +129,20 @@ export default class RecipeForm {
     return (
       this.form.ingredients[i].quantity().invalid() && this.form.ingredients[i].quantity().touched()
     );
+  }
+  showIngredientPriceError(i: number): boolean {
+    return (
+      this.form.ingredients[i].price().invalid() && this.form.ingredients[i].price().touched()
+    );
+  }
+
+  onIngredientNameInput(index: number): void {
+    const ingredients = this.model().ingredients;
+    if (index !== ingredients.length - 1) return;
+    const last = ingredients[index];
+    if (last.name.trim().length > 0) {
+      this.addIngredient();
+    }
   }
 
   addIngredient(): void {
@@ -148,10 +171,10 @@ export default class RecipeForm {
 
     this.form.name().markAsTouched();
     this.form.description().markAsTouched();
-    this.form.price().markAsTouched();
     for (let i = 0; i < this.model().ingredients.length; i++) {
       this.form.ingredients[i].name().markAsTouched();
       this.form.ingredients[i].quantity().markAsTouched();
+      this.form.ingredients[i].price().markAsTouched();
     }
 
     this.submitting.set(true);
@@ -159,10 +182,11 @@ export default class RecipeForm {
       const submitted = await submit(this.form, {
         action: async (field) => {
           const draft = field().value();
+          const totalPrice = draft.ingredients.reduce((sum, i) => sum + i.price, 0);
           const created = await this.api.create({
             name: draft.name.trim(),
             description: draft.description.trim(),
-            price: Number(draft.price),
+            price: totalPrice,
             ingredients: draft.ingredients
               .filter((i) => i.name.trim().length > 0)
               .map((i) => ({ name: i.name.trim(), quantity: Number(i.quantity) })),

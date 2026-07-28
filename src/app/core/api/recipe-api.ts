@@ -1,23 +1,17 @@
 import { InjectionToken } from '@angular/core';
 import { Recipe } from '@app/core/models/recipe';
 
-export interface PaginatedRecipes {
-  recipes: Recipe[];
-  cursor?: string;
-}
+/** Shape accepted by `create()`: every Recipe field except the server-assigned id. */
+export type NewRecipe = Omit<Recipe, 'id'>;
 
-export interface PatchRecipe {
-  title?: string;
-  portion_number?: number;
-  ingredients?: { name: string; quantity: number; unit: string }[];
-  steps?: string[];
-}
-
+/**
+ * Backend port for recipes. Swap MockRecipeApi -> HttpRecipeApi in app.config
+ * when the real API is ready; feature components stay unchanged.
+ */
 export interface RecipeApi {
-  getRecipes(limit?: number, cursor?: string, abortSignal?: AbortSignal): Promise<PaginatedRecipes>;
-  getRecipeById(id: string, abortSignal?: AbortSignal): Promise<Recipe | undefined>;
-  createRecipe(abortSignal?: AbortSignal): Promise<Recipe>;
-  updateRecipe(id: string, patch: PatchRecipe, abortSignal?: AbortSignal): Promise<Recipe>;
+  getAll(abortSignal?: AbortSignal): Promise<Recipe[]>;
+  getById(id: number, abortSignal?: AbortSignal): Promise<Recipe | undefined>;
+  create(draft: NewRecipe, abortSignal?: AbortSignal): Promise<Recipe>;
 }
 
 export const RECIPE_API = new InjectionToken<RecipeApi>('RECIPE_API');

@@ -9,6 +9,11 @@
         "@angular/cli",
         "mcp"
       ]
+    },
+    "aws-knowledge-mcp-server": {
+      "type": "remote",
+      "url": "https://knowledge-mcp.global.api.aws",
+      "enabled": true
     }
   },
   "agent": {
@@ -102,6 +107,54 @@
         "bash": false
       }
     },
+    "vitest-reviewer-subagent": {
+      "description": "Subagent focused on reviewing Vitest configurations, test coverage, and performance",
+      "mode": "subagent",
+      "model": "opencode-go/deepseek-v4-pro",
+      "temperature": 0.2,
+      "prompt": "{file:./prompts/vitest-reviewer-subagent.md}",
+      "tools": {
+        "read": true,
+        "grep": true,
+        "glob": true,
+        "skill": true,
+        "write": false,
+        "edit": false,
+        "bash": false
+      }
+    },
+    "architecture-reviewer-subagent": {
+      "description": "Subagent focused on reviewing architectural decisions and design patterns",
+      "mode": "subagent",
+      "model": "opencode-go/deepseek-v4-pro",
+      "temperature": 0.2,
+      "prompt": "{file:./prompts/architecture-reviewer-subagent.md}",
+      "tools": {
+        "read": true,
+        "grep": true,
+        "glob": true,
+        "skill": true,
+        "write": false,
+        "edit": false,
+        "bash": false
+      }
+    },
+    "aws-reviewer-subagent": {
+      "description": "Subagent focused on reviewing AWS configurations and best practices",
+      "mode": "subagent",
+      "model": "opencode-go/deepseek-v4-pro",
+      "temperature": 0.2,
+      "prompt": "{file:./prompts/aws-reviewer-subagent.md}",
+      "tools": {
+        "read": true,
+        "grep": true,
+        "glob": true,
+        "skill": true,
+        "write": false,
+        "edit": false,
+        "bash": false
+      }
+    },
     "web-searcher-subagent": {
       "description": "Surf in internet an url and give a summary of it information",
       "mode": "subagent",
@@ -114,6 +167,21 @@
         "bash": false,
         "write": false,
         "edit": false
+      }
+    },
+    "doc-creator": {
+      "description": "Creates documentation of the changes made in a session",
+      "mode": "primary",
+      "model": "opencode-go/deepseek-v4-pro",
+      "temperature": 0.1,
+      "prompt": "{file:./prompts/doc-creator.md}",
+      "tools": {
+        "skill": true,
+        "websearch": false,
+        "webfetch": false,
+        "bash": false,
+        "write": true,
+        "edit": true
       }
     }
   }
