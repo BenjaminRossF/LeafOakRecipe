@@ -7,18 +7,20 @@ import RecipeList from './recipe-list';
 
 const recipes: Recipe[] = [
   {
-    id: 1,
-    name: 'Alpha Soup',
-    description: 'First',
-    price: 5,
-    ingredients: [{ name: 'Water', quantity: 1 }],
+    id: '1',
+    userId: 'u1',
+    title: 'Alpha Soup',
+    portion_number: 2,
+    ingredients: [{ name: 'Water', quantity: 1, unit: 'cup' }],
+    steps: ['Boil water.'],
   },
   {
-    id: 2,
-    name: 'Beta Bread',
-    description: 'Second',
-    price: 4,
-    ingredients: [{ name: 'Flour', quantity: 2 }],
+    id: '2',
+    userId: 'u2',
+    title: 'Beta Bread',
+    portion_number: 4,
+    ingredients: [{ name: 'Flour', quantity: 2, unit: 'cup' }],
+    steps: ['Knead dough.'],
   },
 ];
 
@@ -30,8 +32,10 @@ describe('RecipeList', () => {
         {
           provide: RECIPE_API,
           useValue: {
-            getAll: async () => recipes,
-            getById: async () => undefined,
+            getRecipes: async () => ({ recipes, cursor: undefined }),
+            getRecipeById: async () => undefined,
+            createRecipe: async () => ({ id: 'new', userId: 'u', title: '', portion_number: 1, ingredients: [], steps: [] }),
+            updateRecipe: async () => ({ id: '1', userId: 'u', title: '', portion_number: 1, ingredients: [], steps: [] }),
           },
         },
       ],

@@ -1,0 +1,17 @@
+<div class="flex items-center gap-2 text-xs" aria-live="polite" aria-atomic="true">
+  @switch (status()) {
+    @case ('idle') { }
+    @case ('saving') {
+      <span class="inline-block h-2 w-2 animate-pulse rounded-full bg-sage" aria-hidden="true"></span>
+      <span class="text-ink-muted">Saving…</span>
+    }
+    @case ('saved') {
+      <span aria-hidden="true" class="text-moss">&#10003;</span>
+      <span class="text-moss">Saved</span>
+    }
+    @case ('error') {
+      <span aria-hidden="true" class="text-danger">&#9888;</span>
+      <span class="text-danger">Save failed — edits preserved</span>
+    }
+  }
+</div>

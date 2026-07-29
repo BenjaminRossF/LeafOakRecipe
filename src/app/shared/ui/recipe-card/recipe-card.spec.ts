@@ -4,14 +4,15 @@ import { RecipeCard } from './recipe-card';
 import { Recipe } from '@app/core/models/recipe';
 
 const sample: Recipe = {
-  id: 42,
-  name: 'Test Stew',
-  description: 'A hearty bowl for cold evenings.',
-  price: 12.5,
+  id: 'abc-123',
+  userId: 'user-1',
+  title: 'Test Stew',
+  portion_number: 4,
   ingredients: [
-    { name: 'Potato', quantity: 3 },
-    { name: 'Onion', quantity: 1 },
+    { name: 'Potato', quantity: 3, unit: 'cup' },
+    { name: 'Onion', quantity: 1, unit: 'cup' },
   ],
+  steps: ['Boil potatoes.', 'Add onions.'],
 };
 
 describe('RecipeCard', () => {
@@ -22,18 +23,17 @@ describe('RecipeCard', () => {
     }).compileComponents();
   });
 
-  it('renders meta, title, description and links to detail', async () => {
+  it('renders title, ingredients count, servings, and links to detail', async () => {
     const fixture = TestBed.createComponent(RecipeCard);
     fixture.componentRef.setInput('recipe', sample);
     await fixture.whenStable();
 
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('Test Stew');
-    expect(el.textContent).toContain('A hearty bowl');
     expect(el.textContent).toContain('2 ingredients');
-    expect(el.textContent).toMatch(/\$12\.50/);
+    expect(el.textContent).toContain('4 servings');
 
     const link = el.querySelector('a');
-    expect(link?.getAttribute('href')).toBe('/recipes/42');
+    expect(link?.getAttribute('href')).toBe('/recipes/abc-123');
   });
 });

@@ -1,0 +1,11 @@
+<div class="flex items-center gap-2" [attr.aria-busy]="auth.isLoading()">
+  @if (auth.isLoading()) {
+    <span class="sr-only" role="status">Checking account…</span>
+  } @else if (auth.isAuthenticated()) {
+    <span class="text-xs text-ink-muted font-mono tabular-nums">{{ auth.userId()?.slice(0, 8) ?? 'Account' }}</span>
+    <button type="button" (click)="auth.logout()" class="min-h-11 inline-flex items-center px-2 text-sm font-semibold text-moss hover:text-moss-deep">Sign out</button>
+  } @else {
+    <button type="button" (click)="auth.login()" class="min-h-11 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep">Sign in</button>
+    <a routerLink="/signup" class="min-h-11 inline-flex items-center px-3 text-sm font-semibold text-moss hover:text-moss-deep">Sign up</a>
+  }
+</div>

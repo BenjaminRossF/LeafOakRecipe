@@ -1,19 +1,24 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { signal } from '@angular/core';
 import { RECIPE_API } from '@app/core/api/recipe-api';
+import { USER_API } from '@app/core/api/user-api';
+import { AuthService } from '@app/core/auth/auth.service';
 import { Recipe } from '@app/core/models/recipe';
 import RecipeDetail from './recipe-detail';
 
 const recipe: Recipe = {
-  id: 7,
-  name: 'Forest Toast',
-  description: 'Mushrooms on bread.',
-  price: 10,
+  id: '7',
+  userId: 'u1',
+  title: 'Forest Toast',
+  portion_number: 2,
   ingredients: [
-    { name: 'Mushrooms', quantity: 200 },
-    { name: 'Bread', quantity: 2 },
+    { name: 'Mushrooms', quantity: 200, unit: 'g' },
+    { name: 'Bread', quantity: 2, unit: 'cup' },
   ],
+  steps: ['Toast the bread.', 'Add mushrooms.'],
 };
 
 describe('RecipeDetail', () => {
@@ -21,21 +26,21 @@ describe('RecipeDetail', () => {
     await TestBed.configureTestingModule({
       providers: [
         provideRouter(
-          [
-            {
-              path: 'recipes/:id',
-              component: RecipeDetail,
-            },
-          ],
+          [{ path: 'recipes/:id', component: RecipeDetail }],
           withComponentInputBinding(),
         ),
+        provideHttpClient(),
         {
           provide: RECIPE_API,
           useValue: {
-            getAll: async () => [recipe],
-            getById: async (id: number) => (id === 7 ? recipe : undefined),
+            getRecipes: async () => ({ recipes: [recipe], cursor: undefined }),
+            getRecipeById: async (id: string) => (id === '7' ? recipe : undefined),
+            createRecipe: async () => ({ id: 'new', userId: 'u', title: '', portion_number: 1, ingredients: [], steps: [] }),
+            updateRecipe: async () => ({ id: '7', userId: 'u', title: '', portion_number: 1, ingredients: [], steps: [] }),
           },
         },
+        { provide: USER_API, useValue: { createUser: async () => ({ id: 'u', name: '', email: '' }), getUserById: async () => undefined } },
+        { provide: AuthService, useValue: { isAuthenticated: signal(false), isLoading: signal(false), userId: signal('u1'), login: () => Promise.resolve(), logout: () => Promise.resolve(), getCachedToken: () => null } },
       ],
     }).compileComponents();
   });

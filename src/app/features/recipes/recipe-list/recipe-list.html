@@ -1,87 +1,71 @@
 <section aria-labelledby="recipes-heading">
   <header class="mb-8 flex flex-wrap items-end justify-between gap-4 max-w-2xl">
     <div>
-      <h1 id="recipes-heading" class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-        Recipes
-      </h1>
-      <p class="mt-2 text-base text-ink-muted">
-        Dishes for the home table — what they cost and what goes in the pot.
-      </p>
+      <h1 id="recipes-heading" class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Recipes</h1>
+      <p class="mt-2 text-base text-ink-muted">Dishes for the home table — what they cost and what goes in the pot.</p>
     </div>
-    <a
-      routerLink="/recipes/new"
-      class="min-h-11 inline-flex items-center rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep"
-    >
-      New recipe
-    </a>
   </header>
+
+  @if (createError(); as message) {
+    <div role="alert" class="mb-6 rounded-xl border border-danger/30 bg-surface p-4 flex items-center justify-between">
+      <p class="text-sm text-danger">{{ message }}</p>
+      <button type="button" (click)="dismissCreateError()" class="text-sm font-semibold text-moss">Dismiss</button>
+    </div>
+  }
 
   <div role="search" class="mb-6 flex flex-col gap-3 sm:max-w-sm">
     <label for="recipe-search" class="text-sm font-semibold text-ink">Search recipes</label>
     <div class="relative">
-      <input
-        id="recipe-search"
-        type="search"
-        name="q"
-        autocomplete="off"
+      <input id="recipe-search" type="search" autocomplete="off" [value]="search()" (input)="onSearchInput($event)"
         class="w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
-        placeholder="Try pasta, stew, bread…"
-        [value]="search()"
-        (input)="onSearchInput($event)"
-      />
+        placeholder="Try pasta, stew, bread…" />
       @if (search().trim()) {
-        <button
-          type="button"
-          class="absolute right-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 text-sm font-semibold text-moss hover:text-moss-deep"
-          (click)="clearSearch()"
-        >
-          Clear
-        </button>
+        <button type="button" (click)="clearSearch()" class="absolute right-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 text-sm font-semibold text-moss hover:text-moss-deep">Clear</button>
       }
     </div>
   </div>
 
-  <div aria-live="polite" [attr.aria-busy]="recipesResource.isLoading()" class="min-h-40">
-    @if (recipesResource.isLoading()) {
+  <div aria-live="polite" [attr.aria-busy]="isLoadingMore() && allRecipes().length === 0" class="min-h-40">
+    @if (isLoadingMore() && allRecipes().length === 0) {
       <p class="sr-only">Loading recipes…</p>
       <ul class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6" aria-hidden="true">
-        @for (i of [1, 2, 3, 4, 5, 6]; track i) {
-          <li class="h-40 animate-pulse rounded-2xl bg-cream-deep"></li>
-        }
+        @for (i of [1,2,3,4,5,6]; track i) { <li class="h-40 animate-pulse rounded-2xl bg-cream-deep"></li> }
       </ul>
-    } @else if (recipesResource.error()) {
-      <div class="rounded-2xl border border-danger/30 bg-surface p-6" role="alert">
-        <p class="font-display text-lg text-ink">Couldn't load recipes.</p>
-        <p class="mt-2 text-sm text-ink-muted">
-          Check your connection and try refreshing the page.
-        </p>
-      </div>
-    } @else if ((recipesResource.value() ?? []).length === 0) {
+    } @else if (allRecipes().length === 0 && !isLoadingMore()) {
       <div class="rounded-2xl border border-sage/40 bg-surface p-6">
         <p class="font-display text-lg text-ink">No recipes on the shelf yet.</p>
       </div>
-    } @else if (filteredRecipes().length === 0) {
+    } @else if (allRecipes().length > 0 && filteredRecipes().length === 0) {
       <div class="rounded-2xl border border-sage/40 bg-surface p-6">
-        <p class="font-display text-lg text-ink">
-          Nothing matches "{{ search().trim() }}."
-        </p>
-        <button
-          type="button"
-          class="mt-4 min-h-11 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep"
-          (click)="clearSearch()"
-        >
-          Clear search
-        </button>
+        <p class="font-display text-lg text-ink">Nothing matches "{{ search().trim() }}".</p>
+        <button type="button" (click)="clearSearch()" class="mt-4 min-h-11 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep">Clear search</button>
       </div>
     } @else {
+      <span aria-live="polite" class="sr-only">{{ resultCountLabel() }}</span>
       <p class="mb-4 text-sm font-semibold text-ink-muted">{{ resultCountLabel() }}</p>
       <ul class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
-        @for (recipe of filteredRecipes(); track recipe.id) {
-          <li>
-            <app-recipe-card [recipe]="recipe" />
-          </li>
-        }
+        @for (recipe of filteredRecipes(); track recipe.id) { <li><app-recipe-card [recipe]="recipe" /></li> }
       </ul>
+
+      @if (hasMore()) {
+        <div class="mt-8 text-center">
+          <button type="button" (click)="loadMore()" [disabled]="isLoadingMore()"
+            class="min-h-11 rounded-lg border border-sage/60 px-6 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50">
+            {{ isLoadingMore() ? 'Loading…' : 'Load more recipes' }}
+          </button>
+        </div>
+      }
+
+      @if (!hasMore() && allRecipes().length > 0) {
+        <p class="mt-6 text-center text-sm text-ink-muted">That's all your recipes.</p>
+      }
+
+      @if (pageError()) {
+        <div class="mt-4 rounded-xl border border-danger/30 bg-surface p-4" role="alert">
+          <p class="text-sm text-danger">{{ pageError() }}</p>
+          <button type="button" (click)="loadMore()" class="mt-2 text-sm font-semibold text-moss">Try again</button>
+        </div>
+      }
     }
   </div>
 </section>
