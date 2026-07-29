@@ -14,6 +14,14 @@
       "type": "remote",
       "url": "https://knowledge-mcp.global.api.aws",
       "enabled": true
+    },
+    "playwright": {
+      "type": "local",
+      "command": [
+        "npx",
+        "@playwright/mcp@latest",
+        "--headless"
+      ]
     }
   },
   "agent": {
@@ -160,6 +168,20 @@
       "mode": "subagent",
       "temperature": 0.1,
       "prompt": "{file:./prompts/web-searcher-subagent.md}",
+      "tools": {
+        "skill": true,
+        "websearch": true,
+        "webfetch": true,
+        "bash": false,
+        "write": false,
+        "edit": false
+      }
+    },
+    "playwright-subagent": {
+      "description": "Surf in internet an url and give a summary of it information",
+      "mode": "subagent",
+      "temperature": 0.1,
+      "prompt": "{file:./prompts/playwright-subagent.md}",
       "tools": {
         "skill": true,
         "websearch": true,

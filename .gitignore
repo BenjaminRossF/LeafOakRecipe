@@ -45,6 +45,9 @@ Thumbs.db
 
 # Agentic files
 prompt.md
+.playwright-mcp
+.superpowers
+doc/plan.md
 
 # Credential files
 .env
