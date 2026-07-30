@@ -4,7 +4,7 @@ export const environment = {
   cognito: {
     userPoolId: 'us-east-1_SXelFiaZM',
     clientId: '1p9kstkipn81attaf61dti366k',
-    domain: 'https://oakrecipe.auth.us-east-1.amazoncognito.com',
+    domain: 'oakrecipe.auth.us-east-1.amazoncognito.com',
     redirectSignIn: ['http://localhost:4200'],
     redirectSignOut: ['http://localhost:4200'],
   },
