@@ -1,4 +1,3 @@
-// src/app/core/auth/auth.service.ts
 import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { OidcSecurityService } from 'angular-auth-oidc-client';
@@ -9,7 +8,6 @@ import { firstValueFrom } from 'rxjs';
 export class AuthService {
   private readonly oidcSecurityService = inject(OidcSecurityService);
   private readonly router = inject(Router);
-
   readonly userId = signal<string | null>(null);
   readonly isAuthenticated = signal(false);
   readonly isLoading = signal(true);
@@ -28,6 +26,7 @@ export class AuthService {
 
     this.oidcSecurityService.checkAuth().subscribe({
       next: ({ isAuthenticated, userData, accessToken, idToken }) => {
+        console.log('[AuthService] OIDC CheckAuth result:', { isAuthenticated, userData, accessToken, idToken });
         this.isAuthenticated.set(isAuthenticated);
         this.cachedToken = idToken || accessToken || null;
 
@@ -57,6 +56,7 @@ export class AuthService {
   login(): void {
     if (!environment.cognito) return;
     if (!sessionStorage.getItem('authReturnPath')) {
+      console.log('[AuthService] Storing return path for post-login redirect:', this.router.url);
       sessionStorage.setItem('authReturnPath', this.router.url);
     }
     this.oidcSecurityService.authorize();
@@ -66,12 +66,9 @@ export class AuthService {
     this.userId.set(null);
     this.isAuthenticated.set(false);
     this.cachedToken = null;
-
-    // FIX 1: Use .logoff() instead of the typo logoffAndImplicitlLogout()
     this.oidcSecurityService.logoff().subscribe();
   }
 
-  // FIX 2: Restore refreshToken() for http-recipe-api.ts and http-user-api.ts
   async refreshToken(): Promise<boolean> {
     try {
       const result = await firstValueFrom(this.oidcSecurityService.forceRefreshSession());

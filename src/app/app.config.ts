@@ -20,8 +20,7 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(withInterceptors([authInterceptor, devUserInterceptor])),
     provideAuth({
       config: {
-        authority: `https://cognito-idp.${environment.cognito.region}.amazonaws.com/${environment.cognito.userPoolId}`,
-        redirectUrl: environment.cognito.redirectSignIn[0],
+        authority: `https://cognito-idp.${environment.cognito.region}.amazonaws.com/${environment.cognito.userPoolId}`,        redirectUrl: environment.cognito.redirectSignIn[0],
         postLogoutRedirectUri: environment.cognito.redirectSignOut[0],
         clientId: environment.cognito.clientId,
         scope: 'openid email profile',
