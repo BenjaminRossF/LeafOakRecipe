@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptors, HttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -32,6 +33,19 @@ describe('authInterceptor', () => {
     http.get('/assets/data.json').subscribe();
     const req = httpMock.expectOne('/assets/data.json');
     expect(req.request.headers.has('Authorization')).toBe(false);
+    req.flush({});
+  });
+
+  it('does not touch AuthService for non-API URLs (guard before inject)', () => {
+    // Regression: the OIDC token exchange posts to the Cognito endpoint, which is
+    // not the API URL. The interceptor must short-circuit BEFORE injecting
+    // AuthService, otherwise checkAuth() re-enters itself and throws NG0200.
+    const authMock = TestBed.inject(AuthService) as { getCachedToken: () => string | null };
+    const getCachedTokenSpy = vi.spyOn(authMock, 'getCachedToken');
+
+    http.get('/assets/data.json').subscribe();
+    const req = httpMock.expectOne('/assets/data.json');
+    expect(getCachedTokenSpy).not.toHaveBeenCalled();
     req.flush({});
   });
 

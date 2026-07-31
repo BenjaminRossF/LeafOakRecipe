@@ -17,25 +17,24 @@ describe('AuthControls', () => {
   let fixture: ComponentFixture<AuthControls>;
   const el = () => fixture.nativeElement as HTMLElement;
 
-  it('shows Sign in when unauthenticated', async () => {
+  it('shows Log in when unauthenticated', async () => {
     await TestBed.configureTestingModule({
       imports: [AuthControls],
       providers: [provideRouter([]), { provide: AuthService, useValue: mockAuth() }],
     }).compileComponents();
     fixture = TestBed.createComponent(AuthControls);
     fixture.detectChanges();
-    expect(el().textContent).toContain('Sign in');
-    expect(el().textContent).toContain('Sign up');
+    expect(el().textContent).toContain('Log in');
   });
 
-  it('shows Sign out when authenticated', async () => {
+  it('shows Log out when authenticated', async () => {
     await TestBed.configureTestingModule({
       imports: [AuthControls],
       providers: [provideRouter([]), { provide: AuthService, useValue: mockAuth({ isAuthenticated: signal(true), userId: signal('abc12345') }) }],
     }).compileComponents();
     fixture = TestBed.createComponent(AuthControls);
     fixture.detectChanges();
-    expect(el().textContent).toContain('Sign out');
+    expect(el().textContent).toContain('Log out');
   });
 
   it('has aria-busy during loading', async () => {

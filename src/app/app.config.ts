@@ -10,14 +10,13 @@ import { USER_API } from './core/api/user-api';
 import { HttpRecipeApi } from './core/api/http-recipe-api';
 import { HttpUserApi } from './core/api/http-user-api';
 import { authInterceptor } from './core/auth/auth.interceptor';
-import { devUserInterceptor } from './core/auth/dev-user.interceptor';
 import { environment } from '@environments/environment';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes, withComponentInputBinding()),
-    provideHttpClient(withInterceptors([authInterceptor, devUserInterceptor])),
+    provideHttpClient(withInterceptors([authInterceptor])),
     provideAuth({
       config: {
         authority: `https://cognito-idp.${environment.cognito.region}.amazonaws.com/${environment.cognito.userPoolId}`,        redirectUrl: environment.cognito.redirectSignIn[0],
