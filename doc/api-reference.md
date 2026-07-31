@@ -83,9 +83,9 @@ Inject `environment.apiUrl` wherever you construct API call URLs. Angular swaps 
 
 ### Angular Proxy (Local Development)
 
-The app calls the API directly — no proxy needed. The dev server (`ng serve` on `http://localhost:4200`) compiles `environment.development.ts` thanks to the `fileReplacements` wiring, so development-only configuration (dev API URL, OIDC debug logging, `X-Dev-UserId`) is active in local builds.
+The app calls the API directly — no proxy needed. The dev server (`ng serve` on `http://localhost:4200`) compiles `environment.development.ts` thanks to the `fileReplacements` wiring, so development-only configuration (dev API URL, OIDC debug logging) is active in local builds.
 
-> API Gateway sets `Access-Control-Allow-Origin` on responses, so browser CORS works without a proxy for the standard headers. `X-Dev-UserId` is currently **not** in the API Gateway allowlist — see [CORS](#cors).
+> API Gateway sets `Access-Control-Allow-Origin` on responses, so browser CORS works without a proxy for the standard headers.
 
 ### CORS
 
@@ -98,8 +98,6 @@ Live preflight inspection (2026-07-31) shows the allowlist:
 - `Access-Control-Allow-Headers`: `Content-Type`, `Authorization`, `X-Amz-Date`, `X-Api-Key`, `X-Amz-Security-Token`
 - `Access-Control-Allow-Methods`: `GET`, `POST`, `PATCH`, `OPTIONS`
 - `Access-Control-Allow-Origin`: `*`
-
-> **Known gap:** `X-Dev-UserId` is **missing** from the allowlist, so development requests that carry the header currently fail the CORS preflight. The Lambda handlers already support the header (`TrunkOakRecipe/src/server/routes.ts`, `auth.ts`); the fix is to add it to `defaultCorsPreflightOptions.allowHeaders` in `TrunkOakRecipe/lib/backend-stack.ts` and redeploy the stack. Until then, `devUserInterceptor` requests from the browser will be blocked — see `doc/changes/2026-07-31-oidc-login-fix.md`.
 
 ### Always-Send Headers
 
@@ -130,13 +128,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 };
 ```
 
-Registered in `app.config.ts` via `provideHttpClient(withInterceptors([authInterceptor, devUserInterceptor]))`. The functional interceptor pattern (`HttpInterceptorFn`) is the Angular 22+ standard — no class-based `HttpInterceptor` required.
+Registered in `app.config.ts` via `provideHttpClient(withInterceptors([authInterceptor]))`. The functional interceptor pattern (`HttpInterceptorFn`) is the Angular 22+ standard — no class-based `HttpInterceptor` required.
 
 > **Why `inject(AuthService)` comes after the URL guard:** `AuthService`'s constructor calls `checkAuth()`, which exchanges the OIDC code via a `POST` to the Cognito token endpoint. That POST is a non-API request — the guard short-circuits it, so `AuthService` is never re-injected while it is still being constructed. Injecting `AuthService` before the guard caused an `NG0200` circular dependency that aborted the token exchange (fixed 2026-07-31, see `doc/changes/2026-07-31-oidc-login-fix.md`). Do not move the injection above the guard.
-
-### X-Dev-UserId Header (Local Dev Only)
-
-When running locally, the backend uses a **mock Cognito middleware**. Set the user identity via the `X-Dev-UserId` HTTP header, the `DEV_USER_ID` environment variable, or rely on the default (`local-test-user`). See [Authentication](#3-authentication) for full details.
 
 ## 3. Authentication
 
@@ -256,22 +250,7 @@ Unauthenticated requests to protected endpoints are rejected at the **API Gatewa
 
 ### Local Development
 
-In development, the frontend connects to the same Cognito User Pool as production. The app runs on `http://localhost:4200` and the OIDC flow redirects to Cognito Hosted UI for authentication.
-
-The `devUserInterceptor` attaches an `X-Dev-UserId` header in development mode for the backend's dev middleware:
-
-```typescript
-// src/app/core/auth/dev-user.interceptor.ts
-export const devUserInterceptor: HttpInterceptorFn = (req, next) => {
-  if (environment.production) return next(req);
-  if (!req.url.startsWith(environment.apiUrl)) return next(req);
-
-  const devUserId = localStorage.getItem('devUserId') || 'local-test-user';
-  return next(req.clone({ setHeaders: { 'X-Dev-UserId': devUserId } }));
-};
-```
-
-The header is only sent by development builds (`environment.production === false`) and only to the dev API URL. Production builds never emit it. Note that the deployed API Gateway preflight allowlist currently omits `X-Dev-UserId`, so browser requests carrying the header are blocked until the backend allowlist is updated (see [CORS](#cors)).
+In development, the frontend connects to the same Cognito User Pool as production. The app runs on `http://localhost:4200` and the OIDC flow redirects to Cognito Hosted UI for authentication. Dev requests authenticate as the **real Cognito user** — the same `Authorization: Bearer <id_token>` flow as production, with no development-only identity header.
 
 ## 4. Request/Response Patterns
 

@@ -135,8 +135,6 @@ Auth uses **`angular-auth-oidc-client`** with Cognito Hosted UI. There is no ded
 
 **Dev environment wiring:** dev builds compile `environment.development.ts` via `fileReplacements` in `angular.json` (`build.configurations.development`). Keep `cognito.region` set in both env files — the OIDC authority URL is `https://cognito-idp.${region}.amazonaws.com/${userPoolId}`. Restart the dev server after touching `angular.json`.
 
-**Known dev limitation:** the deployed API Gateway preflight allowlist omits `X-Dev-UserId`, so `devUserInterceptor` requests are currently CORS-blocked until `TrunkOakRecipe/lib/backend-stack.ts` adds the header to `allowHeaders` and is redeployed (backend handlers already support it).
-
 ### Reactive state
 
 - `resource()` for async data from `RecipeApi` (list + detail)

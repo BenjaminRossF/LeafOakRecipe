@@ -38,8 +38,8 @@
 ┌─────────────────────────────────────────────────────────────────┐
 │  app.config.ts                                                  │
 │  provideRouter(routes, withComponentInputBinding())             │
-│  provideHttpClient(withInterceptors([authInterceptor,           │
-│    devUserInterceptor]))                                        │
+│  provideHttpClient(withInterceptors([authInterceptor]))          │
+│                                                                 │
 │  provideAuth({ config })  ← angular-auth-oidc-client           │
 │  { RECIPE_API, useClass: HttpRecipeApi }                        │
 │  { USER_API, useClass: HttpUserApi }                            │
@@ -92,9 +92,6 @@
 │                             │                        │
 │                             │  authInterceptor        │
 │                             │    Auth Bearer header   │
-│                             │                        │
-│                             │  devUserInterceptor     │
-│                             │    X-Dev-UserId (dev)   │
 │                             │                        │
 │                             │  Models                 │
 │                             │    Recipe, Ingredient,  │
@@ -260,7 +257,7 @@ interface UserApi {
 |-------|------|------|------------|
 | Core / Models | `core/models/` | `Recipe`, `Ingredient`, `Unit`, `User` | Nothing |
 | Core / API | `core/api/` | `RecipeApi`, `UserApi`, `PaginatedRecipes`, `PatchRecipe`, `HttpRecipeApi`, `HttpUserApi`, `ApiErrorResponse`, tokens (`RECIPE_API`, `USER_API`) | `@angular/common/http`, `@angular/core`, `AuthService` (for 401 retry), models |
-| Core / Auth | `core/auth/` | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `devUserInterceptor`, `userResolver` | `angular-auth-oidc-client`, `environment`, `localStorage`, `sessionStorage` |
+| Core / Auth | `core/auth/` | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `userResolver` | `angular-auth-oidc-client`, `environment`, `sessionStorage` |
 | Layout | `layout/header/` | Header: brand, nav, conditionally "New recipe" | `@angular/router`, `AuthService`, `AuthControls` |
 | Shared UI | `shared/ui/` | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge` | `@angular/router` (RecipeCard, AuthControls); `User` model (UserBadge) |
 | Features | `features/recipes/` | List page (pagination + search), detail page (auto-save edit mode) | `RECIPE_API`, `USER_API`, `AuthService`, shared UI components |

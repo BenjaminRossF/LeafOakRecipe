@@ -81,10 +81,10 @@ The `region` field was missing, which would have produced the authority URL `htt
 
 ## Related findings / follow-ups (not changed this session)
 
-- **Dev CORS (`X-Dev-UserId`):** a live preflight to the dev API shows `access-control-allow-headers: Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Amz-Security-Token` — `X-Dev-UserId` is **missing**. The Lambda handlers already support the header (`TrunkOakRecipe/src/server/routes.ts`, `src/server/auth.ts`). The fix is in the backend CDK stack: add `X-Dev-UserId` to `defaultCorsPreflightOptions.allowHeaders` in `TrunkOakRecipe/lib/backend-stack.ts` and redeploy. **Deferred** per session decision.
+- **Dev CORS (`X-Dev-UserId`) — RESOLVED 2026-07-31 (see `doc/changes/2026-07-31-remove-dev-user-connection.md`):** a live preflight to the dev API shows `access-control-allow-headers: Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Amz-Security-Token` — `X-Dev-UserId` is **missing** from the allowlist. Rather than applying the originally deferred backend fix (add the header to `defaultCorsPreflightOptions.allowHeaders` in `TrunkOakRecipe/lib/backend-stack.ts`), the frontend **removed the `devUserInterceptor`** so dev requests only send standard allowlisted headers. Backend (`TrunkOakRecipe`) unchanged.
 - Unauthenticated `GET /recipes` returns 401 from the Cognito authorizer (before the Lambda runs). This is expected; `X-Dev-UserId` does **not** bypass the authorizer.
 - OIDC console warning: "When using silent renew and refresh tokens please set the `offline_access` scope" — harmless today; the scope can be added to `app.config.ts` when needed.
-- After the backend allowlist fix, API calls from `http://localhost:4200` should work end-to-end with a real user.
+- After the interceptor removal, API calls from `http://localhost:4200` work end-to-end with a real user (the preflight allowlist is satisfied without non-standard headers).
 
 ## Files changed (frontend)
 

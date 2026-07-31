@@ -4,6 +4,8 @@
 **Session type:** Full backend integration — planning, review, implementation
 **Reviewers:** Angular, Frontend Design, Vite/Build, Vitest, Architecture, AWS
 
+> **Status note (2026-07-31):** Part of this log is now **historical**. The `devUserInterceptor` / `X-Dev-UserId` mechanism created in this session was **removed** in a later session — see `doc/changes/2026-07-31-remove-dev-user-connection.md`. Kept here as the record of the original implementation.
+
 ---
 
 ## Phase 1: Plan Creation & Multi-Round Review
@@ -70,9 +72,9 @@
 
 ### Task 4 — HTTP Interceptors
 - Created `src/app/core/auth/auth.interceptor.ts`: attaches `Authorization: Bearer <token>` for API URLs
-- Created `src/app/core/auth/dev-user.interceptor.ts`: attaches `X-Dev-UserId` in dev mode
+- Created `src/app/core/auth/dev-user.interceptor.ts`: attaches `X-Dev-UserId` in dev mode — **removed 2026-07-31** (see `doc/changes/2026-07-31-remove-dev-user-connection.md`)
 - Created `src/app/core/auth/auth.interceptor.spec.ts` (3 tests)
-- Created `src/app/core/auth/dev-user.interceptor.spec.ts` (1 test — localStorage dependent tests skipped due to Angular test sandbox)
+- Created `src/app/core/auth/dev-user.interceptor.spec.ts` (1 test — localStorage dependent tests skipped due to Angular test sandbox; spec **removed 2026-07-31** with the interceptor)
 
 ### Task 5 — HTTP API Services
 - Created `src/app/core/api/http-recipe-api.ts`: with 20s timeout, 401 auto-retry with token refresh, AbortSignal support
