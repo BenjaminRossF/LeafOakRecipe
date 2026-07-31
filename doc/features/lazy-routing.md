@@ -11,12 +11,23 @@ export const routes: Routes = [
     loadComponent: () => import('./features/recipes/recipe-list/recipe-list'),
   },
   {
+    path: 'recipes/new',
+    loadComponent: () => import('./features/recipes/recipe-new/recipe-new'),
+    canActivate: [() => { /* POST /recipes, redirect to detail */ }],
+  },
+  {
     path: 'recipes/:id',
     loadComponent: () => import('./features/recipes/recipe-detail/recipe-detail'),
+  },
+  {
+    path: 'signup',
+    loadComponent: () => import('./features/auth/signup/signup'),
   },
   { path: '**', redirectTo: 'recipes' },
 ];
 ```
+
+> **Auth note:** There is no `/login` or `/callback` route. Authentication uses the `angular-auth-oidc-client` library which triggers a redirect to Cognito Hosted UI from any page and handles the callback transparently. The `signup` page gates its form behind auth state internally.
 
 **Critical rule:** never statically import feature components in `app.routes.ts`. All feature imports must be dynamic `import()` calls. A single static import collapses code splitting entirely.
 
@@ -60,7 +71,9 @@ Initial (265 kB):
 
 Lazy:
   recipe-list    (5.9 kB)  → loads on /recipes
+  recipe-new     (3.5 kB)  → loads on /recipes/new
   recipe-detail  (3.9 kB)  → loads on /recipes/:id
+  signup         (4.2 kB)  → loads on /signup
 ```
 
 Both lazy chunks reference `RecipeCard` (shared), which is pulled into a common chunk by the build. The card itself is under `shared/ui/` and imported with:

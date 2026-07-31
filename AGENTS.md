@@ -1,6 +1,6 @@
 # LeafOakRecipe — Developer & Agent Guide
 
-Angular 22 standalone SPA with Tailwind CSS v4, Vitest, and a mock-swappable data layer.
+Angular 22 standalone SPA with Tailwind CSS v4, Vitest, OIDC auth via `angular-auth-oidc-client`, and HTTP API layer backed by AWS serverless.
 
 **Hard constraint:** You are **forbidden** from making commits. Do not create commits, amend commits, use `git commit`, or any equivalent. Make file changes only — the user will handle version control.
 
@@ -86,18 +86,25 @@ Component CSS is an escape hatch only. The component style budget is 4kB/8kB in 
 ```
 src/app/
 ├── core/                     Domain models + API ports (no UI)
-│   ├── models/               Recipe, Ingredient
-│   └── api/                  RecipeApi interface, RECIPE_API token, MockRecipeApi, seed data
+│   ├── models/               Recipe, Ingredient, User
+│   ├── api/                  RecipeApi, UserApi, tokens, HTTP implementations, error types
+│   └── auth/                 AuthService (angular-auth-oidc-client wrapper), interceptors, resolver
 ├── layout/                   Eager shell chrome
 │   └── header/
 ├── shared/ui/                Presentational multi-feature components
-│   └── recipe-card/
+│   ├── recipe-card/
+│   ├── auth-controls/
+│   ├── save-indicator/
+│   └── user-badge/
 ├── features/                 Lazy route pages
-│   └── recipes/
-│       ├── recipe-list/      Browse + search (default export)
-│       └── recipe-detail/    Detail + ingredients (default export)
+│   ├── recipes/
+│   │   ├── recipe-list/      Browse + search (default export)
+│   │   ├── recipe-new/       Create stub + redirect (default export)
+│   │   └── recipe-detail/    Detail + edit with auto-save (default export)
+│   └── auth/
+│       └── signup/           Registration (default export)
 ├── app.ts                    Root: skip link, header, router-outlet, footer
-├── app.config.ts             Router + RECIPE_API provider
+├── app.config.ts             Router, HTTP client, OIDC config, RECIPE_API + USER_API providers
 └── app.routes.ts             Redirects + lazy loadComponent only
 ```
 
@@ -114,6 +121,22 @@ src/app/
 4. Remove `MockRecipeApi` provider
 5. Component layer unchanged
 
+### Authentication
+
+Auth uses **`angular-auth-oidc-client`** with Cognito Hosted UI. There is no dedicated `/login` or `/callback` page — the OIDC library triggers a redirect to Cognito from any page and handles the callback transparently.
+
+- `AuthService` wraps `OidcSecurityService` (signals: `isAuthenticated`, `isLoading`, `userId`)
+- `authInterceptor` attaches `Authorization: Bearer <token>` to API requests
+- `app.config.ts` configures via `provideAuth()` with Cognito authority, client ID, scopes
+- Deep-link restoration uses `authReturnPath` in `sessionStorage`
+- Token refresh is handled by the library (`silentRenew: true`, `useRefreshToken: true`)
+
+**Interceptor injection rule (do not break):** `authInterceptor` calls `inject(AuthService)` **after** the `environment.apiUrl` guard, never before. `AuthService`'s constructor calls `checkAuth()`, whose token-exchange POST is a non-API request — the guard short-circuits it and avoids an `NG0200` circular dependency (fixed 2026-07-31; see `doc/changes/2026-07-31-oidc-login-fix.md`).
+
+**Dev environment wiring:** dev builds compile `environment.development.ts` via `fileReplacements` in `angular.json` (`build.configurations.development`). Keep `cognito.region` set in both env files — the OIDC authority URL is `https://cognito-idp.${region}.amazonaws.com/${userPoolId}`. Restart the dev server after touching `angular.json`.
+
+**Known dev limitation:** the deployed API Gateway preflight allowlist omits `X-Dev-UserId`, so `devUserInterceptor` requests are currently CORS-blocked until `TrunkOakRecipe/lib/backend-stack.ts` adds the header to `allowHeaders` and is redeployed (backend handlers already support it).
+
 ### Reactive state
 
 - `resource()` for async data from `RecipeApi` (list + detail)
@@ -121,6 +144,7 @@ src/app/
 - `input.required()` with `numberAttribute` for route param binding
 - `@for (...; track item.id)` everywhere
 - **Forbid** data-fetching `effect()` — only side effects (doc title updates)
+- `AuthService` exposes signals: `isAuthenticated`, `isLoading`, `userId`
 
 ### Build budgets (production)
 

@@ -8,24 +8,25 @@
   <app-header />                   Sticky brand + nav + auth
   │   ├── RouterLink "LeafOak"
   │   ├── RouterLink "Recipes"
-  │   ├── @if(auth) RouterLink "New recipe"
-  │   └── <app-auth-controls />    Login / logout (Cognito Hosted UI)
-  <main#main-content>
-    <router-outlet />
-    ├── <app-recipe-list />        /recipes             (lazy)
-    │     ├── search input + clear
-    │     ├── @for <app-recipe-card />  (× N)           (presentational, input() recipe)
-    │     └── "Load more" button (cursor-based)
-    ├── <app-recipe-detail />      /recipes/:id         (lazy)
-    │     ├── <app-user-badge />    Author name/loading  (presentational, input() user)
-    │     ├── <app-save-indicator /> idle/saving/saved/error
-    │     └── @if(isEditing)       Signal forms
-    │           ├── Title input    (max 80 chars)
-    │           ├── Portion number (min 1)
-    │           ├── Ingredients    (dynamic add/remove, Unit select)
-    │           └── Steps          (dynamic add/remove, reorder up/down)
-    └── <app-signup />             /signup              (lazy)
-          └── FormField name + email → HttpUserApi
+   │   ├── @if(auth) RouterLink "New recipe"
+   │   └── <app-auth-controls />    Log in / out (OIDC redirect)
+   <main#main-content>
+     <router-outlet />
+     ├── <app-recipe-list />        /recipes             (lazy)
+     │     ├── search input + clear
+     │     ├── @for <app-recipe-card />  (× N)           (presentational, input() recipe)
+     │     └── "Load more" button (cursor-based)
+     ├── <app-recipe-detail />      /recipes/:id         (lazy)
+     │     ├── <app-user-badge />    Author name/loading  (presentational, input() user)
+     │     ├── <app-save-indicator /> idle/saving/saved/error
+     │     └── @if(isEditing)       Signal forms
+     │           ├── Title input    (max 80 chars)
+     │           ├── Portion number (min 1)
+     │           ├── Ingredients    (dynamic add/remove, Unit select)
+     │           └── Steps          (dynamic add/remove, reorder up/down)
+     └── <app-signup />             /signup              (lazy)
+           ├── @if(!auth) → "Log in to continue" link triggers OIDC
+           └── FormField name + email → HttpUserApi
   </main>
   <footer />                       "LeafOak · recipes for the home table"
 </App>
@@ -39,6 +40,7 @@
 │  provideRouter(routes, withComponentInputBinding())             │
 │  provideHttpClient(withInterceptors([authInterceptor,           │
 │    devUserInterceptor]))                                        │
+│  provideAuth({ config })  ← angular-auth-oidc-client           │
 │  { RECIPE_API, useClass: HttpRecipeApi }                        │
 │  { USER_API, useClass: HttpUserApi }                            │
 └──────────────────┬──────────────────────────────────────────────┘
@@ -74,9 +76,10 @@
 │    │  Shared UI         │   │  Core layer            │
 │    │                    │   │                        │
 │    │  RecipeCard        │   │  AuthService           │
-│    │  AuthControls      │   │    OAuth PKCE flow     │
-│    │  SaveIndicator     │   │    Cognito Hosted UI   │
-│    │  UserBadge         │   │    Token cache + refresh│
+│    │  AuthControls      │   │    Wraps angular-auth- │
+│    │  SaveIndicator     │   │    oidc-client         │
+│    │  UserBadge         │   │    Cognito OIDC flow   │
+│    │                    │   │    Token cache + refresh│
 │    │                    │   │                        │
 │    └────────────────────┘   │  HttpRecipeApi          │
 │                             │    GET/POST/PATCH       │
@@ -165,32 +168,40 @@ Route :id ──► withComponentInputBinding() ──► input.required(id)
 
 States: **Loading** — skeleton; **Not found** — "Recipe not found." + back; **Error** — error + back; **View mode** — metadata + ingredients + steps (read-only); **Edit mode** — form fields with auto-save; **Save status** — idle / saving / saved (3s) / error.
 
-### OAuth PKCE (`AuthService`)
+### OIDC Auth Flow (`AuthService` via `angular-auth-oidc-client`)
 
 ```
-User clicks login ──► AuthService.login()
-                        │ generate code_verifier + code_challenge (S256)
-                        │ store verifier in localStorage, state in sessionStorage
-                        │ redirect to Cognito /oauth2/authorize
-                        ▼
-Cognito Hosted UI ──► redirect back with ?code= & ?state=
-                        │
-                        ▼
-AuthService.checkSession()  (constructor, runs on every page load)
-  │ validate state (CSRF)
-  │ POST /oauth2/token (authorization_code grant)
-  │   → id_token, refresh_token
-  │   → decode JWT: userId = sub, isAuthenticated = true
-  │   → cache id_token with expiresAt
-  │   → store refresh_token in localStorage
-  │
-  │ On 401 from any API call:
-  │   POST /oauth2/token (refresh_token grant)
-  │     → new id_token, retry failed request once
-  │     → failure: clear auth state, user must re-login
-  │
-logout ──► clear tokens + redirect to Cognito /logout
+User clicks "Log in" ──► AuthService.login()
+                            │ oidcSecurityService.authorize()
+                            │ store current URL as authReturnPath
+                            ▼
+                    Redirect to Cognito Hosted UI
+                            │
+                    User authenticates in Cognito
+                            │
+                    Redirect back to app (any page)
+                            │
+                    angular-auth-oidc-client intercepts the callback
+                            │ exchange code for tokens
+                            ▼
+                    AuthService.checkSession() via oidcSecurityService.checkAuth()
+                      │ on every page load (constructor)
+                      │   → isAuthenticated, userData, idToken, accessToken
+                      │   → signals update: userId.set(userData.sub)
+                      │   → token cached in memory (interceptor uses getCachedToken())
+                      │   → authReturnPath restored from sessionStorage → deep-link
+                      │   → isLoading.set(false)
+                      │
+                      │ On 401 from any API call:
+                      │   oidcSecurityService.forceRefreshSession()
+                      │     → new tokens, retry failed request once
+                      │     → failure: clear auth state, user must re-login
+                      │
+                    logout ──► oidcSecurityService.logoff()
+                                → clear tokens, redirect to Cognito /logout
 ```
+
+> **Note:** There is no dedicated `/login` or `/callback` page. The login flow triggers a redirect from any page. The OIDC library handles the callback transparently — no custom route or component needed. Deep-link restoration is handled via `authReturnPath` in `sessionStorage`.
 
 ## Key types
 
@@ -249,7 +260,7 @@ interface UserApi {
 |-------|------|------|------------|
 | Core / Models | `core/models/` | `Recipe`, `Ingredient`, `Unit`, `User` | Nothing |
 | Core / API | `core/api/` | `RecipeApi`, `UserApi`, `PaginatedRecipes`, `PatchRecipe`, `HttpRecipeApi`, `HttpUserApi`, `ApiErrorResponse`, tokens (`RECIPE_API`, `USER_API`) | `@angular/common/http`, `@angular/core`, `AuthService` (for 401 retry), models |
-| Core / Auth | `core/auth/` | `AuthService` (OAuth PKCE), `authInterceptor`, `devUserInterceptor`, `userResolver` | `environment`, browser Web Crypto, localStorage, sessionStorage |
+| Core / Auth | `core/auth/` | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `devUserInterceptor`, `userResolver` | `angular-auth-oidc-client`, `environment`, `localStorage`, `sessionStorage` |
 | Layout | `layout/header/` | Header: brand, nav, conditionally "New recipe" | `@angular/router`, `AuthService`, `AuthControls` |
 | Shared UI | `shared/ui/` | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge` | `@angular/router` (RecipeCard, AuthControls); `User` model (UserBadge) |
 | Features | `features/recipes/` | List page (pagination + search), detail page (auto-save edit mode) | `RECIPE_API`, `USER_API`, `AuthService`, shared UI components |
@@ -271,6 +282,8 @@ interface UserApi {
 { path: 'signup',    loadComponent: () => import('...signup') },
 { path: '**',        redirectTo: 'recipes' },
 ```
+
+> **Auth routes:** There is no `/login` or `/callback` route. Authentication is triggered inline via `AuthService.login()` which redirects to Cognito Hosted UI. The OIDC library (`angular-auth-oidc-client`) handles the callback transparently on return to any page. The `signup` page gates its form behind auth state — unauthenticated users see a "Log in to continue" prompt that triggers the OIDC flow.
 
 - `withComponentInputBinding()` binds `:id` to `input.required<string>()`
 - `canActivate` fires server-side `POST /recipes` to create a blank recipe, then redirects to the detail page with `state: { isNew: true }` to auto-trigger edit mode
