@@ -55,7 +55,7 @@
     "angular-reviewer-subagent": {
       "description": "Subagent specialized in auditing Angular architecture and best practices using MCP",
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4-pro",
+      // "model": "opencode-go/deepseek-v4-pro",
       "temperature": 0.2,
       "prompt": "{file:./prompts/angular-reviewer-subagent.md}",
       "tools": {
@@ -72,7 +72,7 @@
     "frontend-design-subagent": {
       "description": "Subagent specialized in frontend design, UX/UI analysis, and layout review",
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4-pro",
+      // "model": "opencode-go/deepseek-v4-pro",
       "temperature": 0.2,
       "prompt": "{file:./prompts/frontend-design-subagent.md}",
       "tools": {
@@ -102,7 +102,7 @@
     "vite-reviewer-subagent": {
       "description": "Subagent focused on reviewing Vite configurations, build pipeline, and bundling performance",
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4-pro",
+      // "model": "opencode-go/deepseek-v4-pro",
       "temperature": 0.2,
       "prompt": "{file:./prompts/vite-reviewer-subagent.md}",
       "tools": {
@@ -118,7 +118,7 @@
     "vitest-reviewer-subagent": {
       "description": "Subagent focused on reviewing Vitest configurations, test coverage, and performance",
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4-pro",
+      // "model": "opencode-go/deepseek-v4-pro",
       "temperature": 0.2,
       "prompt": "{file:./prompts/vitest-reviewer-subagent.md}",
       "tools": {
@@ -134,7 +134,7 @@
     "architecture-reviewer-subagent": {
       "description": "Subagent focused on reviewing architectural decisions and design patterns",
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4-pro",
+      // "model": "opencode-go/deepseek-v4-pro",
       "temperature": 0.2,
       "prompt": "{file:./prompts/architecture-reviewer-subagent.md}",
       "tools": {
@@ -150,7 +150,7 @@
     "aws-reviewer-subagent": {
       "description": "Subagent focused on reviewing AWS configurations and best practices",
       "mode": "subagent",
-      "model": "opencode-go/deepseek-v4-pro",
+      // "model": "opencode-go/deepseek-v4-pro",
       "temperature": 0.2,
       "prompt": "{file:./prompts/aws-reviewer-subagent.md}",
       "tools": {
@@ -194,7 +194,7 @@
     "doc-creator": {
       "description": "Creates documentation of the changes made in a session",
       "mode": "primary",
-      "model": "opencode-go/deepseek-v4-pro",
+      // "model": "opencode-go/deepseek-v4-pro",
       "temperature": 0.1,
       "prompt": "{file:./prompts/doc-creator.md}",
       "tools": {
