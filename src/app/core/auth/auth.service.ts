@@ -26,7 +26,12 @@ export class AuthService {
 
     this.oidcSecurityService.checkAuth().subscribe({
       next: ({ isAuthenticated, userData, accessToken, idToken }) => {
-        console.log('[AuthService] OIDC CheckAuth result:', { isAuthenticated, userData, accessToken, idToken });
+        console.log('[AuthService] OIDC CheckAuth result:', {
+          isAuthenticated,
+          userData,
+          accessToken,
+          idToken,
+        });
         this.isAuthenticated.set(isAuthenticated);
         this.cachedToken = idToken || accessToken || null;
 
@@ -66,6 +71,7 @@ export class AuthService {
     this.userId.set(null);
     this.isAuthenticated.set(false);
     this.cachedToken = null;
+    sessionStorage.removeItem('authReturnPath');
     this.oidcSecurityService.logoff().subscribe();
   }
 

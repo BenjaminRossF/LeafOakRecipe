@@ -12,24 +12,39 @@ const sessionStore: Record<string, string> = {};
 Object.defineProperty(globalThis, 'localStorage', {
   value: {
     getItem: (k: string) => store[k] ?? null,
-    setItem: (k: string, v: string) => { store[k] = v; },
-    removeItem: (k: string) => { delete store[k]; },
-    clear: () => { Object.keys(store).forEach((k) => delete store[k]); },
+    setItem: (k: string, v: string) => {
+      store[k] = v;
+    },
+    removeItem: (k: string) => {
+      delete store[k];
+    },
+    clear: () => {
+      Object.keys(store).forEach((k) => delete store[k]);
+    },
   },
   writable: true,
 });
 Object.defineProperty(globalThis, 'sessionStorage', {
   value: {
     getItem: (k: string) => sessionStore[k] ?? null,
-    setItem: (k: string, v: string) => { sessionStore[k] = v; },
-    removeItem: (k: string) => { delete sessionStore[k]; },
-    clear: () => { Object.keys(sessionStore).forEach((k) => delete sessionStore[k]); },
+    setItem: (k: string, v: string) => {
+      sessionStore[k] = v;
+    },
+    removeItem: (k: string) => {
+      delete sessionStore[k];
+    },
+    clear: () => {
+      Object.keys(sessionStore).forEach((k) => delete sessionStore[k]);
+    },
   },
   writable: true,
 });
 vi.stubGlobal('crypto', {
   subtle: { digest: vi.fn().mockResolvedValue(new Uint8Array(32).buffer) },
-  getRandomValues: (arr: Uint8Array) => { for (let i = 0; i < arr.length; i++) arr[i] = i % 256; return arr; },
+  getRandomValues: (arr: Uint8Array) => {
+    for (let i = 0; i < arr.length; i++) arr[i] = i % 256;
+    return arr;
+  },
   randomUUID: () => '00000000-0000-0000-0000-000000000000',
 });
 vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
@@ -64,7 +79,10 @@ describe('AuthService', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
-  afterEach(() => { localStorage.clear(); sessionStorage.clear(); });
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
 
   const configure = (oidcOverrides = {}) => {
     oidcMock = createOidcMock(oidcOverrides);
@@ -89,7 +107,16 @@ describe('AuthService', () => {
 
   it('clears state when checkAuth reports unauthenticated', () => {
     configure({
-      checkAuth: vi.fn(() => of(checkAuthResult({ isAuthenticated: false, userData: null, accessToken: null, idToken: null }))),
+      checkAuth: vi.fn(() =>
+        of(
+          checkAuthResult({
+            isAuthenticated: false,
+            userData: null,
+            accessToken: null,
+            idToken: null,
+          }),
+        ),
+      ),
     });
     const service = TestBed.inject(AuthService);
     expect(service.isAuthenticated()).toBe(false);
@@ -125,7 +152,16 @@ describe('AuthService', () => {
   it('login does not overwrite an existing return path', () => {
     sessionStorage.setItem('authReturnPath', '/recipes/7');
     configure({
-      checkAuth: vi.fn(() => of(checkAuthResult({ isAuthenticated: false, userData: null, accessToken: null, idToken: null }))),
+      checkAuth: vi.fn(() =>
+        of(
+          checkAuthResult({
+            isAuthenticated: false,
+            userData: null,
+            accessToken: null,
+            idToken: null,
+          }),
+        ),
+      ),
     });
     const service = TestBed.inject(AuthService);
     service.login();
@@ -144,6 +180,14 @@ describe('AuthService', () => {
     expect(service.getCachedToken()).toBeNull();
   });
 
+  it('logout clears the stored return path', () => {
+    configure();
+    const service = TestBed.inject(AuthService);
+    sessionStorage.setItem('authReturnPath', '/recipes/7');
+    service.logout();
+    expect(sessionStorage.getItem('authReturnPath')).toBeNull();
+  });
+
   it('refreshToken resolves true when the session refreshes', async () => {
     configure();
     const service = TestBed.inject(AuthService);
@@ -158,7 +202,16 @@ describe('AuthService', () => {
 
   it('getCachedToken returns null before any token is cached', () => {
     configure({
-      checkAuth: vi.fn(() => of(checkAuthResult({ isAuthenticated: false, userData: null, accessToken: null, idToken: null }))),
+      checkAuth: vi.fn(() =>
+        of(
+          checkAuthResult({
+            isAuthenticated: false,
+            userData: null,
+            accessToken: null,
+            idToken: null,
+          }),
+        ),
+      ),
     });
     expect(TestBed.inject(AuthService).getCachedToken()).toBeNull();
   });
