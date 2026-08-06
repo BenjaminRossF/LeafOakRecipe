@@ -226,7 +226,10 @@ export default class RecipeDetail {
     )?.focus();
   }
 
-  /** Closes the editor and returns focus to the part's view-mode Edit button. */
+  /**
+   * Closes the editor and returns focus to the part's view-mode edit trigger —
+   * the title button for title, the Edit button for every other part.
+   */
   private closeEditor(part: EditPart): void {
     if (this.editingPart() !== part) return;
     this.editingPart.set(null);
