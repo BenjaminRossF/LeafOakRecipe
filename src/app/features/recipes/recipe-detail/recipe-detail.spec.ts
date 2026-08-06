@@ -615,4 +615,64 @@ describe('RecipeDetail', () => {
       }),
     );
   });
+
+  it('renders the title as a clickable button inside the h1 for the owner', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    // Pins the click-to-edit pattern: the owner's title is a native <button>
+    // INSIDE the <h1> (keyboard-activatable, announced as a button), not a
+    // separate Edit button beside the heading. Pre-change the Edit button is a
+    // flex-row sibling of the h1 (old html:104-119), so this query returns null.
+    const trigger = el.querySelector(
+      'h1 button[data-test="edit-title"]',
+    ) as HTMLButtonElement | null;
+    expect(trigger).not.toBeNull();
+    expect(trigger?.getAttribute('aria-label')).toBe('Edit title');
+    // The h1's accessible name must stay the recipe title: name-from-content
+    // roles derive the heading name from an embedded control's ACCESSIBLE name,
+    // so without this pin the button's "Edit title" would replace "Forest Toast"
+    // in screen-reader heading navigation. Pinned explicitly (jsdom does not
+    // compute accessible names).
+    expect(el.querySelector('h1')?.getAttribute('aria-label')).toBe('Forest Toast');
+    // The only visible affordance: a pencil icon that fades in on hover/focus.
+    // It must stay decorative (aria-hidden) so the button's "Edit title"
+    // accessible name is the sole announcement.
+    const icon = el.querySelector('[data-test="title-edit-icon"]');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    // Clicking the title itself opens the inline editor (replaces the old
+    // separate Edit button path).
+    trigger?.click();
+    fixture.detectChanges();
+    expect(document.getElementById('recipe-title')).not.toBeNull();
+  });
+
+  it('renders a plain non-interactive heading for non-owners', async () => {
+    userId.set(OTHER_ID);
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const h1 = el.querySelector('h1');
+    expect(h1?.textContent?.trim()).toBe('Forest Toast');
+    expect(h1?.querySelector('button')).toBeNull();
+    expect(el.querySelector('[data-test="title-edit-icon"]')).toBeNull();
+  });
+
+  it('returns focus to the title trigger when the title editor closes', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    // startEditing's setTimeout(0) focus-first-field targets #recipe-title.
+    expect(document.activeElement).toBe(document.getElementById('recipe-title'));
+    (el.querySelector('[data-test="done-title"]') as HTMLElement).click();
+    // Render the view-mode trigger synchronously BEFORE the focus-return timer
+    // fires, so the re-queried trigger exists when closeEditor's setTimeout(0) runs.
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    const trigger = el.querySelector('[data-test="edit-title"]') as HTMLElement;
+    expect(document.activeElement).toBe(trigger);
+  });
 });
