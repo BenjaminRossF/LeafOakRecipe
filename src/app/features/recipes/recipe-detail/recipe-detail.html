@@ -1,5 +1,9 @@
 <div>
-  <a routerLink="/recipes" class="inline-flex min-h-11 items-center text-sm font-semibold text-moss hover:text-moss-deep">← Recipes</a>
+  <a
+    routerLink="/recipes"
+    class="inline-flex min-h-11 items-center text-sm font-semibold text-moss hover:text-moss-deep"
+    >← Recipes</a
+  >
 
   <div class="mt-6" [attr.aria-busy]="recipeResource.isLoading()">
     @if (recipeResource.isLoading()) {
@@ -9,146 +13,479 @@
         <div class="h-4 w-1/4 animate-pulse rounded bg-cream-deep"></div>
         <div class="h-24 w-full animate-pulse rounded bg-cream-deep"></div>
       </div>
-    } @else if (recipeResource.error()) {
-      <div class="rounded-2xl border border-danger/30 bg-surface p-6" role="alert">
-        <h1 class="font-display text-2xl font-semibold text-ink">Couldn't load this recipe.</h1>
-        <a routerLink="/recipes" class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss">Browse recipes</a>
-      </div>
+    } @else if (recipeResource.error(); as err) {
+      @if (isNotFoundError(err)) {
+        <div class="rounded-2xl border border-sage/40 bg-surface p-6">
+          <h1 class="font-display text-2xl font-semibold text-ink">
+            That recipe isn't in the pantry.
+          </h1>
+          <a
+            routerLink="/recipes"
+            class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
+            >Browse recipes</a
+          >
+        </div>
+      } @else {
+        <div class="rounded-2xl border border-danger/30 bg-surface p-6" role="alert">
+          <h1 class="font-display text-2xl font-semibold text-ink">Couldn't load this recipe.</h1>
+          <a
+            routerLink="/recipes"
+            class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
+            >Browse recipes</a
+          >
+        </div>
+      }
     } @else if (!recipeResource.value()) {
       <div class="rounded-2xl border border-sage/40 bg-surface p-6">
-        <h1 class="font-display text-2xl font-semibold text-ink">That recipe isn't in the pantry.</h1>
-        <a routerLink="/recipes" class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss">Browse recipes</a>
+        <h1 class="font-display text-2xl font-semibold text-ink">
+          That recipe isn't in the pantry.
+        </h1>
+        <a
+          routerLink="/recipes"
+          class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
+          >Browse recipes</a
+        >
       </div>
     } @else {
       @let recipe = recipeResource.value()!;
 
-      <!-- View mode -->
-      @if (!isEditing()) {
-        <div class="md:grid md:grid-cols-5 md:gap-10">
-          <div class="md:col-span-3">
-            <h1 class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{{ recipe.title }}</h1>
+      <div class="md:grid md:grid-cols-5 md:gap-10">
+        <div class="md:col-span-3">
+          <!-- Title -->
+          @if (editingPart() === 'title') {
+            <div class="max-w-2xl">
+              <h1 class="sr-only">{{ recipe.title }}</h1>
+              <div class="mb-4 flex flex-wrap items-center gap-3">
+                <app-save-indicator [status]="saveStatus()" />
+                @if (backendError(); as msg) {
+                  <div
+                    role="alert"
+                    class="flex items-center gap-2 rounded-xl border border-danger/30 bg-surface p-2 px-3"
+                  >
+                    <p class="text-xs text-danger">{{ msg }}</p>
+                    <button
+                      type="button"
+                      (click)="dismissBackendError()"
+                      class="text-xs font-semibold text-moss"
+                      aria-label="Dismiss error"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                }
+              </div>
+              <label for="recipe-title" class="block text-sm font-semibold text-ink">Title</label>
+              <input
+                #titleInput
+                id="recipe-title"
+                type="text"
+                [formField]="recipeForm.title"
+                (input)="onFieldChange('title')"
+                autocomplete="off"
+                aria-required="true"
+                [attr.aria-busy]="savingPart() === 'title'"
+                class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-xl font-display font-semibold text-ink placeholder:text-ink-muted focus:border-leaf"
+                placeholder="Name your recipe…"
+              />
+              <div class="mt-3 flex items-center justify-between">
+                <p class="text-xs text-ink-muted">{{ titleLength() }} / {{ titleMax }}</p>
+                <button
+                  type="button"
+                  data-test="done-title"
+                  (click)="finishEditing('title')"
+                  [disabled]="savingPart() === 'title'"
+                  class="min-h-11 rounded-lg border border-moss px-4 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          } @else {
+            <div class="flex items-start justify-between gap-4">
+              <h1 class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+                {{ recipe.title }}
+              </h1>
+              @if (isOwner()) {
+                <button
+                  type="button"
+                  data-test="edit-title"
+                  (click)="startEditing('title')"
+                  class="min-h-11 shrink-0 rounded-lg border border-sage/40 bg-surface px-3 text-sm font-semibold text-moss hover:bg-cream-deep"
+                  aria-label="Edit title"
+                >
+                  Edit
+                </button>
+              }
+            </div>
+          }
+
+          <!-- Portion + counts -->
+          @if (editingPart() === 'portion') {
+            <div class="mt-6 max-w-sm">
+              <div class="mb-4 flex flex-wrap items-center gap-3">
+                <app-save-indicator [status]="saveStatus()" />
+                @if (backendError(); as msg) {
+                  <div
+                    role="alert"
+                    class="flex items-center gap-2 rounded-xl border border-danger/30 bg-surface p-2 px-3"
+                  >
+                    <p class="text-xs text-danger">{{ msg }}</p>
+                    <button
+                      type="button"
+                      (click)="dismissBackendError()"
+                      class="text-xs font-semibold text-moss"
+                      aria-label="Dismiss error"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                }
+              </div>
+              <label for="recipe-portion" class="block text-sm font-semibold text-ink"
+                >Servings</label
+              >
+              <input
+                id="recipe-portion"
+                type="number"
+                inputmode="numeric"
+                step="1"
+                aria-required="true"
+                [formField]="recipeForm.portion_number"
+                (input)="onFieldChange('portion')"
+                [attr.aria-busy]="savingPart() === 'portion'"
+                class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-sm tabular-nums text-ink focus:border-leaf"
+              />
+              <button
+                type="button"
+                data-test="done-portion"
+                (click)="finishEditing('portion')"
+                [disabled]="savingPart() === 'portion'"
+                class="mt-3 min-h-11 rounded-lg border border-moss px-4 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50"
+              >
+                Done
+              </button>
+            </div>
+          } @else {
             <p class="mt-3 text-sm text-ink-muted">
-              <span>{{ recipe.ingredients.length }} ingredients</span>
+              <span>{{ recipe.portion_number }} servings</span>
               <span aria-hidden="true" class="mx-2">·</span>
-              <span>{{ recipe.steps.length }} steps</span>
+              <span>{{ recipe.ingredients?.length ?? 0 }} ingredients</span>
+              <span aria-hidden="true" class="mx-2">·</span>
+              <span>{{ recipe.steps?.length ?? 0 }} steps</span>
+              @if (isOwner()) {
+                <button
+                  type="button"
+                  data-test="edit-portion"
+                  (click)="startEditing('portion')"
+                  class="ml-3 min-h-11 rounded-lg border border-sage/40 bg-surface px-3 text-xs font-semibold text-moss hover:bg-cream-deep"
+                  aria-label="Edit servings"
+                >
+                  Edit
+                </button>
+              }
             </p>
-            @if (recipe.steps.length > 0) {
-              <div class="mt-8 max-w-xl">
+          }
+
+          <!-- Steps -->
+          @if (editingPart() === 'steps') {
+            <div class="mt-8 max-w-2xl">
+              <div class="mb-4 flex flex-wrap items-center gap-3">
+                <app-save-indicator [status]="saveStatus()" />
+                @if (backendError(); as msg) {
+                  <div
+                    role="alert"
+                    class="flex items-center gap-2 rounded-xl border border-danger/30 bg-surface p-2 px-3"
+                  >
+                    <p class="text-xs text-danger">{{ msg }}</p>
+                    <button
+                      type="button"
+                      (click)="dismissBackendError()"
+                      class="text-xs font-semibold text-moss"
+                      aria-label="Dismiss error"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                }
+                <button
+                  type="button"
+                  data-test="done-steps"
+                  (click)="finishEditing('steps')"
+                  [disabled]="savingPart() === 'steps'"
+                  class="ml-auto min-h-11 rounded-lg border border-moss px-4 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50"
+                >
+                  Done
+                </button>
+              </div>
+              <h2 class="font-display text-lg font-semibold text-ink">Steps</h2>
+              @if (editModel().steps.length === 0) {
+                <p class="text-sm italic text-ink-muted">
+                  Add your first step — describe what to do in order.
+                </p>
+              }
+              @for (step of editModel().steps; track $index; let i = $index) {
+                <div
+                  data-test="step-row"
+                  class="mt-3 flex items-start gap-3 rounded-xl border border-sage/40 bg-surface p-3"
+                  [attr.aria-busy]="savingPart() === 'steps'"
+                >
+                  <span
+                    class="shrink-0 pt-2 font-display text-base font-semibold tabular-nums text-ink-muted"
+                    >{{ i + 1 }}.</span
+                  >
+                  <div class="flex-1">
+                    <label [for]="'step-' + i" class="sr-only">Step {{ i + 1 }}</label>
+                    <textarea
+                      [id]="'step-' + i"
+                      rows="2"
+                      aria-required="true"
+                      [formField]="recipeForm.steps[i]"
+                      data-test="step-content"
+                      (input)="onFieldChange('steps')"
+                      class="w-full rounded-lg border border-sage bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-leaf"
+                      [placeholder]="'Step ' + (i + 1)"
+                    ></textarea>
+                  </div>
+                  <div class="flex shrink-0 flex-col gap-1">
+                    <button
+                      type="button"
+                      (click)="onStepMoveUp(i)"
+                      [disabled]="i === 0"
+                      class="min-h-8 rounded border border-sage/40 px-2 text-xs text-moss hover:bg-cream-deep disabled:opacity-30"
+                      [attr.aria-label]="'Move step ' + (i + 1) + ' up'"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      (click)="onStepMoveDown(i)"
+                      [disabled]="i === editModel().steps.length - 1"
+                      class="min-h-8 rounded border border-sage/40 px-2 text-xs text-moss hover:bg-cream-deep disabled:opacity-30"
+                      [attr.aria-label]="'Move step ' + (i + 1) + ' down'"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      (click)="onStepRemove(i)"
+                      [disabled]="!canRemoveStep()"
+                      data-test="remove-step"
+                      class="min-h-8 rounded border border-sage/40 px-2 text-xs text-moss hover:bg-cream-deep disabled:opacity-30"
+                      [attr.aria-label]="'Remove step ' + (i + 1)"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              }
+              <button
+                type="button"
+                (click)="onStepAdd()"
+                data-test="add-step"
+                class="mt-3 min-h-11 rounded-lg border border-leaf bg-cream px-4 text-sm font-semibold text-moss hover:bg-cream-deep"
+              >
+                + Add step
+              </button>
+            </div>
+          } @else {
+            <div class="mt-8 max-w-xl">
+              <div class="flex items-center justify-between gap-4">
                 <h2 class="font-display text-lg font-semibold text-ink">Steps</h2>
+                @if (isOwner()) {
+                  <button
+                    type="button"
+                    data-test="edit-steps"
+                    (click)="startEditing('steps')"
+                    class="min-h-11 rounded-lg border border-sage/40 bg-surface px-3 text-xs font-semibold text-moss hover:bg-cream-deep"
+                    aria-label="Edit steps"
+                  >
+                    Edit
+                  </button>
+                }
+              </div>
+              @if ((recipe.steps?.length ?? 0) > 0) {
                 <ol class="mt-3 space-y-3">
-                  @for (step of recipe.steps; track $index; let i = $index) {
+                  @for (step of recipe.steps ?? []; track $index; let i = $index) {
                     <li class="flex gap-3 text-base leading-relaxed text-ink">
-                      <span class="shrink-0 tabular-nums font-semibold text-ink-muted">{{ i + 1 }}.</span>
+                      <span class="shrink-0 tabular-nums font-semibold text-ink-muted"
+                        >{{ i + 1 }}.</span
+                      >
                       <span>{{ step }}</span>
                     </li>
                   }
                 </ol>
-              </div>
-            }
-            <div class="mt-10 border-t border-sage/30 pt-4">
-              <app-user-badge [user]="authorResource.value()" [isLoading]="authorResource.isLoading()" />
+              } @else {
+                <p class="mt-3 text-sm italic text-ink-muted">No steps yet — add your first one.</p>
+              }
             </div>
-            @if (isOwner()) {
-              <button type="button" (click)="enterEditMode(recipe)" class="mt-6 min-h-11 rounded-lg bg-moss px-5 text-sm font-semibold text-cream hover:bg-moss-deep">Edit recipe</button>
-            }
+          }
+
+          <div class="mt-10 border-t border-sage/30 pt-4">
+            <app-user-badge
+              [user]="authorResource.value()"
+              [isLoading]="authorResource.isLoading()"
+            />
           </div>
-          <aside class="mt-10 md:col-span-2 md:mt-0 md:sticky md:top-24 md:self-start" aria-labelledby="ingredients-heading">
-            <div class="rounded-2xl border border-sage/40 bg-surface p-5 shadow-[var(--shadow-card)]">
-              <h2 id="ingredients-heading" class="font-display text-lg font-semibold text-ink">Ingredients</h2>
+        </div>
+
+        <aside
+          class="mt-10 md:col-span-2 md:mt-0 md:sticky md:top-24 md:self-start"
+          aria-labelledby="ingredients-heading"
+        >
+          @if (editingPart() === 'ingredients') {
+            <div
+              class="rounded-2xl border border-sage/40 bg-surface p-5 shadow-[var(--shadow-card)]"
+            >
+              <div class="mb-4 flex flex-wrap items-center gap-3">
+                <app-save-indicator [status]="saveStatus()" />
+                @if (backendError(); as msg) {
+                  <div
+                    role="alert"
+                    class="flex items-center gap-2 rounded-xl border border-danger/30 bg-surface p-2 px-3"
+                  >
+                    <p class="text-xs text-danger">{{ msg }}</p>
+                    <button
+                      type="button"
+                      (click)="dismissBackendError()"
+                      class="text-xs font-semibold text-moss"
+                      aria-label="Dismiss error"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                }
+                <button
+                  type="button"
+                  data-test="done-ingredients"
+                  (click)="finishEditing('ingredients')"
+                  [disabled]="savingPart() === 'ingredients'"
+                  class="ml-auto min-h-11 rounded-lg border border-moss px-4 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50"
+                >
+                  Done
+                </button>
+              </div>
+              <h2 id="ingredients-heading" class="font-display text-lg font-semibold text-ink">
+                Ingredients
+              </h2>
+              @if (editModel().ingredients.length === 0) {
+                <p class="mt-3 text-sm italic text-ink-muted">
+                  No ingredients yet. Add your first one below.
+                </p>
+              }
+              @for (ing of editModel().ingredients; track $index; let i = $index) {
+                <fieldset
+                  data-test="ingredient-row"
+                  class="mt-3 flex items-end gap-3 rounded-xl border border-sage/40 bg-surface p-3"
+                  [attr.aria-busy]="savingPart() === 'ingredients'"
+                >
+                  <legend class="sr-only">Ingredient {{ i + 1 }}</legend>
+                  <span
+                    aria-hidden="true"
+                    class="shrink-0 self-center font-display text-base font-semibold tabular-nums text-ink-muted"
+                    >{{ i + 1 }}.</span
+                  >
+                  <div class="flex-1">
+                    <label [for]="'ing-name-' + i" class="sr-only">Name</label>
+                    <input
+                      [id]="'ing-name-' + i"
+                      type="text"
+                      aria-required="true"
+                      [formField]="recipeForm.ingredients[i].name"
+                      data-test="ingredient-name"
+                      (input)="onFieldChange('ingredients')"
+                      autocomplete="off"
+                      class="w-full min-h-11 rounded-lg border border-sage bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-leaf"
+                      placeholder="Ingredient name"
+                    />
+                  </div>
+                  <div class="w-24">
+                    <label [for]="'ing-qty-' + i" class="sr-only">Quantity</label>
+                    <input
+                      [id]="'ing-qty-' + i"
+                      type="number"
+                      inputmode="decimal"
+                      step="0.25"
+                      [formField]="recipeForm.ingredients[i].quantity"
+                      data-test="ingredient-qty"
+                      (input)="onFieldChange('ingredients')"
+                      class="w-full min-h-11 rounded-lg border border-sage bg-cream px-3 py-2 text-sm tabular-nums text-ink focus:border-leaf"
+                    />
+                  </div>
+                  <div class="w-28">
+                    <label [for]="'ing-unit-' + i" class="sr-only">Unit</label>
+                    <select
+                      [id]="'ing-unit-' + i"
+                      [formField]="recipeForm.ingredients[i].unit"
+                      data-test="ingredient-unit"
+                      (change)="onFieldChange('ingredients')"
+                      class="w-full min-h-11 rounded-lg border border-sage bg-cream px-2 py-2 text-sm text-ink focus:border-leaf"
+                    >
+                      @for (u of units; track u) {
+                        <option [value]="u">{{ u }}</option>
+                      }
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    (click)="onIngredientRemove(i)"
+                    [disabled]="!canRemoveIngredient()"
+                    data-test="remove-ingredient"
+                    class="min-h-11 min-w-11 shrink-0 rounded-lg border border-sage/40 bg-cream px-3 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50"
+                    [attr.aria-label]="'Remove ingredient ' + (i + 1)"
+                  >
+                    Remove
+                  </button>
+                </fieldset>
+              }
+              <button
+                type="button"
+                (click)="onIngredientAdd()"
+                data-test="add-ingredient"
+                class="mt-3 min-h-11 rounded-lg border border-leaf bg-cream px-4 text-sm font-semibold text-moss hover:bg-cream-deep"
+              >
+                + Add ingredient
+              </button>
+            </div>
+          } @else {
+            <div
+              class="rounded-2xl border border-sage/40 bg-surface p-5 shadow-[var(--shadow-card)]"
+            >
+              <div class="flex items-center justify-between gap-4">
+                <h2 id="ingredients-heading" class="font-display text-lg font-semibold text-ink">
+                  Ingredients
+                </h2>
+                @if (isOwner()) {
+                  <button
+                    type="button"
+                    data-test="edit-ingredients"
+                    (click)="startEditing('ingredients')"
+                    class="min-h-11 rounded-lg border border-sage/40 bg-surface px-3 text-xs font-semibold text-moss hover:bg-cream-deep"
+                    aria-label="Edit ingredients"
+                  >
+                    Edit
+                  </button>
+                }
+              </div>
               <ul class="mt-4 max-h-[min(28rem,60vh)] space-y-2 overflow-y-auto">
-                @for (ing of recipe.ingredients; track $index) {
-                  <li class="flex items-baseline justify-between gap-4 border-b border-sage/30 py-2 text-sm last:border-0">
+                @for (ing of recipe.ingredients ?? []; track $index) {
+                  <li
+                    class="flex items-baseline justify-between gap-4 border-b border-sage/30 py-2 text-sm last:border-0"
+                  >
                     <span class="text-ink">{{ ing.name }}</span>
-                    <span class="shrink-0 tabular-nums text-ink-muted">{{ ing.quantity }} {{ ing.unit }}</span>
+                    <span class="shrink-0 tabular-nums text-ink-muted"
+                      >{{ ing.quantity }} {{ ing.unit }}</span
+                    >
+                  </li>
+                } @empty {
+                  <li class="text-sm italic text-ink-muted">
+                    No ingredients yet — add your first one.
                   </li>
                 }
               </ul>
             </div>
-          </aside>
-        </div>
-      }
-
-      <!-- Edit mode -->
-      @if (isEditing()) {
-        <div class="max-w-2xl">
-          <div class="mb-6 flex flex-wrap items-center gap-3">
-            <app-save-indicator [status]="saveStatus()" />
-            @if (backendError(); as msg) {
-              <div role="alert" class="rounded-xl border border-danger/30 bg-surface p-2 px-3 flex items-center gap-2">
-                <p class="text-xs text-danger">{{ msg }}</p>
-                <button type="button" (click)="dismissBackendError()" class="text-xs font-semibold text-moss" aria-label="Dismiss error">Dismiss</button>
-              </div>
-            }
-            <button type="button" (click)="exitEditMode()" [disabled]="saveStatus() === 'saving'" class="ml-auto min-h-11 rounded-lg border border-moss px-4 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50">Done editing</button>
-          </div>
-
-          <div>
-            <label for="recipe-title" class="block text-sm font-semibold text-ink">Title</label>
-            <input #titleInput id="recipe-title" type="text" [formField]="recipeForm.title" (input)="onFieldChange()" autocomplete="off" aria-required="true"
-              class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-xl font-display font-semibold text-ink placeholder:text-ink-muted focus:border-leaf" placeholder="Name your recipe…" />
-          </div>
-
-          <fieldset class="mt-8 space-y-3">
-            <legend class="text-sm font-semibold text-ink">Ingredients</legend>
-            @if (editModel().ingredients.length === 0) {
-              <p class="text-sm italic text-ink-muted">No ingredients yet. Add your first one below.</p>
-            }
-            @for (ing of editModel().ingredients; track $index; let i = $index) {
-              <fieldset data-test="ingredient-row" class="flex items-end gap-3 rounded-xl border border-sage/40 bg-surface p-3">
-                <legend class="sr-only">Ingredient {{ i + 1 }}</legend>
-                <span aria-hidden="true" class="shrink-0 self-center font-display text-base font-semibold tabular-nums text-ink-muted">{{ i + 1 }}.</span>
-                <div class="flex-1">
-                  <label [for]="'ing-name-' + i" class="sr-only">Name</label>
-                  <input [id]="'ing-name-' + i" type="text" [formField]="recipeForm.ingredients[i].name" (input)="onFieldChange()" autocomplete="off"
-                    class="w-full min-h-11 rounded-lg border border-sage bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-leaf" placeholder="Ingredient name" />
-                </div>
-                <div class="w-24">
-                  <label [for]="'ing-qty-' + i" class="sr-only">Quantity</label>
-                  <input [id]="'ing-qty-' + i" type="number" inputmode="decimal" step="0.25" [formField]="recipeForm.ingredients[i].quantity" (input)="onFieldChange()"
-                    class="w-full min-h-11 rounded-lg border border-sage bg-cream px-3 py-2 text-sm tabular-nums text-ink focus:border-leaf" />
-                </div>
-                <div class="w-28">
-                  <label [for]="'ing-unit-' + i" class="sr-only">Unit</label>
-                  <select [id]="'ing-unit-' + i" [formField]="recipeForm.ingredients[i].unit" (change)="onFieldChange()"
-                    class="w-full min-h-11 rounded-lg border border-sage bg-cream px-2 py-2 text-sm text-ink focus:border-leaf">
-                    @for (u of units; track u) { <option [value]="u">{{ u }}</option> }
-                  </select>
-                </div>
-                <button type="button" (click)="onIngredientRemove(i)" [disabled]="!canRemoveIngredient()"
-                  class="min-h-11 min-w-11 shrink-0 rounded-lg border border-sage/40 bg-cream px-3 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50"
-                  [attr.aria-label]="'Remove ingredient ' + (i + 1)">Remove</button>
-              </fieldset>
-            }
-            <button type="button" (click)="onIngredientAdd()" class="min-h-11 rounded-lg border border-leaf bg-cream px-4 text-sm font-semibold text-moss hover:bg-cream-deep">+ Add ingredient</button>
-          </fieldset>
-
-          <fieldset class="mt-8 space-y-3">
-            <legend class="text-sm font-semibold text-ink">Steps</legend>
-            @if (editModel().steps.length === 0) {
-              <p class="text-sm italic text-ink-muted">Add your first step — describe what to do in order.</p>
-            }
-            @for (step of editModel().steps; track $index; let i = $index) {
-              <div data-test="step-row" class="flex items-start gap-3 rounded-xl border border-sage/40 bg-surface p-3">
-                <span class="shrink-0 pt-2 font-display text-base font-semibold tabular-nums text-ink-muted">{{ i + 1 }}.</span>
-                <div class="flex-1">
-                  <label [for]="'step-' + i" class="sr-only">Step {{ i + 1 }}</label>
-                  <textarea [id]="'step-' + i" rows="2" [formField]="recipeForm.steps[i]" (input)="onFieldChange()"
-                    class="w-full rounded-lg border border-sage bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-leaf" [placeholder]="'Step ' + (i + 1)"></textarea>
-                </div>
-                <div class="flex shrink-0 flex-col gap-1">
-                  <button type="button" (click)="onStepMoveUp(i)" [disabled]="i === 0"
-                    class="min-h-8 rounded border border-sage/40 px-2 text-xs text-moss hover:bg-cream-deep disabled:opacity-30" [attr.aria-label]="'Move step ' + (i + 1) + ' up'">↑</button>
-                  <button type="button" (click)="onStepMoveDown(i)" [disabled]="i === editModel().steps.length - 1"
-                    class="min-h-8 rounded border border-sage/40 px-2 text-xs text-moss hover:bg-cream-deep disabled:opacity-30" [attr.aria-label]="'Move step ' + (i + 1) + ' down'">↓</button>
-                  <button type="button" (click)="onStepRemove(i)" [disabled]="!canRemoveStep()"
-                    class="min-h-8 rounded border border-sage/40 px-2 text-xs text-moss hover:bg-cream-deep disabled:opacity-30" [attr.aria-label]="'Remove step ' + (i + 1)">✕</button>
-                </div>
-              </div>
-            }
-            <button type="button" (click)="onStepAdd()" class="min-h-11 rounded-lg border border-leaf bg-cream px-4 text-sm font-semibold text-moss hover:bg-cream-deep">+ Add step</button>
-          </fieldset>
-        </div>
-      }
+          }
+        </aside>
+      </div>
     }
   </div>
 </div>
