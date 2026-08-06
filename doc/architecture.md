@@ -18,12 +18,12 @@
      │     └── "Load more" button (cursor-based)
      ├── <app-recipe-detail />      /recipes/:id         (lazy)
      │     ├── <app-user-badge />    Author name/loading  (presentational, input() user)
-     │     ├── <app-save-indicator /> idle/saving/saved/error
-     │     └── @if(isEditing)       Signal forms
-     │           ├── Title input    (max 80 chars)
-     │           ├── Portion number (min 1)
-     │           ├── Ingredients    (dynamic add/remove, Unit select)
-     │           └── Steps          (dynamic add/remove, reorder up/down)
+     │     └── per-part inline editors (owner-only, exactly one open at a time)
+     │           ├── Title           (max 80 chars)
+     │           ├── Portion         (min 1)
+     │           ├── Ingredients     (dynamic add/remove, Unit select)
+     │           └── Steps           (dynamic add/remove, reorder up/down)
+     │         each part: <app-save-indicator /> + backend-error banner + Done
      └── <app-signup />             /signup              (lazy)
            ├── @if(!auth) → "Log in to continue" link triggers OIDC
            └── FormField name + email → HttpUserApi
@@ -135,35 +135,46 @@ Component init ──► api.getRecipes(20, cursor) ──► allRecipes.append(
 
 States: **Loading more** — disabled "Loading…" button; **Page error** — "Couldn't load more recipes."; **Create error** — banner from sessionStorage; **Search empty** — result count + clear.
 
-### Recipe detail (`/recipes/:id`) — reactive auto-save
+### Recipe detail (`/recipes/:id`) — per-part click-to-edit with debounced per-part PATCH
 
 ```
-Route :id ──► withComponentInputBinding() ──► input.required(id)
+Route :id ──► withComponentInputBinding() ──► input.required<string>(id)   (UUID v4)
                                                        │
                     resource(getRecipeById(id)) ──► recipeResource.value
                                                        │
              resource(authorResource) ──pipes───► UserBadge user display
                                                        │
-              @if(isOwner && isNew) ──► enterEditMode() ──► auto-focus
+              isOwner() = recipe.userId === auth.userId()
                                                        │
-              Form signals (recipeForm)                │
-                onFieldChange() ──► scheduleSave()     │
-                     │                    │           │
-                     ▼              debounce 800ms    │
-                saveStatus =           │              │
-                'saving'     ──► doSave(patch)        │
-                                    │                 │
-                              ┌─────▼─────────────────▼─────┐
-                              │  PATCH /recipes/:id          │
-                              │  200 → saveStatus = 'saved'  │
-                              │  400 → backendError banner   │
-                              │  403 → exit edit mode        │
-                              │  Err → saveStatus = 'error'  │
-                              │  401 → auto refresh token    │
-                              └──────────────────────────────┘
+              Owner clicks "Edit" on a part ──► startEditing(part)
+                │                                     │ flush any pending save
+                │                                     │ editModel = clone(recipe)
+                │                                     │ editingPart.set(part)
+                │                                     │ focusFirstField(part) (setTimeout 0)
+                ▼                                     │
+              Field (input) ──► onFieldChange(part) ──► scheduleSave(part)
+                     │                                     │
+                     │                           debounce 800ms (AUTO_SAVE_MS)
+                     ▼                                     │
+              saveStatus = 'saving'              doSave(part, buildPatch(part))
+              savingPart = part                          │
+                                                         ▼
+                                   ┌───── saveQueue (serialized) ─────┐
+                                   │  PATCH /recipes/:id               │
+                                    │ 200 → recipeResource.update(merge)│
+                                   │        saveStatus = 'saved' (3s)  │
+                                   │  400 → backendError banner (draft │
+                                   │        preserved, editor stays)   │
+                                   │  404 → "This recipe no longer     │
+                                   │        exists" + navigate /recipes│
+                                   │  other incl. 401 → 'error' (draft │
+                                   │        preserved, silentRenew)    │
+                                   └───────────────────────────────────┘
 ```
 
-States: **Loading** — skeleton; **Not found** — "Recipe not found." + back; **Error** — error + back; **View mode** — metadata + ingredients + steps (read-only); **Edit mode** — form fields with auto-save; **Save status** — idle / saving / saved (3s) / error.
+States: **Loading** — skeleton; **Not found** — "That recipe isn't in the pantry." + back; **Load error** — "Couldn't load this recipe." + back; **View mode** — read-only per-part cards, owner sees an **Edit** button per part; **Per-part edit mode** — exactly one part open at a time, debounced auto-save, **Done** closes and flushes a pending save; **Save status** — idle / saving / saved (3 s) / error.
+
+The per-part edit state machine lives in `recipe-detail.ts`: a single `editingPart: signal<EditPart | null>` (`'title' | 'portion' | 'ingredients' | 'steps'`), one debounced pending-save slot (`AUTO_SAVE_MS = 800`), a `savingPart` signal driving per-part "Saving…" text and disabled controls, and a serialized `saveQueue` so concurrent per-part PATCHes cannot interleave into a lost update. Each save sends **only the edited part's fields** as a `PatchRecipe` body; the 200 response is merged into the client resource value (`recipeResource.update((current) => ({ ...current, ...saved }))`) so the read-only view reflects the server state and a partial echo can never blank out fields the template reads.
 
 ### OIDC Auth Flow (`AuthService` via `angular-auth-oidc-client`)
 
@@ -188,11 +199,22 @@ User clicks "Log in" ──► AuthService.login()
                       │   → token cached in memory (interceptor uses getCachedToken())
                       │   → authReturnPath restored from sessionStorage → deep-link
                       │   → isLoading.set(false)
+                      │   // isAuthenticated/userId only when a token is present (checkSession token-presence gate)
                       │
                       │ On 401 from any API call:
-                      │   oidcSecurityService.forceRefreshSession()
-                      │     → new tokens, retry failed request once
-                      │     → failure: clear auth state, user must re-login
+                      │   AuthService.refreshToken()
+                      │     → forceRefreshSession() refreshes; the refreshed
+                      │       token is cached (interceptor Bearer header)
+                      │     → no-op guard: while the library's own silent renew
+                      │       runs, forceRefreshSession short-circuits; the
+                      │       implementation polls up to ~1 s for a token that
+                      │       differs from the rejected one
+                      │     → event-gated defer: while EventTypes.SilentRenewStarted
+                      │       is observed (PublicEventsService), the failure is
+                      │       deferred (bounded ~2 s) until SilentRenewFailed /
+                      │       NewAuthenticationResult or a changed token
+                      │     → failure: cachedToken/isAuthenticated/userId all
+                      │       cleared; user must re-login
                       │
                     logout ──► oidcSecurityService.logoff()
                                 → clear tokens, redirect to Cognito /logout
@@ -212,8 +234,8 @@ interface Ingredient {
 }
 
 interface Recipe {
-  id: string;          // UUID v4
-  userId: string;      // Cognito sub
+  id: string; // UUID v4
+  userId: string; // Cognito sub
   title: string;
   portion_number: number;
   ingredients: Ingredient[];
@@ -221,14 +243,15 @@ interface Recipe {
 }
 
 interface User {
-  id: string;
+  id: string; // Cognito sub
   name: string;
   email: string;
+  emailVerified?: boolean; // present after Cognito email confirmation
 }
 
 interface PaginatedRecipes {
   recipes: Recipe[];
-  cursor?: string;     // next-page opaque token from backend
+  cursor?: string; // next-page opaque token from backend
 }
 
 interface PatchRecipe {
@@ -253,16 +276,16 @@ interface UserApi {
 
 ## Layers and responsibilities
 
-| Layer | Path | Owns | Depends on |
-|-------|------|------|------------|
-| Core / Models | `core/models/` | `Recipe`, `Ingredient`, `Unit`, `User` | Nothing |
-| Core / API | `core/api/` | `RecipeApi`, `UserApi`, `PaginatedRecipes`, `PatchRecipe`, `HttpRecipeApi`, `HttpUserApi`, `ApiErrorResponse`, tokens (`RECIPE_API`, `USER_API`) | `@angular/common/http`, `@angular/core`, `AuthService` (for 401 retry), models |
-| Core / Auth | `core/auth/` | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `userResolver` | `angular-auth-oidc-client`, `environment`, `sessionStorage` |
-| Layout | `layout/header/` | Header: brand, nav, conditionally "New recipe" | `@angular/router`, `AuthService`, `AuthControls` |
-| Shared UI | `shared/ui/` | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge` | `@angular/router` (RecipeCard, AuthControls); `User` model (UserBadge) |
-| Features | `features/recipes/` | List page (pagination + search), detail page (auto-save edit mode) | `RECIPE_API`, `USER_API`, `AuthService`, shared UI components |
-| Features | `features/auth/` | Signup page | `USER_API`, `AuthService` |
-| Shell | `app.ts` | Skip link, header, `<router-outlet>`, footer | `layout/`, `@angular/router` |
+| Layer         | Path                | Owns                                                                                                                                             | Depends on                                                                     |
+| ------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| Core / Models | `core/models/`      | `Recipe`, `Ingredient`, `Unit`, `User`                                                                                                           | Nothing                                                                        |
+| Core / API    | `core/api/`         | `RecipeApi`, `UserApi`, `PaginatedRecipes`, `PatchRecipe`, `HttpRecipeApi`, `HttpUserApi`, `ApiErrorResponse`, tokens (`RECIPE_API`, `USER_API`) | `@angular/common/http`, `@angular/core`, `AuthService` (for 401 retry), models |
+| Core / Auth   | `core/auth/`        | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `userResolver`                                                              | `angular-auth-oidc-client`, `environment`, `sessionStorage`                    |
+| Layout        | `layout/header/`    | Header: brand, nav, conditionally "New recipe"                                                                                                   | `@angular/router`, `AuthService`, `AuthControls`                               |
+| Shared UI     | `shared/ui/`        | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge`                                                                                       | `@angular/router` (RecipeCard, AuthControls); `User` model (UserBadge)         |
+| Features      | `features/recipes/` | List page (pagination + search), detail page (auto-save edit mode)                                                                               | `RECIPE_API`, `USER_API`, `AuthService`, shared UI components                  |
+| Features      | `features/auth/`    | Signup page                                                                                                                                      | `USER_API`, `AuthService`                                                      |
+| Shell         | `app.ts`            | Skip link, header, `<router-outlet>`, footer                                                                                                     | `layout/`, `@angular/router`                                                   |
 
 ## Routing
 
@@ -282,8 +305,9 @@ interface UserApi {
 
 > **Auth routes:** There is no `/login` or `/callback` route. Authentication is triggered inline via `AuthService.login()` which redirects to Cognito Hosted UI. The OIDC library (`angular-auth-oidc-client`) handles the callback transparently on return to any page. The `signup` page gates its form behind auth state — unauthenticated users see a "Log in to continue" prompt that triggers the OIDC flow.
 
-- `withComponentInputBinding()` binds `:id` to `input.required<string>()`
-- `canActivate` fires server-side `POST /recipes` to create a blank recipe, then redirects to the detail page with `state: { isNew: true }` to auto-trigger edit mode
+- `withComponentInputBinding()` binds `:id` to `input.required<string>()` (UUID v4)
+- `canActivate` fires server-side `POST /recipes` to create a blank recipe, then redirects to the detail page with `state: { isNew: true }` to auto-open the title editor once
+- **Known limitation (new-recipe flow):** the auto-open reads `router.currentNavigation()` once at construction, so navigating from one recipe detail to a freshly created recipe (same component instance) does not re-trigger it — the flow is first-instance only (pre-existing behavior, preserved)
 - Lazy pages use **default export** — clean `loadComponent: () => import('...')`
 
 ## CloudFront SPA configuration

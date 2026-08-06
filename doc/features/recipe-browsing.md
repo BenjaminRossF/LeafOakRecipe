@@ -8,13 +8,13 @@
 
 **States (all first-class in the template):**
 
-| State | User sees |
-|-------|-----------|
-| Loading | 6 card-shaped skeletons with `aria-busy="true"` |
-| Error | "Couldn't load recipes." + refresh suggestion |
-| Catalog empty | "No recipes on the shelf yet." |
-| No match | "Nothing matches “X.”" + Clear search button |
-| Success | Result count + card grid |
+| State         | User sees                                       |
+| ------------- | ----------------------------------------------- |
+| Loading       | 6 card-shaped skeletons with `aria-busy="true"` |
+| Error         | "Couldn't load recipes." + refresh suggestion   |
+| Catalog empty | "No recipes on the shelf yet."                  |
+| No match      | "Nothing matches “X.”" + Clear search button    |
+| Success       | Result count + card grid                        |
 
 **Search:** client-side, no debounce (computed() is sync). Labeled input with clear button. Results region is `aria-live="polite"`.
 
@@ -24,14 +24,19 @@
 
 **Desktop:** 60/40 split — content left, sticky ingredients panel right.
 
+**Editing model:** per-part inline click-to-edit. Owners see an **Edit** button next to each part (title, servings, ingredients, steps); clicking it swaps that part for an inline editor with debounced auto-save and a **Done** button. Exactly one part is editable at a time; non-owners see a fully read-only page with no Edit buttons.
+
+**Create flow:** "New recipe" in the header POSTs a blank recipe via the `recipes/new` guard and redirects to `/recipes/:id` with `state: { isNew: true }` — the title editor is already open and focused.
+
 **States:**
 
-| State | User sees |
-|-------|-----------|
-| Loading | Skeleton placeholder + "Loading recipe…" (SR) |
-| Error | "Couldn't load this recipe." + Browse recipes |
-| Not found | "That recipe isn't in the pantry." + Browse recipes |
-| Success | Title, price · N ingredients, description, ingredients ledger |
+| State             | User sees                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| Loading           | Skeleton placeholder + "Loading recipe…" (SR)                                                        |
+| Error             | "Couldn't load this recipe." + Browse recipes                                                        |
+| Not found         | "That recipe isn't in the pantry." + Browse recipes                                                  |
+| Success (view)    | Title, N ingredients, description, ingredients ledger; owner sees per-part **Edit** buttons          |
+| Success (editing) | One part replaced by its editor; "Saving…"/"Saved" via the save indicator; **Done** closes and saves |
 
 ## Recipe card (shared component)
 
@@ -40,6 +45,7 @@
 ```
 
 Each card:
+
 - **Meta row:** "N ingredients" (left) · price in tabular nums (right)
 - **Title:** Bitter display font, 2-line clamp, moss-deep on hover
 - **Description:** Source Sans 3, 3-line clamp, muted

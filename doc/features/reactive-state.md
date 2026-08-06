@@ -2,7 +2,7 @@
 
 ## Approach
 
-All async state (loading, data, error) is managed through Angular 22's `resource()` primitive. Client-side filtering uses `signal()` + `computed()`. `effect()` is reserved exclusively for document title updates.
+All async state (loading, data, error) is managed through Angular 22's `resource()` primitive. Client-side filtering uses `signal()` + `computed()`. `effect()` is reserved for side effects — document title updates, route-param reset, and the 401→login redirect — never for data fetching.
 
 ## State model (every feature component)
 
@@ -14,7 +14,7 @@ component
 ├── resource()                 // async API call → { isLoading, value, error }
 ├── signal()                   // client-side mutation (e.g., search query)
 ├── computed()                 // filtered/derived view
-└── effect()                   // side effects only (document title)
+└── effect()                   // side effects only (title, route-param reset, 401→login)
 ```
 
 ## Recipe list state
@@ -38,35 +38,86 @@ readonly filteredRecipes = computed(() => {
 ## Recipe detail state
 
 ```ts
-readonly id = input.required<number, string>({ transform: numberAttribute });
+readonly id = input.required<string>(); // UUID v4 route param
 
 readonly recipeResource = resource({
   params: () => this.id(),
-  loader: ({ params, abortSignal }) => this.api.getById(params, abortSignal),
+  loader: ({ params, abortSignal }) => this.api.getRecipeById(params, abortSignal),
 });
 ```
 
 - `params` is a reactive function. When `id` changes (new route), the resource re-fires.
-- `abortSignal` is passed through to the API. If the user navigates before the previous load completes, Angular aborts the signal and the mock rejects with `AbortError`.
+- `abortSignal` is passed through to the API. If the user navigates before the previous load completes, the request is aborted and the resource settles without overwriting the new view.
 
-## Effect usage (document titles only)
+## Recipe detail — per-part edit state machine
+
+Editing is **per part, one at a time** — never a whole-page edit mode:
 
 ```ts
-constructor() {
-  effect(() => {
-    const recipe = this.recipeResource.value();
-    if (this.recipeResource.isLoading()) {
-      this.title.setTitle('Loading · LeafOak');
-    } else if (recipe) {
-      this.title.setTitle(`${recipe.name} · LeafOak`);
-    } else {
-      this.title.setTitle('Recipe not found · LeafOak');
-    }
-  });
-}
+type EditPart = 'title' | 'portion' | 'ingredients' | 'steps';
+
+readonly editingPart = signal<EditPart | null>(null); // view mode when null
+readonly saveStatus = signal<SaveStatus>('idle');     // idle | saving | saved | error
+readonly savingPart = signal<EditPart | null>(null);  // part with an in-flight PATCH
+readonly backendError = signal<string | null>(null);  // 400 banner text
+readonly editModel = signal<Recipe>(this.emptyRecipe());
 ```
 
-`effect()` is **forbidden** for data fetching. It runs after every reactive dependency change and has no built-in cancellation, error handling, or loading status. `resource()` handles all three.
+The pipeline is **`scheduleSave → doSave → resource.update`** (the saved body is merged over the current value):
+
+- `onFieldChange(part)` → `scheduleSave(part)` arms a **single debounced pending-save slot** (`AUTO_SAVE_MS = 800`). Newer keystrokes replace the pending timer, so intermediate keystrokes collapse into one PATCH.
+- At fire time `doSave(part, buildPatch(part))` builds the patch **from the current model** (the `[formField]` host listener runs after the template's `(input)` listener, so a patch built in the handler could capture a stale value). Only the edited part's fields are sent.
+- Saves are **serialized** through `saveQueue`; the backend fetches-then-writes the full item, so concurrent per-part PATCHes could interleave into a lost update, and serialization keeps `recipeResource.update(...)` merge calls in request order.
+- On 200, the saved body is **merged** into the client resource value (`recipeResource.update((current) => ({ ...current, ...saved }))`) — the recommended way to reconcile local edits with server state while guaranteeing the full `Recipe` shape survives even if the response body omits fields (observed 2026-08-05; see `doc/changes/2026-08-05-recipe-detail-length-fix-offline-scope.md`). `saveStatus` shows `saved` for 3 s before returning to `idle`.
+
+**Failure semantics** (per `doc/api-reference.md` §7; the 401 retry-once behavior is spelled out in the row below):
+
+| Error             | Behavior                                                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 400               | `backendError` banner with the server's message; editor stays open, draft preserved                                                                                                                     |
+| 404               | "This recipe no longer exists" banner, then navigate to `/recipes` — **no retry**                                                                                                                       |
+| other (incl. 401) | `saveStatus = 'error'` ("Save failed — edits preserved"); 401 is retried once by the API layer after `AuthService.refreshToken()`; only a 401 that survives refresh lands here with the draft preserved |
+
+**Route-param reset effect:** the lazy `loadComponent` route reuses the same component instance for `/recipes/:id` → `/recipes/:id` (only the `id` input changes). A `this.id()`-tracking effect clears the pending timer, closes the editor, and resets `saveStatus`/`backendError` so a debounce timer or queued save from the previous recipe can never target the new id with the old draft. `doSave` additionally captures the target id at call time and guards every `.then`/`.catch`/`.finally` against it.
+
+**One-shot `isNew` effect:** `router.currentNavigation()` is read once at construction; when the new-recipe flow lands (`state: { isNew: true }`), the title editor auto-opens for the owner. Because it is read only at construction, navigating from one detail to a freshly created recipe on the same instance does not re-trigger it.
+
+**401 → login effect:** On a load error with status 401 the detail component redirects to login exactly once (`loginRedirected` guard), so the deep link restores through `authReturnPath` after re-authentication.
+
+## Effect usage (side effects only)
+
+```ts
+effect(() => {
+  const err = this.recipeResource.error();
+  if (err) {
+    this.title.setTitle(
+      this.isNotFoundError(err) ? 'Recipe not found · LeafOak' : 'Recipe unavailable · LeafOak',
+    );
+    return;
+  }
+  const recipe = this.recipeResource.value();
+  if (this.recipeResource.isLoading()) {
+    this.title.setTitle('Loading · LeafOak');
+    return;
+  }
+  if (recipe) {
+    this.title.setTitle(`${recipe.title} · LeafOak`);
+  } else {
+    this.title.setTitle('Recipe not found · LeafOak');
+  }
+});
+```
+
+`effect()` is **forbidden** for data fetching. It runs after every reactive dependency change and has no built-in cancellation, error handling, or loading status. `resource()` handles all three. The early `error()` guard matters here: `resource.value()` throws `ResourceValueError` when called before a successful load, so the error path must return before reading it.
+
+## Auth state
+
+`AuthService` owns the session signals (`isAuthenticated`, `userId`, `isLoading`) and the private `cachedToken` that `authInterceptor` reads for the `Authorization` header.
+
+- **`checkSession()` token-presence gate:** `checkAuth` may report `isAuthenticated: true` while returning no tokens (a degenerate state). Both the `isAuthenticated` signal and the `userId`/`authReturnPath` block are gated on `isAuthenticated && cachedToken !== null` — a token-less "authenticated" result must not leave `userId` set, because `isOwner()` reads `auth.userId()` and would render edit affordances that 401-fail without a Bearer header.
+- **401 retry contract:** on a 401 the API layer (`HttpRecipeApi`/`HttpUserApi` `request`) calls `AuthService.refreshToken()` and retries once; the retry re-enters `authInterceptor` with the freshly cached token.
+- **`refreshToken()` no-op guard:** with `silentRenew: true` + `useRefreshToken: true` the library runs its own background renew; while it is in flight `forceRefreshSession()` short-circuits to a re-read of unchanged storage. `refreshToken()` only trusts a token that **differs from the rejected one**, polling up to ~1 s for it to land.
+- **Event-gated defer:** `PublicEventsService` events (`EventTypes.SilentRenewStarted`/`SilentRenewFailed`/`NewAuthenticationResult`, subscribed from the `AuthService` constructor — the events observable is a hot `ReplaySubject(1)`, so only the most recent event is replayed to late subscribers) distinguish "renew in flight" from "session dead". While a renew is in flight the failure is deferred (bounded ~2 s); `SilentRenewFailed` or the defer window ending clears `cachedToken`/`isAuthenticated`/`userId` and forces re-login.
 
 ## Template state rendering
 
@@ -74,16 +125,13 @@ Every `resource()` maps to 4 template branches:
 
 ```html
 @if (resource.isLoading()) {
-  <!-- skeleton + sr-only text -->
-}
-@else if (resource.error()) {
-  <!-- error card + recovery action -->
-}
-@else if (!resource.value()) {
-  <!-- empty/404 state + browse link -->
-}
-@else {
-  <!-- success: render data -->
+<!-- skeleton + sr-only text -->
+} @else if (resource.error()) {
+<!-- error card + recovery action -->
+} @else if (!resource.value()) {
+<!-- empty/404 state + browse link -->
+} @else {
+<!-- success: render data -->
 }
 ```
 

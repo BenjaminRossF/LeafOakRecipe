@@ -21,12 +21,12 @@ After the OIDC implementation (2026-07-30 session), the app never reached `isAut
 
 Verified against the `angular-auth-oidc-client` v21.2.11 source (`node_modules/angular-auth-oidc-client/fesm2022/angular-auth-oidc-client.mjs`):
 
-| Hypothesis | Verdict |
-|---|---|
-| `localhost` vs `127.0.0.1` origin mismatch | Rejected — the library compares `location.origin`; the callback lands on `http://localhost:4200`. The remote address is a TCP detail, not the browser origin. |
-| Trailing-slash mismatch in `redirectSignIn` | Rejected — `new URL()` normalizes trailing slashes, so `http://localhost:4200` and `http://localhost:4200/` are equivalent. |
-| Double `checkAuth()` call | Rejected — the first call would still produce exactly one POST. |
-| Stale `?code=` in the URL | Real but unrelated — authorization codes are single-use; reloading a consumed code yields `400 invalid_grant`. |
+| Hypothesis                                  | Verdict                                                                                                                                                       |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `localhost` vs `127.0.0.1` origin mismatch  | Rejected — the library compares `location.origin`; the callback lands on `http://localhost:4200`. The remote address is a TCP detail, not the browser origin. |
+| Trailing-slash mismatch in `redirectSignIn` | Rejected — `new URL()` normalizes trailing slashes, so `http://localhost:4200` and `http://localhost:4200/` are equivalent.                                   |
+| Double `checkAuth()` call                   | Rejected — the first call would still produce exactly one POST.                                                                                               |
+| Stale `?code=` in the URL                   | Real but unrelated — authorization codes are single-use; reloading a consumed code yields `400 invalid_grant`.                                                |
 
 ## Changes
 
@@ -83,16 +83,15 @@ The `region` field was missing, which would have produced the authority URL `htt
 
 - **Dev CORS (`X-Dev-UserId`) — RESOLVED 2026-07-31 (see `doc/changes/2026-07-31-remove-dev-user-connection.md`):** a live preflight to the dev API shows `access-control-allow-headers: Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Amz-Security-Token` — `X-Dev-UserId` is **missing** from the allowlist. Rather than applying the originally deferred backend fix (add the header to `defaultCorsPreflightOptions.allowHeaders` in `TrunkOakRecipe/lib/backend-stack.ts`), the frontend **removed the `devUserInterceptor`** so dev requests only send standard allowlisted headers. Backend (`TrunkOakRecipe`) unchanged.
 - Unauthenticated `GET /recipes` returns 401 from the Cognito authorizer (before the Lambda runs). This is expected; `X-Dev-UserId` does **not** bypass the authorizer.
-- OIDC console warning: "When using silent renew and refresh tokens please set the `offline_access` scope" — harmless today; the scope can be added to `app.config.ts` when needed.
 - After the interceptor removal, API calls from `http://localhost:4200` work end-to-end with a real user (the preflight allowlist is satisfied without non-standard headers).
 
 ## Files changed (frontend)
 
-| File | Change |
-|---|---|
-| `src/app/core/auth/auth.interceptor.ts` | Deferred `inject(AuthService)` below the API-URL guard |
-| `angular.json` | Added `fileReplacements` to `build.configurations.development` |
-| `src/environments/environment.development.ts` | Added `cognito.region: 'us-east-1'` |
+| File                                          | Change                                                         |
+| --------------------------------------------- | -------------------------------------------------------------- |
+| `src/app/core/auth/auth.interceptor.ts`       | Deferred `inject(AuthService)` below the API-URL guard         |
+| `angular.json`                                | Added `fileReplacements` to `build.configurations.development` |
+| `src/environments/environment.development.ts` | Added `cognito.region: 'us-east-1'`                            |
 
 ## Doc updates in this session
 

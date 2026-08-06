@@ -6,13 +6,13 @@ Angular 22 standalone SPA with Tailwind CSS v4, Vitest, OIDC auth via `angular-a
 
 ## Commands
 
-| Command | Action |
-|---------|--------|
-| `pnpm start` / `ng serve` | Dev server at `http://localhost:4200/` |
-| `pnpm build` / `ng build` | Production build to `dist/` |
-| `pnpm test` / `ng test` | Vitest via `@angular/build:unit-test` |
-| `pnpm generate` / `ng generate` | Angular CLI schematics (see below) |
-| `pnpm prettier` | Format with Prettier |
+| Command                         | Action                                 |
+| ------------------------------- | -------------------------------------- |
+| `pnpm start` / `ng serve`       | Dev server at `http://localhost:4200/` |
+| `pnpm build` / `ng build`       | Production build to `dist/`            |
+| `pnpm test` / `ng test`         | Vitest via `@angular/build:unit-test`  |
+| `pnpm generate` / `ng generate` | Angular CLI schematics (see below)     |
+| `pnpm prettier`                 | Format with Prettier                   |
 
 ## Stack conventions
 
@@ -44,6 +44,7 @@ pnpm generate component features/module/name --style=none --export-default
 ```
 
 **Rules:**
+
 - Paths are **relative to `src/app`** — never `src/app/...` in the generate name.
 - Always `--style=none` (Tailwind utilities in templates).
 - Lazy pages: `--export-default` for clean `loadComponent: () => import('...')`.
@@ -73,6 +74,7 @@ Component CSS is an escape hatch only. The component style budget is 4kB/8kB in 
 - **`RouterTestingHarness`** — for routed page components
 - **`{ provide: RECIPE_API, useValue: fakeApi }`** — never import seed data in tests
 - **Mock API tests** — use `new MockRecipeApi()` directly, not `TestBed.inject()` (since `autoProvided: false`)
+- **Debounce tests: use real timers, not `vi.useFakeTimers()`** — under Angular 22's zoneless scheduler + Vitest, `vi.useFakeTimers()` makes `fixture.whenStable()` hang (`PendingTasks` + `scheduleCallbackWithRafRace` arm a tail timer that fake-advancing never fires) and can trip the upstream NG01904 orphan-field blur race on row removal (angular/angular#66711). Wait out the debounce with a real `await wait(ms)` helper (`new Promise(r => setTimeout(r, ms))`, 800 ms debounce → wait ≥ 900 ms), add small `wait(50)` settles after pending-save resolution and **before removing a focused row** (real-browser click latency makes this ordering natural; jsdom's `click()` does not move focus), and keep `afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); })`. See `doc/features/reactive-state.md` and the recipe-detail spec.
 
 ### Prettier & EditorConfig
 
@@ -100,7 +102,7 @@ src/app/
 │   ├── recipes/
 │   │   ├── recipe-list/      Browse + search (default export)
 │   │   ├── recipe-new/       Create stub + redirect (default export)
-│   │   └── recipe-detail/    Detail + edit with auto-save (default export)
+│   │   └── recipe-detail/    Per-part click-to-edit + debounced per-part PATCH (default export)
 │   └── auth/
 │       └── signup/           Registration (default export)
 ├── app.ts                    Root: skip link, header, router-outlet, footer
@@ -109,6 +111,7 @@ src/app/
 ```
 
 **Ownership rules:**
+
 - Features never import `mock-recipes.ts` or `MockRecipeApi` — only `RECIPE_API`
 - No feature-level barrel `index.ts` re-exporting pages + mocks
 - `app.config.ts` references `MockRecipeApi` **class** only via `useClass`; seed data stays in the mock service
@@ -139,26 +142,28 @@ Auth uses **`angular-auth-oidc-client`** with Cognito Hosted UI. There is no ded
 
 - `resource()` for async data from `RecipeApi` (list + detail)
 - `computed()` for client-side search filtering
-- `input.required()` with `numberAttribute` for route param binding
+- `input.required()` for route param binding (recipe `id` is a UUID string — no `numberAttribute` transform)
 - `@for (...; track item.id)` everywhere
-- **Forbid** data-fetching `effect()` — only side effects (doc title updates)
+- **Forbid** data-fetching `effect()` — only side effects (document title updates, route-param reset, 401→login redirect)
 - `AuthService` exposes signals: `isAuthenticated`, `isLoading`, `userId`
 
 ### Build budgets (production)
 
-| Budget | Threshold | Current |
-|--------|-----------|---------|
-| Initial chunk | 500kB warn / 1MB error | ~265 kB |
-| Component style | 4kB warn / 8kB error | N/A (`--style=none`) |
+| Budget          | Threshold              | Current              |
+| --------------- | ---------------------- | -------------------- |
+| Initial chunk   | 500kB warn / 1MB error | ~265 kB              |
+| Component style | 4kB warn / 8kB error   | N/A (`--style=none`) |
 
 ## Skills & subagents
 
 Skills in `.agents/skills/`:
+
 - `angular-developer` — code generation & architecture guidance
 - `frontend-design` — visual design direction
 - `playwright-cli` — e2e browser testing
 
 Reviewer subagents available:
+
 - `angular-reviewer-subagent` — audits Angular architecture
 - `frontend-design-subagent` — UX/UI review
 - `vite-reviewer-subagent` — build/bundle analysis
