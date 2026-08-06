@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
-import { OidcSecurityService } from 'angular-auth-oidc-client';
+import { of, throwError, Subject } from 'rxjs';
+import { OidcSecurityService, PublicEventsService, EventTypes } from 'angular-auth-oidc-client';
 import { Router } from '@angular/router';
 import { AuthService } from './auth.service';
 import { environment } from '@environments/environment';
@@ -62,6 +62,8 @@ const createOidcMock = (overrides = {}) => ({
   authorize: vi.fn(),
   logoff: vi.fn(() => of(null)),
   forceRefreshSession: vi.fn(() => of({ isAuthenticated: true })),
+  getAccessToken: vi.fn(() => of('access-token')),
+  getIdToken: vi.fn(() => of('id-token')),
   ...overrides,
 });
 
@@ -69,6 +71,16 @@ const createRouterMock = () => ({
   url: '/recipes/42',
   navigateByUrl: vi.fn().mockResolvedValue(true),
 });
+
+let publicEvents$: Subject<{ type: EventTypes; value?: unknown }>;
+let publicEventsMock: ReturnType<typeof createPublicEventsMock>;
+
+const createPublicEventsMock = () => {
+  publicEvents$ = new Subject<{ type: EventTypes; value?: unknown }>();
+  return {
+    registerForEvents: vi.fn(() => publicEvents$),
+  };
+};
 
 describe('AuthService', () => {
   let oidcMock: ReturnType<typeof createOidcMock>;
@@ -87,10 +99,12 @@ describe('AuthService', () => {
   const configure = (oidcOverrides = {}) => {
     oidcMock = createOidcMock(oidcOverrides);
     routerMock = createRouterMock();
+    publicEventsMock = createPublicEventsMock();
     TestBed.configureTestingModule({
       providers: [
         { provide: Router, useValue: routerMock },
         { provide: OidcSecurityService, useValue: oidcMock },
+        { provide: PublicEventsService, useValue: publicEventsMock },
       ],
     });
   };
@@ -123,6 +137,25 @@ describe('AuthService', () => {
     expect(service.userId()).toBeNull();
     expect(service.isLoading()).toBe(false);
     expect(service.getCachedToken()).toBeNull();
+  });
+
+  it('does not mark the user authenticated when checkAuth reports authenticated without tokens', () => {
+    configure({
+      checkAuth: vi.fn(() =>
+        of(
+          checkAuthResult({
+            isAuthenticated: true,
+            userData: { sub: 'user-123' },
+            accessToken: null,
+            idToken: null,
+          }),
+        ),
+      ),
+    });
+    const service = TestBed.inject(AuthService);
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.getCachedToken()).toBeNull();
+    expect(service.userId()).toBeNull(); // round-2: userId must not survive a token-less result
   });
 
   it('clears state and stops loading when checkAuth fails', () => {
@@ -188,16 +221,124 @@ describe('AuthService', () => {
     expect(sessionStorage.getItem('authReturnPath')).toBeNull();
   });
 
-  it('refreshToken resolves true when the session refreshes', async () => {
-    configure();
+  it('refreshToken resolves true and caches the refreshed token when the session refreshes', async () => {
+    configure({
+      forceRefreshSession: vi.fn(() =>
+        of({ isAuthenticated: true, idToken: 'new-id-token', accessToken: 'new-access-token' }),
+      ),
+      getIdToken: vi.fn(() => of('new-id-token')),
+    });
     const service = TestBed.inject(AuthService);
     await expect(service.refreshToken()).resolves.toBe(true);
+    expect(service.getCachedToken()).toBe('new-id-token');
+    expect(service.isAuthenticated()).toBe(true);
+    expect(service.userId()).toBe('user-123'); // unchanged — the sub never changes on refresh
+    expect(oidcMock.forceRefreshSession).toHaveBeenCalledOnce();
   });
 
-  it('refreshToken resolves false when the refresh fails', async () => {
+  it('refreshToken resolves false and clears auth state when the refresh fails', async () => {
     configure({ forceRefreshSession: vi.fn(() => throwError(() => new Error('refresh failed'))) });
     const service = TestBed.inject(AuthService);
+    expect(service.getCachedToken()).toBe('id-token'); // primed by the default checkAuth mock
     await expect(service.refreshToken()).resolves.toBe(false);
+    expect(service.getCachedToken()).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.userId()).toBeNull();
+  });
+
+  it('catches a renewed token that lands during the poll window', async () => {
+    // forceRefreshSession short-circuits while the library's own renew is running
+    // and re-reads the same storage ({ isAuthenticated: true } with no new token);
+    // the renewed token lands ~250 ms later. Real timers per repo convention.
+    configure({
+      forceRefreshSession: vi.fn(() => of({ isAuthenticated: true })),
+      getIdToken: vi.fn().mockReturnValueOnce(of('id-token')).mockReturnValue(of('new-id-token')),
+    });
+    const service = TestBed.inject(AuthService);
+    await expect(service.refreshToken()).resolves.toBe(true);
+    expect(service.getCachedToken()).toBe('new-id-token');
+    expect(service.isAuthenticated()).toBe(true);
+  });
+
+  it('does not cache a stale token when no refresh actually occurred', async () => {
+    // The API rejected the token, but forceRefreshSession "succeeds" by re-reading
+    // the same storage (silent-renew no-op), no new token ever arrives, and no
+    // SilentRenewStarted event is visible. Poll window elapses (~1 s, real timers)
+    // → the session is declared dead.
+    configure({ forceRefreshSession: vi.fn(() => of({ isAuthenticated: true })) });
+    const service = TestBed.inject(AuthService);
+    await expect(service.refreshToken()).resolves.toBe(false);
+    expect(service.getCachedToken()).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.userId()).toBeNull();
+  });
+
+  it('waits out an in-flight silent renew instead of declaring the session dead', async () => {
+    // The periodic silent renew started BEFORE the API 401 (so the persistent
+    // constructor subscription already saw SilentRenewStarted), and its token lands
+    // AFTER the ~1 s poll window. The event-gated defer must extend the wait.
+    let renewed = false;
+    configure({
+      forceRefreshSession: vi.fn(() => of({ isAuthenticated: true })),
+      getIdToken: vi.fn(() => of(renewed ? 'new-id-token' : 'id-token')),
+    });
+    const service = TestBed.inject(AuthService);
+    publicEvents$.next({ type: EventTypes.SilentRenewStarted });
+    setTimeout(() => {
+      renewed = true;
+      publicEvents$.next({ type: EventTypes.NewAuthenticationResult });
+    }, 1150);
+    await expect(service.refreshToken()).resolves.toBe(true);
+    expect(service.getCachedToken()).toBe('new-id-token');
+    expect(service.isAuthenticated()).toBe(true);
+  });
+
+  it('declares the session dead after an in-flight silent renew fails', async () => {
+    configure({
+      forceRefreshSession: vi.fn(() => of({ isAuthenticated: true })),
+      getIdToken: vi.fn(() => of('id-token')),
+    });
+    const service = TestBed.inject(AuthService);
+    publicEvents$.next({ type: EventTypes.SilentRenewStarted });
+    setTimeout(() => publicEvents$.next({ type: EventTypes.SilentRenewFailed }), 1150);
+    await expect(service.refreshToken()).resolves.toBe(false);
+    expect(service.getCachedToken()).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.userId()).toBeNull();
+  });
+
+  it('defers the failure when forceRefreshSession throws during an in-flight silent renew', async () => {
+    // Throw arm of the same contract (round-2 AWS finding: "throw/absent result"):
+    // even an outright force-refresh failure must not clear state while the
+    // library's own renew is still running.
+    let renewed = false;
+    configure({
+      forceRefreshSession: vi.fn(() => throwError(() => new Error('refresh failed'))),
+      getIdToken: vi.fn(() => of(renewed ? 'new-id-token' : 'id-token')),
+    });
+    const service = TestBed.inject(AuthService);
+    publicEvents$.next({ type: EventTypes.SilentRenewStarted });
+    setTimeout(() => {
+      renewed = true;
+      publicEvents$.next({ type: EventTypes.NewAuthenticationResult });
+    }, 300);
+    await expect(service.refreshToken()).resolves.toBe(true);
+    expect(service.getCachedToken()).toBe('new-id-token');
+  });
+
+  it('resolves false without throwing when a token getter rejects', async () => {
+    // readTokenFromLibrary() never-rejects (round-3 Angular hardening, regression
+    // test added in round 4): a storage read failure yields null, so the poll and
+    // defer loops continue instead of throwing, and refreshToken() keeps its
+    // never-reject Promise<boolean> contract.
+    configure({
+      getIdToken: vi.fn(() => throwError(() => new Error('storage read failed'))),
+    });
+    const service = TestBed.inject(AuthService);
+    await expect(service.refreshToken()).resolves.toBe(false);
+    expect(service.getCachedToken()).toBeNull();
+    expect(service.isAuthenticated()).toBe(false);
+    expect(service.userId()).toBeNull();
   });
 
   it('getCachedToken returns null before any token is cached', () => {
