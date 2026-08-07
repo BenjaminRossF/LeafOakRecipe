@@ -5,6 +5,11 @@
 - **Scope:** `src/app/features/recipes/recipe-detail/` (`recipe-detail.html` title edit-mode block, `recipe-detail.ts` new `cancelEditing`, `recipe-detail.spec.ts`), `doc/features/recipe-browsing.md`
 - **Status:** Implemented and verified (see Verification)
 
+> **Follow-up (same session):** the quiet **Done** link was removed —
+> **Enter is the only "done"** for the title (the 800 ms debounce still
+> auto-saves while typing). The Before → After table and the verification
+> notes below reflect the final state.
+
 ## Problem
 
 The click-to-edit title opened a heavy, form-like editor: a visible "Title"
@@ -23,7 +28,7 @@ component**: the editor should look like the heading itself.
 | Input         | Bordered box: `rounded-lg border border-sage bg-surface px-3 py-2 text-xl` with a visible **Title** label | Borderless, backgroundless input typed exactly like the `h1` (`font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl`); the caret + the global `:focus-visible` ring are the only affordances; the 80-char cap is a hard stop via the `maxLength` validator — the `[formField]` directive emits `maxlength="80"` on the input (an explicit template attribute is rejected by NG8022) |
 | Label         | Visible `Title` label (block, `text-sm`)                                                                  | `sr-only` (still `for="recipe-title"` — the input's accessible name stays "Title", `aria-required` still reads)                                                                                                                                                                                                                                                                                        |
 | Char count    | Visible `0 / 80` (live)                                                                                   | `sr-only` (screen-reader feedback for the 80-char cap preserved; hooks `data-test="title-char-count"` + `#title-edit-hint`, both wired via `aria-describedby`)                                                                                                                                                                                                                                         |
-| Done          | Bordered button (`border border-moss hover:bg-cream-deep`)                                                | Quiet text link (`text-moss hover:text-moss-deep`), same `data-test="done-title"`, same click handler, 44 px hit area via `min-h-11 px-2 -mx-2`, `title` tooltip + sr-only hint for Enter/Esc                                                                                                                                                                                                          |
+| Done          | Bordered button (`border border-moss hover:bg-cream-deep`)                                                | **Removed** — Enter is the only save-and-close affordance (plus the 800 ms debounce); a negative spec pin asserts `data-test="done-title"` is absent                                                                                                                                                                                                                                                   |
 | Keyboard      | Save only via Done (or the 800 ms debounce)                                                               | **Enter** → save & close (`finishEditing('title')` — flushes the debounce, PATCHes if dirty, closes); **Esc** → cancel without saving (`cancelEditing('title')`)                                                                                                                                                                                                                                       |
 | Save pipeline | Debounced single-field PATCH, serialized queue, save indicator, error banner                              | Unchanged                                                                                                                                                                                                                                                                                                                                                                                              |
 | Other parts   | —                                                                                                         | Portion / ingredients / steps editors keep their bordered forms and Edit buttons (title-only change)                                                                                                                                                                                                                                                                                                   |
@@ -41,20 +46,19 @@ deferred-mock (spec:178-197 pattern): Esc during an in-flight save closes the
 editor and the server merge still updates the view — the view-mode heading
 keeps the old title until the server resolves, then flips without further
 on-screen indication (stated tradeoff). **Enter during
-an in-flight PATCH** behaves like Done: `finishEditing` queues a serialized
-PATCH behind the in-flight one (last write wins) — no guard added, keeping
-Enter/Done semantics identical.
+an in-flight PATCH** queues a serialized PATCH behind the in-flight one
+(last write wins) — no guard added.
 
 ### Design direction
 
 The title is the hero of the page; the view-mode affordance is a quiet pencil
 (`2026-08-06-title-click-to-edit.md`). The editor now matches that language:
 borderless input in the exact heading type, invisible chrome (sr-only label +
-counter + an sr-only "Enter to save · Esc to cancel" hint), a quiet text
-**Done**, and keyboard-first commit (Enter) / abort (Esc). The caret, the
+counter + an sr-only "Enter to save · Esc to cancel" hint), and keyboard-first
+commit (**Enter** — the only "done") / abort (**Esc**). The caret, the
 selection, and the focus ring are the only signals that the heading is being
-edited — the same editorial minimalism as the trigger. The hit area stays ≥ 44
-px (`py-1.5 -my-1.5` on the input, `min-h-11 px-2 -mx-2` on Done), matching
+edited — the same editorial minimalism as the trigger. The input's hit area
+stays ≥ 44 px (`py-1.5 -my-1.5`), matching
 the repo's touch floor (recipe-browsing.md:89). Making the counter invisible
 did not remove the 80-char protection: the hard stop comes from the
 `maxLength` validator at recipe-detail.ts:91 — the `[formField]` directive
@@ -65,20 +69,20 @@ the validator's emitted `maxlength` is what keeps the cap hard.
 ## Verification
 
 - `pnpm run test --watch=false` — full suite green, including five new tests.
-- `pnpm run test --watch=false --include='src/app/features/recipes/recipe-detail/recipe-detail.spec.ts'` — focused spec green (40 tests).
-- `pnpm run build` — production build green; no new imports or dependencies; four new utility rules emitted (`bg-transparent`, `-mx-2`, `px-0`, `justify-end`); the Done link's colors (`text-moss`, `hover:text-moss-deep`) are already emitted by the Recipes back link, ~120–250 B global CSS — no budget impact.
-- Browser (dev): sign in as the owner, open a recipe detail, click the title → the heading becomes a borderless input in the same type with the caret in place; type + **Enter** → PATCH fires and the view shows the new title; type + **Esc** → editor closes, focus returns to the title trigger, no PATCH fires, the original title stays; typing past 80 characters is blocked (the `maxLength` validator emits `maxlength="80"` on the input); **Tab** focus shows the global leaf focus ring on the input and the Done link; hover Done → the "Enter to save · Esc to cancel" tooltip appears; screen reader: the input is announced as "Title, text" and the char count plus the keyboard hint are announced via `aria-describedby`. Other parts' editors unchanged.
+- `pnpm run test --watch=false --include='src/app/features/recipes/recipe-detail/recipe-detail.spec.ts'` — focused spec green (38 tests; the two Done-click tests were removed, the focus-return test now closes via Enter).
+- `pnpm run build` — production build green; no new imports or dependencies; the title input adds `bg-transparent`/`px-0` to the template utilities (`-mx-2`/`justify-end` remain in the emitted CSS only via Tailwind v4's automatic markdown source detection) — no budget impact.
+- Browser (dev): sign in as the owner, open a recipe detail, click the title → the heading becomes a borderless input in the same type with the caret in place; type + **Enter** → PATCH fires and the view shows the new title; type + **Esc** → editor closes, focus returns to the title trigger, no PATCH fires, the original title stays; typing past 80 characters is blocked (the `maxLength` validator emits `maxlength="80"` on the input); **Tab** focus shows the global leaf focus ring on the input; screen reader: the input is announced as "Title, text" and the char count plus the keyboard hint are announced via `aria-describedby`. Other parts' editors unchanged.
 - Deployment: standard S3/CloudFront publish per `doc/architecture.md:348` (new content-hashed chunk + revalidated `index.html`); no new invalidation paths required — the existing `/*` purge on deploy is unchanged.
 
 ## Files changed
 
-| File                                                           | Change                                                                                                                                                                                                                                                                          |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/features/recipes/recipe-detail/recipe-detail.html`    | Title edit-mode block: borderless heading-styled input (the `maxLength` validator emits `maxlength="80"` on the DOM input), sr-only label + char count + Enter/Esc hint (`aria-describedby`), quiet Done link (`hover:text-moss-deep`) with tooltip, Enter/Esc keydown handlers |
-| `src/app/features/recipes/recipe-detail/recipe-detail.ts`      | New public `cancelEditing(part)` — cancels debounce, restores model, closes editor                                                                                                                                                                                              |
-| `src/app/features/recipes/recipe-detail/recipe-detail.spec.ts` | Five tests: disguise classes, Enter save-and-close, Esc cancel-and-close, Enter-unchanged closes without PATCH, in-flight Esc contract                                                                                                                                          |
-| `doc/features/recipe-browsing.md`                              | Editing-model wording: title editor is a discreet heading-style editor with Enter/Esc                                                                                                                                                                                           |
-| `doc/changes/2026-08-06-title-click-to-edit.md`                | Corrected the stale "edit-mode UI is unchanged" claim; points to this log                                                                                                                                                                                                       |
+| File                                                           | Change                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/features/recipes/recipe-detail/recipe-detail.html`    | Title edit-mode block: borderless heading-styled input (the `maxLength` validator emits `maxlength="80"` on the DOM input), sr-only label + char count + Enter/Esc hint (`aria-describedby`), Enter/Esc keydown handlers, Done button removed |
+| `src/app/features/recipes/recipe-detail/recipe-detail.ts`      | New public `cancelEditing(part)` — cancels debounce, restores model, closes editor                                                                                                                                                            |
+| `src/app/features/recipes/recipe-detail/recipe-detail.spec.ts` | Five tests: disguise classes, Enter save-and-close, Esc cancel-and-close, Enter-unchanged closes without PATCH, in-flight Esc contract; the two Done-click tests were removed and the focus-return test now closes via Enter                  |
+| `doc/features/recipe-browsing.md`                              | Editing-model wording: title editor is a discreet heading-style editor with Enter/Esc                                                                                                                                                         |
+| `doc/changes/2026-08-06-title-click-to-edit.md`                | Corrected the stale "edit-mode UI is unchanged" claim; points to this log                                                                                                                                                                     |
 
 > **Convention:** Code is the source of truth. If documentation disagrees with code, fix the documentation.
 
@@ -89,7 +93,12 @@ the validator's emitted `maxlength` is what keeps the cap hard.
   each part's editor block is independent. Before rolling out, decide whether
   Enter/Esc should be added to the multi-field editors (steps/ingredients) and
   whether a visible Cancel affordance is needed for mouse-only users on those
-  parts (the title relies on the quiet Done + Esc).
+  parts (the title relies on Enter + Esc).
+- **Mouse-only close affordance (removed with Done):** the title editor has no
+  visible way to close — a mouse user types, the 800 ms debounce auto-saves,
+  but the editor stays open until **Enter** (or Esc). If this bites, add a
+  blur-to-close (close when focus leaves the editor) or restore a quiet
+  dismiss affordance. Not changed now — the user chose Enter as the only done.
 - **Live cap feedback:** the sr-only char count is announced when the field
   gains focus but is **not** live-announced as it updates (no `aria-live`).
   The `maxLength` validator keeps the cap a hard stop (the `[formField]`

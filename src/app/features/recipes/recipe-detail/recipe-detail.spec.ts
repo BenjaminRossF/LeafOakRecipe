@@ -339,34 +339,6 @@ describe('RecipeDetail', () => {
     expect(navigateSpy).toHaveBeenCalledWith(['/recipes']);
   });
 
-  it('closes the editor and saves once when Done is clicked on a dirty part', async () => {
-    const { fixture } = await render();
-    const el = fixture.nativeElement as HTMLElement;
-    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
-    fixture.detectChanges();
-    const titleInput = document.getElementById('recipe-title') as HTMLInputElement;
-    titleInput.value = 'Done Dirty';
-    titleInput.dispatchEvent(new Event('input'));
-    (el.querySelector('[data-test="done-title"]') as HTMLElement).click();
-    await wait(50);
-    await fixture.whenStable();
-    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
-    expect(api.updateRecipe).toHaveBeenCalledWith('7', { title: 'Done Dirty' });
-    expect(document.getElementById('recipe-title')).toBeNull();
-  });
-
-  it('closes the editor without PATCHing when Done is clicked on a clean part', async () => {
-    const { fixture } = await render();
-    const el = fixture.nativeElement as HTMLElement;
-    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
-    fixture.detectChanges();
-    (el.querySelector('[data-test="done-title"]') as HTMLElement).click();
-    await wait(50);
-    await fixture.whenStable();
-    expect(api.updateRecipe).not.toHaveBeenCalled();
-    expect(document.getElementById('recipe-title')).toBeNull();
-  });
-
   it('moves focus into the ingredients editor and back to the Edit button on close', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
@@ -666,7 +638,10 @@ describe('RecipeDetail', () => {
     fixture.detectChanges();
     // startEditing's setTimeout(0) focus-first-field targets #recipe-title.
     expect(document.activeElement).toBe(document.getElementById('recipe-title'));
-    (el.querySelector('[data-test="done-title"]') as HTMLElement).click();
+    // Enter is the only "done" affordance now; a clean draft closes without a PATCH.
+    document
+      .getElementById('recipe-title')
+      ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     // Render the view-mode trigger synchronously BEFORE the focus-return timer
     // fires, so the re-queried trigger exists when closeEditor's setTimeout(0) runs.
     fixture.detectChanges();
@@ -710,11 +685,8 @@ describe('RecipeDetail', () => {
     expect(hint?.textContent?.trim()).toBe('Enter to save · Esc to cancel');
     expect(input.getAttribute('aria-describedby')).toContain('title-char-count');
     expect(input.getAttribute('aria-describedby')).toContain('title-edit-hint');
-    // Done is a quiet text link now, not a bordered button.
-    const done = el.querySelector('[data-test="done-title"]') as HTMLElement;
-    expect(done).not.toBeNull();
-    expect(done.className).not.toContain('border');
-    expect(done.textContent?.trim()).toBe('Done');
+    // Enter is the only "done": there is no Done button to click.
+    expect(el.querySelector('[data-test="done-title"]')).toBeNull();
   });
 
   it('saves and closes the title editor on Enter', async () => {

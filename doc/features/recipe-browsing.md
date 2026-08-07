@@ -24,7 +24,7 @@
 
 **Desktop:** 60/40 split — content left, sticky ingredients panel right.
 
-**Editing model:** per-part inline click-to-edit. Owners click the title itself to edit it (a pencil appears on hover/focus) and see an **Edit** button next to each other part (servings, ingredients, steps); clicking a part swaps it for an inline editor with debounced auto-save. The title editor is a discreet heading-style input (borderless, label and char count sr-only) with **Enter** to save & close, **Esc** to cancel, and a quiet **Done** link; the other parts' editors are lightweight forms ending in a **Done** button. Exactly one part is editable at a time; non-owners see a fully read-only page with no edit affordances.
+**Editing model:** per-part inline click-to-edit. Owners click the title itself to edit it (a pencil appears on hover/focus) and see an **Edit** button next to each other part (servings, ingredients, steps); clicking a part swaps it for an inline editor with debounced auto-save. The title editor is a discreet heading-style input (borderless, label and char count sr-only) with **Enter** as the only "done" (save & close) and **Esc** to cancel; the other parts' editors are lightweight forms ending in a **Done** button. Exactly one part is editable at a time; non-owners see a fully read-only page with no edit affordances.
 
 **Create flow:** "New recipe" in the header POSTs a blank recipe via the `recipes/new` guard and redirects to `/recipes/:id` with `state: { isNew: true }` — the title editor is already open and focused.
 

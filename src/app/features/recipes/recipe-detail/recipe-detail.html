@@ -90,22 +90,10 @@
                 class="w-full bg-transparent px-0 py-1.5 -my-1.5 font-display text-2xl font-semibold tracking-tight text-ink placeholder:text-ink-muted sm:text-3xl"
                 placeholder="Name your recipe…"
               />
-              <div class="mt-3 flex items-center justify-end">
-                <p id="title-char-count" data-test="title-char-count" class="sr-only">
-                  {{ titleLength() }} / {{ titleMax }}
-                </p>
-                <p id="title-edit-hint" class="sr-only">Enter to save · Esc to cancel</p>
-                <button
-                  type="button"
-                  data-test="done-title"
-                  (click)="finishEditing('title')"
-                  [disabled]="savingPart() === 'title'"
-                  title="Enter to save · Esc to cancel"
-                  class="min-h-11 -mx-2 inline-flex items-center px-2 text-sm font-semibold text-moss hover:text-moss-deep disabled:opacity-50"
-                >
-                  Done
-                </button>
-              </div>
+              <p id="title-char-count" data-test="title-char-count" class="sr-only">
+                {{ titleLength() }} / {{ titleMax }}
+              </p>
+              <p id="title-edit-hint" class="sr-only">Enter to save · Esc to cancel</p>
             </div>
           } @else {
             <h1
