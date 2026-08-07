@@ -38,9 +38,9 @@ the request has left the client the server's result still lands (the serialized
 queue + "last write wins" model, `doc/features/reactive-state.md`); Esc
 discards the _pending draft_ only. A fifth spec test pins this contract with a
 deferred-mock (spec:178-197 pattern): Esc during an in-flight save closes the
-editor and the server merge still updates the view — the editor briefly shows
-the old title and then flips when the server resolves; the "Saving…" indicator
-is the user's only signal the flip is coming (stated tradeoff). **Enter during
+editor and the server merge still updates the view — the view-mode heading
+keeps the old title until the server resolves, then flips without further
+on-screen indication (stated tradeoff). **Enter during
 an in-flight PATCH** behaves like Done: `finishEditing` queues a serialized
 PATCH behind the in-flight one (last write wins) — no guard added, keeping
 Enter/Done semantics identical.
