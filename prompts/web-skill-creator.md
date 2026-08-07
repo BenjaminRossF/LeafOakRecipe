@@ -24,5 +24,4 @@ Content of the subagent 2
 ## Main idea of the subagent n
 
 Content of the subagent n
-
 ```

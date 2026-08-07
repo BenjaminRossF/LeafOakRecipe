@@ -43,14 +43,14 @@ provideHttpClient(withInterceptors([authInterceptor])),
 
 ## Verification
 
-| Check | Result |
-|---|---|
-| `pnpm test` | 41/41 passing across 12 files (baseline 42/13; the deleted spec contained exactly 1 test) — pristine output |
-| `pnpm build` | SUCCESS — initial chunk 404.85 kB raw, under the 500 kB warning budget |
-| `grep` over `src/` | Zero residual references |
+| Check                                                                                                                   | Result                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test`                                                                                                             | 41/41 passing across 12 files (baseline 42/13; the deleted spec contained exactly 1 test) — pristine output                                                                                     |
+| `pnpm build`                                                                                                            | SUCCESS — initial chunk 404.85 kB raw, under the 500 kB warning budget                                                                                                                          |
+| `grep` over `src/`                                                                                                      | Zero residual references                                                                                                                                                                        |
 | OPTIONS preflight (simulated browser, `Origin: http://localhost:4200`, `Access-Control-Request-Headers: authorization`) | 204; `access-control-allow-origin: *`; allow-headers `Content-Type,Authorization,X-Amz-Date,X-Api-Key,X-Amz-Security-Token` (includes `authorization` + `content-type`, **no** `x-dev-user-id`) |
-| Unauthenticated `GET /recipes` (`Authorization: Bearer invalid`) | 401 `{"message":"Unauthorized"}` with CORS headers — not `net::ERR_FAILED` |
-| Real browser (user) | Confirmed working |
+| Unauthenticated `GET /recipes` (`Authorization: Bearer invalid`)                                                        | 401 `{"message":"Unauthorized"}` with CORS headers — not `net::ERR_FAILED`                                                                                                                      |
+| Real browser (user)                                                                                                     | Confirmed working                                                                                                                                                                               |
 
 ## Documentation updates (this follow-up)
 
@@ -64,10 +64,10 @@ Per the plan (Task 3), documentation was updated in this follow-up session:
 
 ## Files changed (frontend)
 
-| File | Change |
-|---|---|
-| `src/app/app.config.ts` | Removed `devUserInterceptor` import + array entry |
-| `src/app/core/auth/dev-user.interceptor.ts` | **Deleted** |
-| `src/app/core/auth/dev-user.interceptor.spec.ts` | **Deleted** |
+| File                                             | Change                                            |
+| ------------------------------------------------ | ------------------------------------------------- |
+| `src/app/app.config.ts`                          | Removed `devUserInterceptor` import + array entry |
+| `src/app/core/auth/dev-user.interceptor.ts`      | **Deleted**                                       |
+| `src/app/core/auth/dev-user.interceptor.spec.ts` | **Deleted**                                       |
 
 > **Convention:** Code is the source of truth. If documentation disagrees with code, fix the documentation.

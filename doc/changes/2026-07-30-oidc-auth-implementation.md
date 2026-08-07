@@ -16,13 +16,13 @@ The actual auth flow is: **App page → AuthService.login() → oidcSecurityServ
 
 ### `doc/architecture.md`
 
-| Section | Change |
-|---------|--------|
-| Component tree | Removed `<app-login />` and `<app-callback />` entries; updated `<app-auth-controls />` and `<app-signup />` descriptions to reflect OIDC inline flow |
-| Dependency graph | Updated AuthService to "wraps angular-auth-oidc-client"; added `provideAuth({ config })` to app.config.ts entry |
-| OAuth data flow | Replaced manual PKCE flow diagram with OIDC library flow (delegates to `OidcSecurityService` for token exchange, session check, and logout) |
-| Routing table | Removed `/login`, `/callback`, `/login/custom` routes; added note explaining no auth routes needed — OIDC handles inline |
-| Layers table | Updated `core/auth` entry: depends on `angular-auth-oidc-client` instead of Web Crypto |
+| Section          | Change                                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Component tree   | Removed `<app-login />` and `<app-callback />` entries; updated `<app-auth-controls />` and `<app-signup />` descriptions to reflect OIDC inline flow |
+| Dependency graph | Updated AuthService to "wraps angular-auth-oidc-client"; added `provideAuth({ config })` to app.config.ts entry                                       |
+| OAuth data flow  | Replaced manual PKCE flow diagram with OIDC library flow (delegates to `OidcSecurityService` for token exchange, session check, and logout)           |
+| Routing table    | Removed `/login`, `/callback`, `/login/custom` routes; added note explaining no auth routes needed — OIDC handles inline                              |
+| Layers table     | Updated `core/auth` entry: depends on `angular-auth-oidc-client` instead of Web Crypto                                                                |
 
 ### `doc/features/lazy-routing.md`
 
@@ -52,13 +52,13 @@ The actual auth flow is: **App page → AuthService.login() → oidcSecurityServ
 
 ## Files Changed
 
-| File | Change |
-|------|--------|
-| `doc/architecture.md` | Auth flow, component tree, routing, dependency graph, layers table |
-| `doc/features/lazy-routing.md` | Route table, chunk graph, auth note |
-| `README.md` | Description, architecture, tech choices, status |
-| `AGENTS.md` | Project description, folder layout, auth section, reactive state |
-| `doc/changes/2026-07-30-oidc-auth-implementation.md` | **NEW** — this file |
+| File                                                 | Change                                                             |
+| ---------------------------------------------------- | ------------------------------------------------------------------ |
+| `doc/architecture.md`                                | Auth flow, component tree, routing, dependency graph, layers table |
+| `doc/features/lazy-routing.md`                       | Route table, chunk graph, auth note                                |
+| `README.md`                                          | Description, architecture, tech choices, status                    |
+| `AGENTS.md`                                          | Project description, folder layout, auth section, reactive state   |
+| `doc/changes/2026-07-30-oidc-auth-implementation.md` | **NEW** — this file                                                |
 
 ## Not Yet Documented (Known Gaps)
 

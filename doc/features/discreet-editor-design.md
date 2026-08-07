@@ -63,14 +63,14 @@ with:
 
 ### Interaction contract
 
-| Input          | Behavior                                                                                          |
-| -------------- | ------------------------------------------------------------------------------------------------- |
-| Click title    | Opens the editor, focuses the input                                                               |
-| Typing         | Draft updates `editModel`; the 800 ms debounce PATCHes the single field (serialized queue, "last write wins" — see `doc/features/reactive-state.md`) |
-| **Enter**      | `finishEditing('title')` — flushes the debounce, PATCHes if dirty, closes; **the only "done"**    |
-| **Esc**        | `cancelEditing('title')` — cancels the pending debounce, restores the last server-confirmed value, closes, returns focus to the trigger |
-| Tab            | Global `:focus-visible` leaf ring (softened for the title, below)                                  |
-| Screen reader  | "Title, text"; char count + hint announced via `aria-describedby`                                  |
+| Input         | Behavior                                                                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Click title   | Opens the editor, focuses the input                                                                                                                  |
+| Typing        | Draft updates `editModel`; the 800 ms debounce PATCHes the single field (serialized queue, "last write wins" — see `doc/features/reactive-state.md`) |
+| **Enter**     | `finishEditing('title')` — flushes the debounce, PATCHes if dirty, closes; **the only "done"**                                                       |
+| **Esc**       | `cancelEditing('title')` — cancels the pending debounce, restores the last server-confirmed value, closes, returns focus to the trigger              |
+| Tab           | Global `:focus-visible` leaf ring (softened for the title, below)                                                                                    |
+| Screen reader | "Title, text"; char count + hint announced via `aria-describedby`                                                                                    |
 
 **Esc cannot retract an in-flight PATCH** — once the request has left the
 client the server's result still lands; Esc discards the _pending draft_ only.
@@ -96,16 +96,16 @@ outline-2 outline-offset-2 outline-transparent transition duration-200 focus-vis
 
 ## Decision record
 
-| Decision                                   | Rationale                                                                                                                           | Consequence / guardrail                                                                        |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Borderless heading-styled input            | The editor should look like the heading it replaces ("more discrete, more similar to the original")                                  | No visible affordance — the caret + ring must carry the "editable" signal                      |
-| Sr-only label, char count, keyboard hint   | Remove visual chrome without removing the a11y tree                                                                                 | All wired via `aria-describedby`; count is not `aria-live` (announced on focus only) — see follow-ups |
-| **Enter** save & close; **Esc** cancel     | Keyboard-first commit; remove the chrome **Done** button entirely                                                                    | Mouse-only users rely on the debounce autosave + Enter; see follow-ups                         |
-| 800 ms debounced single-field PATCH        | Kept from the prior pipeline; "last write wins" serialized queue                                                                    | Esc discards drafts only; in-flight PATCHes still land                                         |
-| 80-char cap via `maxLength` validator      | `[formField]` emits `maxlength` on the DOM input; explicit template attribute rejected by NG8022                                     | Cap stays hard without a JS length guard in `buildPatch`                                       |
-| Softened animated focus ring (`leaf/50`)   | Solid ring is too loud on a borderless input; fade communicates focus without a box                                                 | Constant geometry, color-only transition, reduced-motion honored                                |
-| Pencil at 90% on coarse pointers           | Touch has no hover; 60% failed WCAG 1.4.11 (≈2.1:1), 90% holds ≥ 3:1                                                                | `pointer-coarse:opacity-90`, always-on for touch users                                         |
-| Hit area ≥ 44 px via `py-1.5 -my-1.5`      | Repo touch floor (recipe-browsing.md:89) without shifting the title's visual position                                               | Negative margin keeps layout identical to view mode                                            |
+| Decision                                 | Rationale                                                                                           | Consequence / guardrail                                                                               |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Borderless heading-styled input          | The editor should look like the heading it replaces ("more discrete, more similar to the original") | No visible affordance — the caret + ring must carry the "editable" signal                             |
+| Sr-only label, char count, keyboard hint | Remove visual chrome without removing the a11y tree                                                 | All wired via `aria-describedby`; count is not `aria-live` (announced on focus only) — see follow-ups |
+| **Enter** save & close; **Esc** cancel   | Keyboard-first commit; remove the chrome **Done** button entirely                                   | Mouse-only users rely on the debounce autosave + Enter; see follow-ups                                |
+| 800 ms debounced single-field PATCH      | Kept from the prior pipeline; "last write wins" serialized queue                                    | Esc discards drafts only; in-flight PATCHes still land                                                |
+| 80-char cap via `maxLength` validator    | `[formField]` emits `maxlength` on the DOM input; explicit template attribute rejected by NG8022    | Cap stays hard without a JS length guard in `buildPatch`                                              |
+| Softened animated focus ring (`leaf/50`) | Solid ring is too loud on a borderless input; fade communicates focus without a box                 | Constant geometry, color-only transition, reduced-motion honored                                      |
+| Pencil at 90% on coarse pointers         | Touch has no hover; 60% failed WCAG 1.4.11 (≈2.1:1), 90% holds ≥ 3:1                                | `pointer-coarse:opacity-90`, always-on for touch users                                                |
+| Hit area ≥ 44 px via `py-1.5 -my-1.5`    | Repo touch floor (recipe-browsing.md:89) without shifting the title's visual position               | Negative margin keeps layout identical to view mode                                                   |
 
 ## Extending the style (rollout guardrails)
 

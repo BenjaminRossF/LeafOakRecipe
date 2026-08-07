@@ -30,7 +30,13 @@ describe('AuthControls', () => {
   it('shows Log out when authenticated', async () => {
     await TestBed.configureTestingModule({
       imports: [AuthControls],
-      providers: [provideRouter([]), { provide: AuthService, useValue: mockAuth({ isAuthenticated: signal(true), userId: signal('abc12345') }) }],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AuthService,
+          useValue: mockAuth({ isAuthenticated: signal(true), userId: signal('abc12345') }),
+        },
+      ],
     }).compileComponents();
     fixture = TestBed.createComponent(AuthControls);
     fixture.detectChanges();
@@ -40,7 +46,10 @@ describe('AuthControls', () => {
   it('has aria-busy during loading', async () => {
     await TestBed.configureTestingModule({
       imports: [AuthControls],
-      providers: [provideRouter([]), { provide: AuthService, useValue: mockAuth({ isLoading: signal(true) }) }],
+      providers: [
+        provideRouter([]),
+        { provide: AuthService, useValue: mockAuth({ isLoading: signal(true) }) },
+      ],
     }).compileComponents();
     fixture = TestBed.createComponent(AuthControls);
     fixture.detectChanges();

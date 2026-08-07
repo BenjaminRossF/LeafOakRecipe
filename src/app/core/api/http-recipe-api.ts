@@ -15,7 +15,11 @@ export class HttpRecipeApi implements RecipeApi {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
 
-  async getRecipes(limit = 20, cursor?: string, abortSignal?: AbortSignal): Promise<PaginatedRecipes> {
+  async getRecipes(
+    limit = 20,
+    cursor?: string,
+    abortSignal?: AbortSignal,
+  ): Promise<PaginatedRecipes> {
     let url = BASE(`/recipes?limit=${limit}`);
     if (cursor) url += `&cursor=${encodeURIComponent(cursor)}`;
     return this.request<PaginatedRecipes>('GET', url, undefined, abortSignal);
@@ -33,39 +37,53 @@ export class HttpRecipeApi implements RecipeApi {
     return this.request<Recipe>('PATCH', BASE(`/recipes/${id}`), patch, abortSignal);
   }
 
-  private async request<T>(method: string, url: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  private async request<T>(
+    method: string,
+    url: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const sub = this.http.request<T>(method, url, {
-        body: method !== 'GET' && body !== undefined ? body : undefined,
-      }).pipe(timeout(REQUEST_TIMEOUT_MS)).subscribe({
-        next: (value) => resolve(value),
-        error: async (err) => {
-          const apiErr = ApiErrorResponse.fromHttp(err);
-          if (apiErr.status === 401) {
-            const refreshed = await this.auth.refreshToken();
-            if (refreshed) {
-              const retrySub = this.http.request<T>(method, url, {
-                body: method !== 'GET' && body !== undefined ? body : undefined,
-              }).pipe(timeout(REQUEST_TIMEOUT_MS)).subscribe({
-                next: (v) => resolve(v),
-                error: (e) => reject(ApiErrorResponse.fromHttp(e)),
-              });
-              if (signal) {
-                signal.addEventListener('abort', () => retrySub.unsubscribe(), { once: true });
+      const sub = this.http
+        .request<T>(method, url, {
+          body: method !== 'GET' && body !== undefined ? body : undefined,
+        })
+        .pipe(timeout(REQUEST_TIMEOUT_MS))
+        .subscribe({
+          next: (value) => resolve(value),
+          error: async (err) => {
+            const apiErr = ApiErrorResponse.fromHttp(err);
+            if (apiErr.status === 401) {
+              const refreshed = await this.auth.refreshToken();
+              if (refreshed) {
+                const retrySub = this.http
+                  .request<T>(method, url, {
+                    body: method !== 'GET' && body !== undefined ? body : undefined,
+                  })
+                  .pipe(timeout(REQUEST_TIMEOUT_MS))
+                  .subscribe({
+                    next: (v) => resolve(v),
+                    error: (e) => reject(ApiErrorResponse.fromHttp(e)),
+                  });
+                if (signal) {
+                  signal.addEventListener('abort', () => retrySub.unsubscribe(), { once: true });
+                }
+                return;
               }
-              return;
             }
-          }
-          reject(apiErr);
-        },
-      });
+            reject(apiErr);
+          },
+        });
 
       if (signal) {
         const onAbort = () => {
           sub.unsubscribe();
           reject(new DOMException('Aborted', 'AbortError'));
         };
-        if (signal.aborted) { onAbort(); return; }
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
         signal.addEventListener('abort', onAbort, { once: true });
       }
     });

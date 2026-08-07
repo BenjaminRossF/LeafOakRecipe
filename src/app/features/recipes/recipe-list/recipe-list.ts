@@ -44,9 +44,14 @@ export default class RecipeList {
     this.title.setTitle('Recipes · LeafOak');
 
     const err = sessionStorage.getItem('createError');
-    if (err) { this.createError.set(err); sessionStorage.removeItem('createError'); }
+    if (err) {
+      this.createError.set(err);
+      sessionStorage.removeItem('createError');
+    }
 
-    this.destroyRef.onDestroy(() => { this.destroyed = true; });
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+    });
     this.loadPage();
   }
 
@@ -69,11 +74,15 @@ export default class RecipeList {
     if (this.hasMore() && !this.isLoadingMore()) this.loadPage();
   }
 
-  dismissCreateError(): void { this.createError.set(null); }
+  dismissCreateError(): void {
+    this.createError.set(null);
+  }
 
   onSearchInput(event: Event): void {
     this.search.set((event.target as HTMLInputElement).value);
   }
 
-  clearSearch(): void { this.search.set(''); }
+  clearSearch(): void {
+    this.search.set('');
+  }
 }

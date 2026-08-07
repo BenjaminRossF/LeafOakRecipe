@@ -48,15 +48,15 @@
 
 ## Files changed
 
-| File                                                             | Change                                                   |
-| ---------------------------------------------------------------- | -------------------------------------------------------- |
-| `src/app/features/recipes/recipe-detail/recipe-detail.ts`        | `doSave` merges saved body into resource value           |
-| `src/app/features/recipes/recipe-detail/recipe-detail.html`      | Optional-chaining/defaulted collection reads             |
-| `src/app/features/recipes/recipe-detail/recipe-detail.spec.ts`   | Two regression tests                                     |
-| `src/app/app.config.ts`                                          | OIDC scope narrowed to `openid email profile`            |
-| `doc/features/reactive-state.md`                                 | `set` → `update`/merge wording (66,70,71)                |
-| `doc/architecture.md`                                            | `set` → `update`/merge wording + diagram (164,177)       |
-| `doc/changes/2026-07-31-oidc-login-fix.md`                       | "harmless today" note marked RESOLVED                    |
-| `doc/changes/2026-07-31-click-to-edit-recipe-detail.md`          | Mechanism row marked SUPERSEDED; warning marked RESOLVED |
+| File                                                           | Change                                                   |
+| -------------------------------------------------------------- | -------------------------------------------------------- |
+| `src/app/features/recipes/recipe-detail/recipe-detail.ts`      | `doSave` merges saved body into resource value           |
+| `src/app/features/recipes/recipe-detail/recipe-detail.html`    | Optional-chaining/defaulted collection reads             |
+| `src/app/features/recipes/recipe-detail/recipe-detail.spec.ts` | Two regression tests                                     |
+| `src/app/app.config.ts`                                        | OIDC scope narrowed to `openid email profile`            |
+| `doc/features/reactive-state.md`                               | `set` → `update`/merge wording (66,70,71)                |
+| `doc/architecture.md`                                          | `set` → `update`/merge wording + diagram (164,177)       |
+| `doc/changes/2026-07-31-oidc-login-fix.md`                     | "harmless today" note marked RESOLVED                    |
+| `doc/changes/2026-07-31-click-to-edit-recipe-detail.md`        | Mechanism row marked SUPERSEDED; warning marked RESOLVED |
 
 > **Convention:** Code is the source of truth. If documentation disagrees with code, fix the documentation.

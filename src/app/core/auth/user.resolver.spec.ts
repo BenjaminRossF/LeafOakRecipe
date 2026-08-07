@@ -10,17 +10,25 @@ describe('userResolver', () => {
     TestBed.configureTestingModule({
       providers: [{ provide: USER_API, useValue: { getUserById: async () => undefined } }],
     });
-    const result: User | undefined = await TestBed.runInInjectionContext(() => userResolver(route, {} as any) as Promise<User | undefined>);
+    const result: User | undefined = await TestBed.runInInjectionContext(
+      () => userResolver(route, {} as any) as Promise<User | undefined>,
+    );
     expect(result).toBeUndefined();
   });
 
   it('calls API when id param is present', async () => {
-    const getUserById = async (id: string): Promise<User> => ({ id, name: 'Alice', email: 'a@b.com' });
+    const getUserById = async (id: string): Promise<User> => ({
+      id,
+      name: 'Alice',
+      email: 'a@b.com',
+    });
     const route = { paramMap: new Map([['id', 'u1']]) } as unknown as ActivatedRouteSnapshot;
     TestBed.configureTestingModule({
       providers: [{ provide: USER_API, useValue: { getUserById } }],
     });
-    const result: User | undefined = await TestBed.runInInjectionContext(() => userResolver(route, {} as any) as Promise<User | undefined>);
+    const result: User | undefined = await TestBed.runInInjectionContext(
+      () => userResolver(route, {} as any) as Promise<User | undefined>,
+    );
     expect(result?.name).toBe('Alice');
   });
 });

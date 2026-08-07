@@ -40,14 +40,13 @@ export default class Signup {
     this.error.set(null);
     this.submitting.set(true);
     try {
-      await this.api.createUser(
-        this.model().name.trim(),
-        this.model().email.trim(),
-      );
+      await this.api.createUser(this.model().name.trim(), this.model().email.trim());
       await this.router.navigate(['/recipes']);
     } catch (err) {
       this.error.set(
-        err instanceof ApiErrorResponse ? err.body.error : 'Something went wrong. Please try again.',
+        err instanceof ApiErrorResponse
+          ? err.body.error
+          : 'Something went wrong. Please try again.',
       );
     } finally {
       this.submitting.set(false);

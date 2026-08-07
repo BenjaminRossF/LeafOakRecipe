@@ -3,30 +3,21 @@
   "mcp": {
     "angular-cli": {
       "type": "local",
-      "command": [
-        "npx",
-        "-y",
-        "@angular/cli",
-        "mcp"
-      ]
+      "command": ["npx", "-y", "@angular/cli", "mcp"],
     },
     "aws-knowledge-mcp-server": {
       "type": "remote",
       "url": "https://knowledge-mcp.global.api.aws",
-      "enabled": true
+      "enabled": true,
     },
     "playwright": {
       "type": "local",
-      "command": [
-        "npx",
-        "@playwright/mcp@latest",
-        "--headless"
-      ]
-    }
+      "command": ["npx", "@playwright/mcp@latest", "--headless"],
+    },
   },
   "agent": {
     "plan": {
-      "mode": "all"
+      "mode": "all",
     },
     "context-plan": {
       "description": "Surf in internet a group of pages and generates a skill in a single directory",
@@ -36,15 +27,15 @@
       "tools": {
         "bash": true,
         "edit": true,
-        "skill": true
+        "skill": true,
       },
       "permissions": {
         "edit": {
           "*": "deny",
           "doc/plan.md": "allow",
-          ".superpowers/**/*": "allow"
-        }
-      }
+          ".superpowers/**/*": "allow",
+        },
+      },
     },
     "web-skill-creator": {
       "description": "Surf in internet a group of pages and generates a skill in a single directory",
@@ -55,8 +46,8 @@
         "bash": true,
         "write": true,
         "edit": true,
-        "skill": true
-      }
+        "skill": true,
+      },
     },
     "angular-reviewer-subagent": {
       "description": "Subagent specialized in auditing Angular architecture and best practices using MCP",
@@ -72,8 +63,8 @@
         "mcp": true,
         "write": false,
         "edit": false,
-        "bash": false
-      }
+        "bash": false,
+      },
     },
     "frontend-design-subagent": {
       "description": "Subagent specialized in frontend design, UX/UI analysis, and layout review",
@@ -88,8 +79,8 @@
         "skill": true,
         "write": false,
         "edit": false,
-        "bash": false
-      }
+        "bash": false,
+      },
     },
     "skill-creator-subagent": {
       "description": "Recieve a markdown document and creates a skill with that description",
@@ -102,8 +93,8 @@
         "skill": true,
         "bash": false,
         "websearch": false,
-        "webfetch": false
-      }
+        "webfetch": false,
+      },
     },
     "vite-reviewer-subagent": {
       "description": "Subagent focused on reviewing Vite configurations, build pipeline, and bundling performance",
@@ -118,8 +109,8 @@
         "skill": true,
         "write": false,
         "edit": false,
-        "bash": false
-      }
+        "bash": false,
+      },
     },
     "vitest-reviewer-subagent": {
       "description": "Subagent focused on reviewing Vitest configurations, test coverage, and performance",
@@ -134,8 +125,8 @@
         "skill": true,
         "write": false,
         "edit": false,
-        "bash": false
-      }
+        "bash": false,
+      },
     },
     "architecture-reviewer-subagent": {
       "description": "Subagent focused on reviewing architectural decisions and design patterns",
@@ -150,8 +141,8 @@
         "skill": true,
         "write": false,
         "edit": false,
-        "bash": false
-      }
+        "bash": false,
+      },
     },
     "aws-reviewer-subagent": {
       "description": "Subagent focused on reviewing AWS configurations and best practices",
@@ -166,8 +157,8 @@
         "skill": true,
         "write": false,
         "edit": false,
-        "bash": false
-      }
+        "bash": false,
+      },
     },
     "web-searcher-subagent": {
       "description": "Surf in internet an url and give a summary of it information",
@@ -180,8 +171,8 @@
         "webfetch": true,
         "bash": false,
         "write": false,
-        "edit": false
-      }
+        "edit": false,
+      },
     },
     "playwright-subagent": {
       "description": "Surf in internet an url and give a summary of it information",
@@ -194,8 +185,8 @@
         "webfetch": true,
         "bash": false,
         "write": false,
-        "edit": false
-      }
+        "edit": false,
+      },
     },
     "doc-creator": {
       "description": "Creates documentation of the changes made in a session",
@@ -208,16 +199,16 @@
         "websearch": false,
         "webfetch": false,
         "bash": false,
-        "edit": true
+        "edit": true,
       },
       "permissions": {
         "edit": {
           "*": "deny",
           "doc/**/*": "allow",
           "README.md": "allow",
-          "AGENDA.md": "allow"
-        }
-      }
-    }
-  }
+          "AGENDA.md": "allow",
+        },
+      },
+    },
+  },
 }

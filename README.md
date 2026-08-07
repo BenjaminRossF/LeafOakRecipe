@@ -40,13 +40,13 @@ Key technical choices:
 
 ## Documentation
 
-| Document | What |
-|----------|------|
-| [`AGENTS.md`](AGENTS.md) | Commands, conventions, generation rules for developers and AI agents |
-| [`doc/architecture.md`](doc/architecture.md) | Component tree, data flow, dependency graph |
-| [`doc/api-reference.md`](doc/api-reference.md) | Full API reference — endpoints, auth, CORS, error handling |
-| [`doc/features/`](doc/features/) | Technical deep-dives per feature |
-| [`doc/changes/`](doc/changes/) | Session change logs (chronological) |
+| Document                                       | What                                                                 |
+| ---------------------------------------------- | -------------------------------------------------------------------- |
+| [`AGENTS.md`](AGENTS.md)                       | Commands, conventions, generation rules for developers and AI agents |
+| [`doc/architecture.md`](doc/architecture.md)   | Component tree, data flow, dependency graph                          |
+| [`doc/api-reference.md`](doc/api-reference.md) | Full API reference — endpoints, auth, CORS, error handling           |
+| [`doc/features/`](doc/features/)               | Technical deep-dives per feature                                     |
+| [`doc/changes/`](doc/changes/)                 | Session change logs (chronological)                                  |
 
 ## Stack
 

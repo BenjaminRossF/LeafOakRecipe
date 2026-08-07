@@ -13,7 +13,11 @@ export const routes: Routes = [
   {
     path: 'recipes/new',
     loadComponent: () => import('./features/recipes/recipe-new/recipe-new'),
-    canActivate: [() => { /* POST /recipes, redirect to detail */ }],
+    canActivate: [
+      () => {
+        /* POST /recipes, redirect to detail */
+      },
+    ],
   },
   {
     path: 'recipes/:id',
@@ -46,7 +50,7 @@ export default class RecipeDetail { ... }
 This enables clean imports:
 
 ```ts
-loadComponent: () => import('./features/recipes/recipe-list/recipe-list')
+loadComponent: () => import('./features/recipes/recipe-list/recipe-list');
 // No .then(m => m.RecipeList) needed
 ```
 
@@ -95,10 +99,7 @@ await harness.fixture.whenStable();
 Detail tests must include `withComponentInputBinding()` in their test providers:
 
 ```ts
-provideRouter(
-  [{ path: 'recipes/:id', component: RecipeDetail }],
-  withComponentInputBinding(),
-)
+provideRouter([{ path: 'recipes/:id', component: RecipeDetail }], withComponentInputBinding());
 ```
 
 ## Barrel file policy

@@ -1,18 +1,34 @@
 <section class="flex min-h-[60vh] items-center justify-center" aria-labelledby="signup-heading">
-  <div class="w-full max-w-md rounded-2xl border border-sage/40 bg-surface p-8 shadow-[var(--shadow-card)]">
-    <h1 id="signup-heading" class="font-display text-2xl font-semibold tracking-tight text-ink">Join the table</h1>
+  <div
+    class="w-full max-w-md rounded-2xl border border-sage/40 bg-surface p-8 shadow-[var(--shadow-card)]"
+  >
+    <h1 id="signup-heading" class="font-display text-2xl font-semibold tracking-tight text-ink">
+      Join the table
+    </h1>
     <p class="mt-2 text-sm text-ink-muted">Set up your profile to start collecting recipes.</p>
 
     <form (submit)="onSubmit(); $event.preventDefault()" novalidate class="mt-6 space-y-4">
       <div>
         <label for="signup-name" class="block text-sm font-semibold text-ink">Name</label>
-        <input id="signup-name" type="text" [formField]="signupForm.name" autocomplete="name"
-          class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf" placeholder="Your name" />
+        <input
+          id="signup-name"
+          type="text"
+          [formField]="signupForm.name"
+          autocomplete="name"
+          class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+          placeholder="Your name"
+        />
       </div>
       <div>
         <label for="signup-email" class="block text-sm font-semibold text-ink">Email</label>
-        <input id="signup-email" type="email" [formField]="signupForm.email" autocomplete="email"
-          class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf" placeholder="you@example.com" />
+        <input
+          id="signup-email"
+          type="email"
+          [formField]="signupForm.email"
+          autocomplete="email"
+          class="mt-1 w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+          placeholder="you@example.com"
+        />
       </div>
 
       @if (error(); as msg) {
@@ -21,15 +37,24 @@
         </div>
       }
 
-      <button type="submit" [disabled]="submitting()"
-        class="w-full min-h-11 rounded-lg bg-moss px-5 text-sm font-semibold text-cream hover:bg-moss-deep disabled:opacity-60">
+      <button
+        type="submit"
+        [disabled]="submitting()"
+        class="w-full min-h-11 rounded-lg bg-moss px-5 text-sm font-semibold text-cream hover:bg-moss-deep disabled:opacity-60"
+      >
         {{ submitting() ? 'Creating profile…' : 'Create account' }}
       </button>
     </form>
 
     <p class="mt-4 text-center text-sm text-ink-muted">
       Already have an account?
-      <button type="button" (click)="auth.login()" class="font-semibold text-moss hover:text-moss-deep">Sign in</button>
+      <button
+        type="button"
+        (click)="auth.login()"
+        class="font-semibold text-moss hover:text-moss-deep"
+      >
+        Sign in
+      </button>
     </p>
   </div>
 </section>

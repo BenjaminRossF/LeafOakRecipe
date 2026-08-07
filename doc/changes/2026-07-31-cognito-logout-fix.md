@@ -47,12 +47,12 @@ without `client_id` it bounces the browser to `/login`.
 
 ## Files changed
 
-| File | Change |
-|---|---|
-| `src/app/app.config.ts` | Extracted `authConfig`; added `customParamsEndSessionRequest` |
-| `src/app/app.config.spec.ts` | New — end-session param regression spec |
-| `src/app/core/auth/auth.service.ts` | `logout()` clears `authReturnPath` |
-| `src/app/core/auth/auth.service.spec.ts` | New test for the cleared return path |
-| `package.json` / `pnpm-lock.yaml` | Declared `angular-auth-oidc-client@21.0.2` |
+| File                                     | Change                                                        |
+| ---------------------------------------- | ------------------------------------------------------------- |
+| `src/app/app.config.ts`                  | Extracted `authConfig`; added `customParamsEndSessionRequest` |
+| `src/app/app.config.spec.ts`             | New — end-session param regression spec                       |
+| `src/app/core/auth/auth.service.ts`      | `logout()` clears `authReturnPath`                            |
+| `src/app/core/auth/auth.service.spec.ts` | New test for the cleared return path                          |
+| `package.json` / `pnpm-lock.yaml`        | Declared `angular-auth-oidc-client@21.0.2`                    |
 
 > **Convention:** Code is the source of truth. If documentation disagrees with code, fix the documentation.

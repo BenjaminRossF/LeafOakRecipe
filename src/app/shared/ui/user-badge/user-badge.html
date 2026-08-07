@@ -3,7 +3,9 @@
     <span class="inline-block h-4 w-32 animate-pulse rounded bg-cream-deep"></span>
   </p>
 } @else if (user(); as u) {
-  <p class="text-sm text-ink-muted">Recipe by <span class="font-semibold text-ink">{{ u.name }}</span> &middot; {{ u.email }}</p>
+  <p class="text-sm text-ink-muted">
+    Recipe by <span class="font-semibold text-ink">{{ u.name }}</span> &middot; {{ u.email }}
+  </p>
 } @else {
   <p class="text-sm text-ink-muted">Recipe by unknown author</p>
 }

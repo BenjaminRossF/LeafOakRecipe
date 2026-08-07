@@ -79,7 +79,7 @@ export const MOCK_RECIPES: readonly Recipe[] = [
 providers: [
   provideRouter(routes, withComponentInputBinding()),
   { provide: RECIPE_API, useClass: MockRecipeApi },
-]
+];
 ```
 
 ## Features consuming the API

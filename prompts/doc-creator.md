@@ -47,7 +47,7 @@ Create this directory to maintain a structured change log (session log):
 Create this directory to capture technical and architectural decisions (ADRs):
 
 - Document the rationale behind the chosen tech stack and design patterns.
-- Include specific architectural decisions such as import strategies (e.g., *Lazy Importation* / *Lazy Loading*), state management, persistence patterns, etc.
+- Include specific architectural decisions such as import strategies (e.g., _Lazy Importation_ / _Lazy Loading_), state management, persistence patterns, etc.
 - Each decision must be on a single detail
 
 ---

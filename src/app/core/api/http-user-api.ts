@@ -23,35 +23,52 @@ export class HttpUserApi implements UserApi {
     return this.request<User | undefined>('GET', BASE(`/users/${id}`), undefined, abortSignal);
   }
 
-  private async request<T>(method: string, url: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  private async request<T>(
+    method: string,
+    url: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const sub = this.http.request<T>(method, url, {
-        body: method !== 'GET' && body !== undefined ? body : undefined,
-      }).pipe(timeout(REQUEST_TIMEOUT_MS)).subscribe({
-        next: (value) => resolve(value),
-        error: async (err) => {
-          const apiErr = ApiErrorResponse.fromHttp(err);
-          if (apiErr.status === 401) {
-            const refreshed = await this.auth.refreshToken();
-            if (refreshed) {
-              const retrySub = this.http.request<T>(method, url, {
-                body: method !== 'GET' && body !== undefined ? body : undefined,
-              }).pipe(timeout(REQUEST_TIMEOUT_MS)).subscribe({
-                next: (v) => resolve(v),
-                error: (e) => reject(ApiErrorResponse.fromHttp(e)),
-              });
-              if (signal) {
-                signal.addEventListener('abort', () => retrySub.unsubscribe(), { once: true });
+      const sub = this.http
+        .request<T>(method, url, {
+          body: method !== 'GET' && body !== undefined ? body : undefined,
+        })
+        .pipe(timeout(REQUEST_TIMEOUT_MS))
+        .subscribe({
+          next: (value) => resolve(value),
+          error: async (err) => {
+            const apiErr = ApiErrorResponse.fromHttp(err);
+            if (apiErr.status === 401) {
+              const refreshed = await this.auth.refreshToken();
+              if (refreshed) {
+                const retrySub = this.http
+                  .request<T>(method, url, {
+                    body: method !== 'GET' && body !== undefined ? body : undefined,
+                  })
+                  .pipe(timeout(REQUEST_TIMEOUT_MS))
+                  .subscribe({
+                    next: (v) => resolve(v),
+                    error: (e) => reject(ApiErrorResponse.fromHttp(e)),
+                  });
+                if (signal) {
+                  signal.addEventListener('abort', () => retrySub.unsubscribe(), { once: true });
+                }
+                return;
               }
-              return;
             }
-          }
-          reject(apiErr);
-        },
-      });
+            reject(apiErr);
+          },
+        });
       if (signal) {
-        const onAbort = () => { sub.unsubscribe(); reject(new DOMException('Aborted', 'AbortError')); };
-        if (signal.aborted) { onAbort(); return; }
+        const onAbort = () => {
+          sub.unsubscribe();
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
         signal.addEventListener('abort', onAbort, { once: true });
       }
     });
