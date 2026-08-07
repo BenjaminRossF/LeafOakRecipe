@@ -790,4 +790,177 @@ describe('RecipeDetail', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('In Flight Title');
   });
+
+  it('splits the meta line: servings up top, ingredient/step counts below the steps', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    // The servings trigger is the UPPER meta — it must precede the Steps h2.
+    const servings = el.querySelector('[data-test="edit-portion"]') as HTMLElement | null;
+    // querySelector('h2') resolves to the Steps heading — the main column
+    // precedes the ingredients aside in DOM order.
+    const stepsHeading = el.querySelector('h2') as HTMLElement;
+    expect(servings).not.toBeNull();
+    expect(servings?.textContent).toContain('2 servings');
+    expect(stepsHeading.textContent).toContain('Steps');
+    const servingsTrigger = servings as HTMLElement;
+    expect(
+      servingsTrigger.compareDocumentPosition(stepsHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    // The counts line is the LOWER meta — after the Steps content, holding ONLY
+    // the ingredient/step counts (no "servings" word — that is the split).
+    const counts = el.querySelector('[data-test="part-counts"]') as HTMLElement | null;
+    expect(counts).not.toBeNull();
+    expect(counts?.textContent).toContain('2 ingredients');
+    expect(counts?.textContent).toContain('2 steps');
+    expect(counts?.textContent).not.toContain('servings');
+    // Exactly one counts line — insurance against accidental duplication.
+    expect(el.querySelectorAll('[data-test="part-counts"]').length).toBe(1);
+    expect(
+      stepsHeading.compareDocumentPosition(counts as HTMLElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+  });
+
+  it('renders servings as a clickable trigger with a quiet pencil for the owner', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const trigger = el.querySelector(
+      'button[data-test="edit-portion"]',
+    ) as HTMLButtonElement | null;
+    expect(trigger).not.toBeNull();
+    // The accessible name carries the resting value so screen-reader users hear
+    // the current count without opening the editor ("Edit servings, 2").
+    expect(trigger?.getAttribute('aria-label')).toBe('Edit servings, 2');
+    // Disguised as the meta text — no button chrome (the pencil is the only affordance).
+    expect(trigger?.className).not.toContain('border');
+    expect(trigger?.className).not.toContain('bg-surface');
+    expect(trigger?.className).not.toContain('rounded-lg');
+    const icon = el.querySelector('[data-test="portion-edit-icon"]');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    // Clicking the servings text itself opens the discreet editor (replaces the
+    // old separate Edit button path).
+    trigger?.click();
+    fixture.detectChanges();
+    expect(document.getElementById('recipe-portion')).not.toBeNull();
+  });
+
+  it('renders plain servings text for non-owners', async () => {
+    userId.set(OTHER_ID);
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-test="edit-portion"]')).toBeNull();
+    expect(el.querySelector('[data-test="portion-edit-icon"]')).toBeNull();
+    expect(el.textContent).toContain('2 servings');
+    // Non-owners get the split layout too: the counts line still renders below
+    // the steps, without the word "servings".
+    const counts = el.querySelector('[data-test="part-counts"]') as HTMLElement | null;
+    expect(counts).not.toBeNull();
+    expect(counts?.textContent).not.toContain('servings');
+  });
+
+  it('renders the servings editor as a discreet, borderless line (inline disguise)', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-portion"]') as HTMLElement).click();
+    fixture.detectChanges();
+    const input = document.getElementById('recipe-portion') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    // Disguised as the view-mode meta text: same size, tabular numerals, muted
+    // color — and NO form chrome (no border, no box, no surface background).
+    expect(input.className).toContain('text-sm');
+    expect(input.className).toContain('tabular-nums');
+    expect(input.className).not.toContain('border');
+    expect(input.className).not.toContain('rounded-lg');
+    expect(input.className).not.toContain('bg-surface');
+    // The softened, animated focus ring (the title pattern): constant geometry,
+    // color-only 200 ms fade to 50%-alpha leaf on :focus-visible.
+    expect(input.className).toContain('outline-transparent');
+    expect(input.className).toContain('transition');
+    expect(input.className).toContain('duration-200');
+    expect(input.className).toContain('focus-visible:outline-leaf/50');
+    // The static "servings" suffix keeps the editor looking like the content.
+    expect(el.textContent).toContain('servings');
+    // Number spinners are hidden (no-spinner) so the editor reads as text.
+    expect(input.className).toContain('no-spinner');
+    // sr-only label + keyboard hint, wired via aria-describedby.
+    expect(el.querySelector('label[for="recipe-portion"]')?.className).toContain('sr-only');
+    const hint = el.querySelector('#portion-edit-hint');
+    expect(hint?.className).toContain('sr-only');
+    expect(hint?.textContent?.trim()).toBe('Enter to save · Esc to cancel');
+    expect(input.getAttribute('aria-describedby')).toContain('portion-edit-hint');
+    // Enter is the only "done": there is no Done button.
+    expect(el.querySelector('[data-test="done-portion"]')).toBeNull();
+  });
+
+  it('saves and closes the servings editor on Enter', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-portion"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    // startEditing's setTimeout(0) focus-first-field targets #recipe-portion.
+    expect(document.activeElement).toBe(document.getElementById('recipe-portion'));
+    const input = document.getElementById('recipe-portion') as HTMLInputElement;
+    input.value = '6';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // finishEditing flushed the debounce and saved immediately (closeOnSuccess).
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', { portion_number: 6 });
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('recipe-portion')).toBeNull();
+    expect(el.textContent).toContain('6 servings');
+  });
+
+  it('cancels without saving the servings editor on Esc', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-portion"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const input = document.getElementById('recipe-portion') as HTMLInputElement;
+    input.value = '9';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    // Wait past the 800 ms debounce to prove the pending save was cancelled.
+    await wait(950);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(document.getElementById('recipe-portion')).toBeNull();
+    expect(el.textContent).toContain('2 servings');
+    expect(el.textContent).not.toContain('9 servings');
+    // closeEditor returns focus to the servings trigger.
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(el.querySelector('[data-test="edit-portion"]'));
+  });
+
+  it('closes the servings editor on Enter without a PATCH when unchanged', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-portion"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const input = document.getElementById('recipe-portion') as HTMLInputElement;
+    input.value = '2'; // same as the loaded recipe — the draft is not dirty
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(document.getElementById('recipe-portion')).toBeNull();
+  });
 });
