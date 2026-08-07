@@ -23,7 +23,7 @@
      │           ├── Portion         (min 1)
      │           ├── Ingredients     (dynamic add/remove, Unit select)
      │           └── Steps           (dynamic add/remove, reorder up/down)
-     │         each part: <app-save-indicator /> + backend-error banner + Done
+     │         each part: <app-save-indicator /> + backend-error banner; title/servings close via Enter/Esc, ingredients/steps via Done
      └── <app-signup />             /signup              (lazy)
            ├── @if(!auth) → "Log in to continue" link triggers OIDC
            └── FormField name + email → HttpUserApi
@@ -146,7 +146,7 @@ Route :id ──► withComponentInputBinding() ──► input.required<string>
                                                        │
               isOwner() = recipe.userId === auth.userId()
                                                        │
-              Owner clicks the title / an **Edit** button ──► startEditing(part)
+              Owner clicks the title / the servings count / an **Edit** button ──► startEditing(part)
                 │                                     │ flush any pending save
                 │                                     │ editModel = clone(recipe)
                 │                                     │ editingPart.set(part)
@@ -172,7 +172,7 @@ Route :id ──► withComponentInputBinding() ──► input.required<string>
                                    └───────────────────────────────────┘
 ```
 
-States: **Loading** — skeleton; **Not found** — "That recipe isn't in the pantry." + back; **Load error** — "Couldn't load this recipe." + back; **View mode** — read-only per-part cards, the title is click-to-edit for the owner (a pencil appears on hover/focus), and the other parts show an **Edit** button; **Per-part edit mode** — exactly one part open at a time, debounced auto-save, **Done** closes and flushes a pending save; **Save status** — idle / saving / saved (3 s) / error.
+States: **Loading** — skeleton; **Not found** — "That recipe isn't in the pantry." + back; **Load error** — "Couldn't load this recipe." + back; **View mode** — read-only per-part cards, the title and the servings count are click-to-edit for the owner (a pencil appears on hover/focus), the ingredients/steps parts show an **Edit** button, and the meta line is split (servings above, ingredient/step counts below the steps); **Per-part edit mode** — exactly one part open at a time, debounced auto-save, **Done** closes and flushes a pending save; **Save status** — idle / saving / saved (3 s) / error.
 
 The per-part edit state machine lives in `recipe-detail.ts`: a single `editingPart: signal<EditPart | null>` (`'title' | 'portion' | 'ingredients' | 'steps'`), one debounced pending-save slot (`AUTO_SAVE_MS = 800`), a `savingPart` signal driving per-part "Saving…" text and disabled controls, and a serialized `saveQueue` so concurrent per-part PATCHes cannot interleave into a lost update. Each save sends **only the edited part's fields** as a `PatchRecipe` body; the 200 response is merged into the client resource value (`recipeResource.update((current) => ({ ...current, ...saved }))`) so the read-only view reflects the server state and a partial echo can never blank out fields the template reads.
 

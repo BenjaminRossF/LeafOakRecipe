@@ -109,15 +109,20 @@ outline-2 outline-offset-2 outline-transparent transition duration-200 focus-vis
 
 ## Extending the style (rollout guardrails)
 
-Portion / ingredients / steps editors still use bordered forms with **Done**
-buttons; they are deliberately unchanged until the pattern is proven. When
-rolling out the discreet style:
+The servings (portion) editor was converted to the discreet pattern on the same
+day as the title (see `doc/changes/2026-08-06-servings-click-to-edit.md`): same
+borderless disguise, Enter/Esc, softened ring, and pencil. The ingredients and
+steps editors still use bordered forms with **Done** buttons; they are
+deliberately unchanged until the pattern is proven there. When rolling out the
+discreet style:
 
 - **Per-part, per-block:** each part has its own `data-test="edit-<part>"`
   hook and `startEditing` pipeline; extend one block at a time.
 - **Hit areas for small text:** the title's line box is ~32 px; the portion row
-  is ~20 px and needs explicit padding to stay ≥ 24 px (WCAG 2.5.8) or the
-  repo's 44 px floor.
+  was ~20 px and needed explicit padding to stay ≥ 24 px (WCAG 2.5.8) or the
+  repo's 44 px floor — the servings roll-out applied the 44 px floor on a
+  `text-sm` line via `py-3 -my-3` (44 px hit area + ring box, visual line
+  unchanged; see `doc/changes/2026-08-06-servings-click-to-edit.md`).
 - **One icon language:** same pencil, same 150 ms fade, same `group` pattern —
   the affordance must read as a system.
 - **Heading-name pin:** recurs only if a future click-to-edit target is itself
@@ -127,6 +132,15 @@ rolling out the discreet style:
 - **The focus ring rolls out with the pattern:** apply the same
   `outline-transparent transition duration-200 focus-visible:outline-leaf/50`
   recipe (or tune the alpha) to each discreet editor for a consistent ring.
+
+### Pattern status
+
+| Part        | Status     | Notes                                                                                                  |
+| ----------- | ---------- | ------------------------------------------------------------------------------------------------------ |
+| Title       | Rolled out | 2026-08-06 — base pattern                                                                              |
+| Servings    | Rolled out | 2026-08-06 — `text-sm` line: 44 px hit area via `py-3 -my-3`; `no-spinner` utility hides number arrows |
+| Ingredients | Pending    | Multi-field form + Done button; needs Enter/Esc + mouse-cancel decision                                |
+| Steps       | Pending    | Multi-field form + reorder; needs Enter/Esc + mouse-cancel decision                                    |
 
 ## Open follow-ups (not changed)
 

@@ -24,19 +24,19 @@
 
 **Desktop:** 60/40 split — content left, sticky ingredients panel right.
 
-**Editing model:** per-part inline click-to-edit. Owners click the title itself to edit it (a pencil appears on hover/focus) and see an **Edit** button next to each other part (servings, ingredients, steps); clicking a part swaps it for an inline editor with debounced auto-save. The title editor is a discreet heading-style input (borderless, label and char count sr-only) with **Enter** as the only "done" (save & close) and **Esc** to cancel; the other parts' editors are lightweight forms ending in a **Done** button. Exactly one part is editable at a time; non-owners see a fully read-only page with no edit affordances.
+**Editing model:** per-part inline click-to-edit. Owners click the title itself or the servings count to edit it (a pencil appears on hover/focus) and see an **Edit** button next to the other parts (ingredients, steps); clicking a part swaps it for an inline editor with debounced auto-save. The title and servings editors are discreet content-style inputs (borderless, label and hint sr-only) with **Enter** as the only "done" (save & close) and **Esc** to cancel; the ingredients/steps editors are lightweight forms ending in a **Done** button. The servings meta line is split: "N servings" sits below the title, and "N ingredients · N steps" sits below the steps section. Exactly one part is editable at a time; non-owners see a fully read-only page with no edit affordances.
 
 **Create flow:** "New recipe" in the header POSTs a blank recipe via the `recipes/new` guard and redirects to `/recipes/:id` with `state: { isNew: true }` — the title editor is already open and focused.
 
 **States:**
 
-| State             | User sees                                                                                                                                                                         |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading           | Skeleton placeholder + "Loading recipe…" (SR)                                                                                                                                     |
-| Error             | "Couldn't load this recipe." + Browse recipes                                                                                                                                     |
-| Not found         | "That recipe isn't in the pantry." + Browse recipes                                                                                                                               |
-| Success (view)    | Title, N ingredients, description, ingredients ledger; owner sees the click-to-edit title (pencil on hover/focus) plus per-part **Edit** buttons for servings, ingredients, steps |
-| Success (editing) | One part replaced by its editor; "Saving…"/"Saved" via the save indicator; **Done** closes and saves                                                                              |
+| State             | User sees                                                                                                                                                                                                                              |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading           | Skeleton placeholder + "Loading recipe…" (SR)                                                                                                                                                                                          |
+| Error             | "Couldn't load this recipe." + Browse recipes                                                                                                                                                                                          |
+| Not found         | "That recipe isn't in the pantry." + Browse recipes                                                                                                                                                                                    |
+| Success (view)    | Title, N servings (click-to-edit), steps, ingredient/step counts below the steps, ingredients ledger; owner sees the click-to-edit title and servings (pencil on hover/focus) plus per-part **Edit** buttons for ingredients and steps |
+| Success (editing) | One part replaced by its editor; "Saving…"/"Saved" via the save indicator; **Done** closes and saves                                                                                                                                   |
 
 ## Recipe card (shared component)
 

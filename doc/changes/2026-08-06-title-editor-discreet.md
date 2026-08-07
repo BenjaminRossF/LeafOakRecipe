@@ -110,8 +110,10 @@ rollout guardrails live in `doc/features/discreet-editor-design.md`.
 
 ## Related findings / follow-ups (not changed this session)
 
-- **Pattern rollout:** portion/ingredients/steps editors still use bordered
-  forms with Done buttons. The discreet style — including the softened,
+- **Pattern rollout:** the servings editor was converted to the discreet pattern
+  on the same day — see `doc/changes/2026-08-06-servings-click-to-edit.md`.
+  The multi-field editors (ingredients/steps) still use bordered forms with Done
+  buttons. The discreet style — including the softened,
   animated focus ring — can be extended per-part later; each part's editor
   block is independent. Before rolling out, decide whether
   Enter/Esc should be added to the multi-field editors (steps/ingredients) and

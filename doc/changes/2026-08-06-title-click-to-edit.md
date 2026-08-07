@@ -66,16 +66,18 @@ users.
 
 ## Related findings / follow-ups (not changed this session)
 
-- **Pattern rollout guardrails:** extend the same button-inside-element pattern
-  to portion/ingredients/steps later; each part keeps its own
-  `data-test="edit-<part>"` hook and `startEditing` pipeline, so the change is
-  per-template-block. Before rolling out, record: (a) a hit-area strategy for
-  `text-sm` parts — the title's line box is ~32px; the portion row is ~20px and
-  needs explicit padding (`min-h-6`-style) to stay ≥ 24 px (WCAG 2.5.8) or the
-  repo's 44px floor; (b) one icon language — same pencil, same 150 ms fade,
-  same `group` pattern — so the affordance reads as a system; (c) the heading-name
-  pin recurs only if a future click-to-edit target is itself a heading (e.g.,
-  the "Steps" `h2` — pin its accessible name the same way).
+- **Pattern rollout guardrails:** the portion (servings) part was converted on
+  the same day — see `doc/changes/2026-08-06-servings-click-to-edit.md` (it
+  applied the 44 px floor on a `text-sm` line via `py-3 -my-3`). The remaining
+  parts (ingredients/steps) still use the button-inside-element pattern; each
+  part keeps its own `data-test="edit-<part>"` hook and `startEditing`
+  pipeline, so the change is per-template-block. Before rolling out further,
+  record: (a) a hit-area strategy for `text-sm` parts — the title's line box is
+  ~32px; the portion row was ~20px and needed explicit padding to stay ≥ 24 px
+  (WCAG 2.5.8) or the repo's 44px floor; (b) one icon language — same pencil,
+  same 150 ms fade, same `group` pattern — so the affordance reads as a system;
+  (c) the heading-name pin recurs only if a future click-to-edit target is
+  itself a heading (e.g., the "Steps" `h2` — pin its accessible name the same way).
 - **Hybrid-device caveat:** `pointer-coarse` matches the _primary_ pointer type.
   On typical touch-and-mouse hybrids the primary pointer is fine, so the pencil
   stays at 100% on hover; the 90% cap applies only on coarse-primary,
