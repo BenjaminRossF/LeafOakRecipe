@@ -264,6 +264,25 @@ export default class RecipeDetail {
     }
   }
 
+  /**
+   * Discards the in-progress draft for a part (cancelling the pending debounce),
+   * restores the edit model from the last server-confirmed value, and closes the
+   * editor. Esc in the title input calls this with 'title'. An already in-flight
+   * PATCH cannot be retracted — the server's result still lands (source of truth).
+   */
+  cancelEditing(part: EditPart): void {
+    if (this.editingPart() !== part) return;
+    if (this.pendingSave?.part === part) {
+      clearTimeout(this.pendingSave.timer);
+      this.pendingSave = null;
+    }
+    const recipe = this.recipeResource.value();
+    if (recipe) this.editModel.set(structuredClone(recipe));
+    this.saveStatus.set('idle');
+    this.backendError.set(null);
+    this.closeEditor(part);
+  }
+
   onIngredientAdd(): void {
     this.editModel.update((m) => ({
       ...m,
