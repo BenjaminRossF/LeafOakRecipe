@@ -1,0 +1,154 @@
+# Discreet Editorial Editing — the title editor as the base of the design style
+
+> **Status:** the recipe-detail **title editor** is the base pattern of the
+> app's editorial design language. This doc records the decisions behind it so
+> the style can be extended coherently. Code is the source of truth — if this
+> doc disagrees with code, fix the doc.
+
+## Purpose
+
+The title editor started as a one-off restyle (see
+`doc/changes/2026-08-06-title-editor-discreet.md`), but the decisions behind it
+constitute a new design direction for the app: **discreet editorial editing** —
+chrome disappears, the content is the interface, and motion only ever softens
+state, never shifts layout. This doc captures those decisions as the base of
+the new design style. Future UI work should either follow them or consciously
+deviate.
+
+## Principles
+
+1. **Content is the interface.** The editor looks like the content it edits: a
+   borderless input typed exactly like the heading, sr-only label/counter/hint,
+   a quiet pencil as the only affordance. No boxes, no visible chrome.
+2. **Keyboard-first commit.** Enter saves and closes; Esc cancels without
+   saving; the 800 ms debounced autosave is the safety net that keeps mouse
+   users covered.
+3. **Motion softens state, never shifts layout.** 150 ms pencil fade
+   (`recipe-detail.html:121`), 200 ms focus-ring color fade
+   (`recipe-detail.html:90`). Geometry stays constant — outline width/offset,
+   the pencil's inline slot — so nothing jumps when state changes.
+4. **Invisibility must not cost accessibility.** Everything hidden is preserved
+   for assistive tech: sr-only label + char count + keyboard hint wired via
+   `aria-describedby`; the 80-char cap stays hard through the `maxLength`
+   validator's emitted `maxlength`; the pencil's 90% touch-state keeps WCAG
+   1.4.11 contrast ≥ 3:1; touch targets stay ≥ 44 px.
+5. **Editorial type is the component.** The hero title is Bitter display; the
+   editor is the same type, so the "box" disappears and only the caret, the
+   selection, and the ring signal editing.
+
+## The base pattern (title editor)
+
+### Anatomy
+
+**View mode** (`recipe-detail.html:98-130`): the owner's `h1` contains a native
+`<button>` styled as the plain heading. A leaf-green pencil fades in on
+hover/focus (`opacity-0 → 100`, 150 ms) and sits at 90% opacity on
+coarse-pointer devices. The `h1`'s accessible name is pinned via
+`[attr.aria-label]="recipe.title"` so heading navigation still announces the
+title. Non-owners get a plain `h1` with no button or icon.
+
+**Edit mode** (`recipe-detail.html:55-97`): the same block is swapped for a
+borderless, backgroundless `<input>` in the exact heading type
+(`font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl`)
+with:
+
+- an `sr-only` label (`for="recipe-title"` — the accessible name stays "Title")
+- an `sr-only` live char count (`titleLength() / 80`, `data-test="title-char-count"`)
+- an `sr-only` keyboard hint ("Enter to save · Esc to cancel")
+- a hard 80-char cap via the `maxLength` validator (the `[formField]`
+  directive emits `maxlength="80"` on the DOM input; an explicit template
+  attribute is rejected by NG8022)
+- a softened, animated focus ring (below)
+- a hit area ≥ 44 px (`py-1.5 -my-1.5`) matching the repo's touch floor
+
+### Interaction contract
+
+| Input          | Behavior                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------- |
+| Click title    | Opens the editor, focuses the input                                                               |
+| Typing         | Draft updates `editModel`; the 800 ms debounce PATCHes the single field (serialized queue, "last write wins" — see `doc/features/reactive-state.md`) |
+| **Enter**      | `finishEditing('title')` — flushes the debounce, PATCHes if dirty, closes; **the only "done"**    |
+| **Esc**        | `cancelEditing('title')` — cancels the pending debounce, restores the last server-confirmed value, closes, returns focus to the trigger |
+| Tab            | Global `:focus-visible` leaf ring (softened for the title, below)                                  |
+| Screen reader  | "Title, text"; char count + hint announced via `aria-describedby`                                  |
+
+**Esc cannot retract an in-flight PATCH** — once the request has left the
+client the server's result still lands; Esc discards the _pending draft_ only.
+
+### The focus ring (softened + animated)
+
+The global ring (`styles.css:27`, solid `leaf`, 2 px + offset) read as a loud
+box against a borderless input. The title input overrides it:
+
+```
+outline-2 outline-offset-2 outline-transparent transition duration-200 focus-visible:outline-leaf/50
+```
+
+- The outline's **geometry never changes**: 2 px solid, offset 2 px, always
+  present but transparent by default — focus causes zero layout shift.
+- Only the outline **color** animates: transparent → 50%-alpha `leaf` over
+  200 ms on `:focus-visible`, fading back on blur (`transition` includes
+  `outline-color`).
+- `prefers-reduced-motion` collapses the fade to 0.01 ms globally
+  (`styles.css:32`).
+- The softened ring is scoped to the title input only; other fields keep the
+  global solid ring until the pattern is rolled out.
+
+## Decision record
+
+| Decision                                   | Rationale                                                                                                                           | Consequence / guardrail                                                                        |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Borderless heading-styled input            | The editor should look like the heading it replaces ("more discrete, more similar to the original")                                  | No visible affordance — the caret + ring must carry the "editable" signal                      |
+| Sr-only label, char count, keyboard hint   | Remove visual chrome without removing the a11y tree                                                                                 | All wired via `aria-describedby`; count is not `aria-live` (announced on focus only) — see follow-ups |
+| **Enter** save & close; **Esc** cancel     | Keyboard-first commit; remove the chrome **Done** button entirely                                                                    | Mouse-only users rely on the debounce autosave + Enter; see follow-ups                         |
+| 800 ms debounced single-field PATCH        | Kept from the prior pipeline; "last write wins" serialized queue                                                                    | Esc discards drafts only; in-flight PATCHes still land                                         |
+| 80-char cap via `maxLength` validator      | `[formField]` emits `maxlength` on the DOM input; explicit template attribute rejected by NG8022                                     | Cap stays hard without a JS length guard in `buildPatch`                                       |
+| Softened animated focus ring (`leaf/50`)   | Solid ring is too loud on a borderless input; fade communicates focus without a box                                                 | Constant geometry, color-only transition, reduced-motion honored                                |
+| Pencil at 90% on coarse pointers           | Touch has no hover; 60% failed WCAG 1.4.11 (≈2.1:1), 90% holds ≥ 3:1                                                                | `pointer-coarse:opacity-90`, always-on for touch users                                         |
+| Hit area ≥ 44 px via `py-1.5 -my-1.5`      | Repo touch floor (recipe-browsing.md:89) without shifting the title's visual position                                               | Negative margin keeps layout identical to view mode                                            |
+
+## Extending the style (rollout guardrails)
+
+Portion / ingredients / steps editors still use bordered forms with **Done**
+buttons; they are deliberately unchanged until the pattern is proven. When
+rolling out the discreet style:
+
+- **Per-part, per-block:** each part has its own `data-test="edit-<part>"`
+  hook and `startEditing` pipeline; extend one block at a time.
+- **Hit areas for small text:** the title's line box is ~32 px; the portion row
+  is ~20 px and needs explicit padding to stay ≥ 24 px (WCAG 2.5.8) or the
+  repo's 44 px floor.
+- **One icon language:** same pencil, same 150 ms fade, same `group` pattern —
+  the affordance must read as a system.
+- **Heading-name pin:** recurs only if a future click-to-edit target is itself
+  a heading (e.g., the "Steps" `h2` — pin its accessible name the same way).
+- **Multi-field parts:** decide whether Enter/Esc extend to steps/ingredients
+  and whether a visible Cancel affordance is needed there (see follow-ups).
+- **The focus ring rolls out with the pattern:** apply the same
+  `outline-transparent transition duration-200 focus-visible:outline-leaf/50`
+  recipe (or tune the alpha) to each discreet editor for a consistent ring.
+
+## Open follow-ups (not changed)
+
+- **Mouse-only close affordance:** the title editor has no visible way to
+  close — a mouse user types, the debounce auto-saves, but the editor stays
+  open until Enter (or Esc). If this bites: blur-to-close or a quiet dismiss.
+- **Live char-count feedback:** the sr-only counter is not `aria-live`; add
+  `aria-live="polite"` if per-keystroke feedback is wanted (or announce only at
+  the limit to avoid chatter).
+- **IME composition:** Enter while composing an IME suggestion saves-and-closes
+  mid-composition; guard later with a `compositionend` check if it bites.
+- **Real-device pass:** verify the caret/focus-ring affordance reads as
+  "editable" on a real device before extending the pattern.
+
+## Cross-references
+
+- Session logs: `doc/changes/2026-08-06-title-click-to-edit.md` (view-mode
+  trigger), `doc/changes/2026-08-06-title-editor-discreet.md` (editor restyle,
+  Done removal, focus ring)
+- Feature docs: `doc/features/recipe-browsing.md` (editing model, design
+  tokens), `doc/features/reactive-state.md` (per-part edit state machine,
+  debounced PATCH queue)
+- Code: `src/app/features/recipes/recipe-detail/recipe-detail.html`,
+  `recipe-detail.ts` (`finishEditing`, `cancelEditing`),
+  `src/styles.css` (design tokens, global focus ring, reduced-motion)

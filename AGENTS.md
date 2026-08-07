@@ -147,6 +147,16 @@ Auth uses **`angular-auth-oidc-client`** with Cognito Hosted UI. There is no ded
 - **Forbid** data-fetching `effect()` — only side effects (document title updates, route-param reset, 401→login redirect)
 - `AuthService` exposes signals: `isAuthenticated`, `isLoading`, `userId`
 
+### Design language
+
+The recipe-detail **title editor** is the base of the app's editorial design
+style — "discreet editorial editing": borderless inputs typed like the content
+they edit, sr-only chrome, keyboard-first commit (Enter saves/closes, Esc
+cancels), motion that never shifts layout (softened `outline-leaf/50` focus
+ring, 200 ms fade). Read `doc/features/discreet-editor-design.md` before
+extending the style or changing the title editor — it records the decisions,
+interaction contract, and rollout guardrails.
+
 ### Build budgets (production)
 
 | Budget          | Threshold              | Current              |

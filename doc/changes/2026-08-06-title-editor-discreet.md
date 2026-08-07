@@ -5,10 +5,12 @@
 - **Scope:** `src/app/features/recipes/recipe-detail/` (`recipe-detail.html` title edit-mode block, `recipe-detail.ts` new `cancelEditing`, `recipe-detail.spec.ts`), `doc/features/recipe-browsing.md`
 - **Status:** Implemented and verified (see Verification)
 
-> **Follow-up (same session):** the quiet **Done** link was removed —
+> **Follow-ups (same session):** (1) the quiet **Done** link was removed —
 > **Enter is the only "done"** for the title (the 800 ms debounce still
-> auto-saves while typing). The Before → After table and the verification
-> notes below reflect the final state.
+> auto-saves while typing); (2) the title's focus ring was softened and
+> animated (50%-alpha `leaf` fading in/out over 200 ms instead of an instant
+> solid ring). The Before → After table and the verification notes below
+> reflect the final state.
 
 ## Problem
 
@@ -29,7 +31,8 @@ component**: the editor should look like the heading itself.
 | Label         | Visible `Title` label (block, `text-sm`)                                                                  | `sr-only` (still `for="recipe-title"` — the input's accessible name stays "Title", `aria-required` still reads)                                                                                                                                                                                                                                                                                        |
 | Char count    | Visible `0 / 80` (live)                                                                                   | `sr-only` (screen-reader feedback for the 80-char cap preserved; hooks `data-test="title-char-count"` + `#title-edit-hint`, both wired via `aria-describedby`)                                                                                                                                                                                                                                         |
 | Done          | Bordered button (`border border-moss hover:bg-cream-deep`)                                                | **Removed** — Enter is the only save-and-close affordance (plus the 800 ms debounce); a negative spec pin asserts `data-test="done-title"` is absent                                                                                                                                                                                                                                                   |
-| Keyboard      | Save only via Done (or the 800 ms debounce)                                                               | **Enter** → save & close (`finishEditing('title')` — flushes the debounce, PATCHes if dirty, closes); **Esc** → cancel without saving (`cancelEditing('title')`)                                                                                                                                                                                                                                       |
+| Keyboard      | Save only via Done (or the 800 ms debounce)                                                               | **Enter** → save & close (`finishEditing('title')` — flushes the debounce, PATCHes if dirty, closes); **Esc** → cancel without saving (`cancelEditing('title')`)                                                                                                                                                                                                                                        |
+| Focus ring    | Global instant solid `leaf` ring (`styles.css:27` — 2 px + offset)                                        | 50%-alpha `leaf` ring (`outline-leaf/50`) that fades in/out over 200 ms (`outline-transparent` base + `transition`, which includes `outline-color`); width/offset stay constant so focus never shifts layout; `prefers-reduced-motion` collapses the fade (`styles.css:32`)                                                                                                                            |
 | Save pipeline | Debounced single-field PATCH, serialized queue, save indicator, error banner                              | Unchanged                                                                                                                                                                                                                                                                                                                                                                                              |
 | Other parts   | —                                                                                                         | Portion / ingredients / steps editors keep their bordered forms and Edit buttons (title-only change)                                                                                                                                                                                                                                                                                                   |
 
@@ -66,9 +69,26 @@ emits `maxlength="80"` on the input (matching `titleMax`), and an explicit
 template attribute is rejected by NG8022; `buildPatch` has no length guard, so
 the validator's emitted `maxlength` is what keeps the cap hard.
 
+**The focus ring follows the same minimalism.** Against a borderless,
+backgroundless input the global solid `leaf` ring read as a loud box, so the
+title input overrides it: `outline-2 outline-offset-2 outline-transparent
+transition duration-200 focus-visible:outline-leaf/50` (recipe-detail.html:90).
+The outline's geometry never changes (2 px, offset 2 px — always present,
+transparent by default), so focus causes zero layout shift; only the outline
+**color** animates transparent → 50%-alpha `leaf` over 200 ms on
+`:focus-visible` and fades back on blur. `prefers-reduced-motion` collapses
+the fade to 0.01 ms (styles.css:32).
+
+**The title editor is the base of the new design style.** The decisions
+recorded here — content-is-the-interface, keyboard-first commit, motion that
+never shifts layout, invisible-but-accessible chrome, editorial type as the
+component — are the seed of the app's editorial design language. Future UI
+work should follow them or consciously deviate; the pattern, rationale, and
+rollout guardrails live in `doc/features/discreet-editor-design.md`.
+
 ## Verification
 
-- `pnpm run test --watch=false` — full suite green, including five new tests.
+- `pnpm run test --watch=false` — full suite green (89 tests), including the title editor specs.
 - `pnpm run test --watch=false --include='src/app/features/recipes/recipe-detail/recipe-detail.spec.ts'` — focused spec green (38 tests; the two Done-click tests were removed, the focus-return test now closes via Enter).
 - `pnpm run build` — production build green; no new imports or dependencies; the title input adds `bg-transparent`/`px-0` to the template utilities (`-mx-2`/`justify-end` remain in the emitted CSS only via Tailwind v4's automatic markdown source detection) — no budget impact.
 - Browser (dev): sign in as the owner, open a recipe detail, click the title → the heading becomes a borderless input in the same type with the caret in place; type + **Enter** → PATCH fires and the view shows the new title; type + **Esc** → editor closes, focus returns to the title trigger, no PATCH fires, the original title stays; typing past 80 characters is blocked (the `maxLength` validator emits `maxlength="80"` on the input); **Tab** focus shows the global leaf focus ring on the input; screen reader: the input is announced as "Title, text" and the char count plus the keyboard hint are announced via `aria-describedby`. Other parts' editors unchanged.
@@ -78,22 +98,27 @@ the validator's emitted `maxlength` is what keeps the cap hard.
 
 | File                                                           | Change                                                                                                                                                                                                                                        |
 | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/features/recipes/recipe-detail/recipe-detail.html`    | Title edit-mode block: borderless heading-styled input (the `maxLength` validator emits `maxlength="80"` on the DOM input), sr-only label + char count + Enter/Esc hint (`aria-describedby`), Enter/Esc keydown handlers, Done button removed |
+| `src/app/features/recipes/recipe-detail/recipe-detail.html`    | Title edit-mode block: borderless heading-styled input (the `maxLength` validator emits `maxlength="80"` on the DOM input), sr-only label + char count + Enter/Esc hint (`aria-describedby`), Enter/Esc keydown handlers, Done button removed, softened animated focus ring (`outline-leaf/50`, 200 ms fade) |
 | `src/app/features/recipes/recipe-detail/recipe-detail.ts`      | New public `cancelEditing(part)` — cancels debounce, restores model, closes editor                                                                                                                                                            |
 | `src/app/features/recipes/recipe-detail/recipe-detail.spec.ts` | Five tests: disguise classes, Enter save-and-close, Esc cancel-and-close, Enter-unchanged closes without PATCH, in-flight Esc contract; the two Done-click tests were removed and the focus-return test now closes via Enter                  |
-| `doc/features/recipe-browsing.md`                              | Editing-model wording: title editor is a discreet heading-style editor with Enter/Esc                                                                                                                                                         |
-| `doc/changes/2026-08-06-title-click-to-edit.md`                | Corrected the stale "edit-mode UI is unchanged" claim; points to this log                                                                                                                                                                     |
+| `doc/features/recipe-browsing.md`                              | Editing-model wording: title editor is a discreet heading-style editor with Enter/Esc                                                                                                                                                                                                                     |
+| `doc/features/discreet-editor-design.md`                       | New design-language doc: the title editor as the base of the app's editorial design style — principles, base pattern, decision record, rollout guardrails                                                                                                                                                  |
+| `AGENTS.md`                                                    | New "Design language" section pointing future agents at `doc/features/discreet-editor-design.md`                                                                                                                                                                                                          |
+| `doc/changes/2026-08-06-title-click-to-edit.md`                | Corrected the stale "edit-mode UI is unchanged" claim; points to this log                                                                                                                                                                                                                                 |
 
 > **Convention:** Code is the source of truth. If documentation disagrees with code, fix the documentation.
 
 ## Related findings / follow-ups (not changed this session)
 
 - **Pattern rollout:** portion/ingredients/steps editors still use bordered
-  forms with Done buttons. The discreet style can be extended per-part later;
-  each part's editor block is independent. Before rolling out, decide whether
+  forms with Done buttons. The discreet style — including the softened,
+  animated focus ring — can be extended per-part later; each part's editor
+  block is independent. Before rolling out, decide whether
   Enter/Esc should be added to the multi-field editors (steps/ingredients) and
   whether a visible Cancel affordance is needed for mouse-only users on those
-  parts (the title relies on Enter + Esc).
+  parts (the title relies on Enter + Esc). The design-language doc
+  (`doc/features/discreet-editor-design.md`) carries the base pattern and
+  rollout guardrails.
 - **Mouse-only close affordance (removed with Done):** the title editor has no
   visible way to close — a mouse user types, the 800 ms debounce auto-saves,
   but the editor stays open until **Enter** (or Esc). If this bites, add a
