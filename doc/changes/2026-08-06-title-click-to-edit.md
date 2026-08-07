@@ -25,8 +25,10 @@ ingredients, and steps keep their Edit buttons until the pattern is proven.
 | Non-owner  | No Edit button; plain `h1`                                          | Same — plain `h1`, no button, no icon (tests pin this)                                                                                                                                                                                       |
 | Hook       | `data-test="edit-title"` on the Edit button                         | Kept verbatim on the title button — `closeEditor` focus-return (recipe-detail.ts:237) and 17 spec references (13 `.click()` calls + 2 existence/null assertions + 2 selector queries from the new pinning tests) depend on it                |
 
-The edit-mode UI (input, char count, Done, save indicator, debounced PATCH) is
-**unchanged** — only the view-mode trigger changed.
+The edit-mode UI (save indicator, debounced PATCH) is unchanged — only the
+view-mode trigger changed. **Follow-up (same day):** the title editor's chrome
+was restyled into a discreet, borderless heading-style editor with Enter/Esc —
+see `doc/changes/2026-08-06-title-editor-discreet.md`.
 
 ### Design direction
 
