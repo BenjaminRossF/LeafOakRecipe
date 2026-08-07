@@ -675,4 +675,147 @@ describe('RecipeDetail', () => {
     const trigger = el.querySelector('[data-test="edit-title"]') as HTMLElement;
     expect(document.activeElement).toBe(trigger);
   });
+
+  it('renders the title editor as a discreet, borderless heading (inline disguise)', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    const input = document.getElementById('recipe-title') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    // The editor must look like the heading it replaces: same display font,
+    // same sizes/weight/tracking — and NO form chrome (no border, no box,
+    // no surface background). The caret + the global :focus-visible ring are
+    // the only affordances (styles.css:27-30).
+    expect(input.className).toContain('font-display');
+    expect(input.className).toContain('font-semibold');
+    expect(input.className).toContain('tracking-tight');
+    expect(input.className).toContain('text-2xl');
+    expect(input.className).toContain('sm:text-3xl');
+    expect(input.className).not.toContain('border');
+    expect(input.className).not.toContain('rounded-lg');
+    expect(input.className).not.toContain('bg-surface');
+    // The label and char count are sr-only (still in the a11y tree: the
+    // label keeps the input's accessible name "Title", and the char count
+    // keeps the 80-char cap feedback for screen readers).
+    expect(el.querySelector('label[for="recipe-title"]')?.className).toContain('sr-only');
+    const charCount = el.querySelector('[data-test="title-char-count"]');
+    expect(charCount?.className).toContain('sr-only');
+    // The char count actually renders the live count ("Forest Toast" = 12).
+    expect(charCount?.textContent?.trim()).toBe('12 / 80');
+    // The Enter/Esc keyboard hint is sr-only too (the title tooltip is not
+    // keyboard-accessible; this keeps the hint in the a11y tree).
+    const hint = el.querySelector('#title-edit-hint');
+    expect(hint?.className).toContain('sr-only');
+    expect(hint?.textContent?.trim()).toBe('Enter to save · Esc to cancel');
+    expect(input.getAttribute('aria-describedby')).toContain('title-char-count');
+    expect(input.getAttribute('aria-describedby')).toContain('title-edit-hint');
+    // Done is a quiet text link now, not a bordered button.
+    const done = el.querySelector('[data-test="done-title"]') as HTMLElement;
+    expect(done).not.toBeNull();
+    expect(done.className).not.toContain('border');
+    expect(done.textContent?.trim()).toBe('Done');
+  });
+
+  it('saves and closes the title editor on Enter', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const input = document.getElementById('recipe-title') as HTMLInputElement;
+    input.value = 'Maple Toast';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    // The char count tracks the draft live ("Maple Toast" = 11).
+    expect(el.querySelector('[data-test="title-char-count"]')?.textContent?.trim()).toBe('11 / 80');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // finishEditing flushed the debounce and saved immediately (closeOnSuccess).
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', { title: 'Maple Toast' });
+    expect(document.getElementById('recipe-title')).toBeNull();
+    expect(el.textContent).toContain('Maple Toast');
+  });
+
+  it('cancels without saving on Esc (debounce cancelled)', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const input = document.getElementById('recipe-title') as HTMLInputElement;
+    input.value = 'Discarded Draft';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    // Wait past the 800 ms debounce to prove the pending save was cancelled.
+    await wait(950);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(document.getElementById('recipe-title')).toBeNull();
+    expect(el.textContent).toContain('Forest Toast');
+    expect(el.textContent).not.toContain('Discarded Draft');
+    // closeEditor returns focus to the view-mode trigger.
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(el.querySelector('[data-test="edit-title"]'));
+  });
+
+  it('closes the title editor on Enter without a PATCH when unchanged', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const input = document.getElementById('recipe-title') as HTMLInputElement;
+    // Type the same value the recipe already has (with padding to exercise the
+    // trim in buildPatch) — the draft is not dirty, so Enter must not PATCH.
+    input.value = ' Forest Toast ';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(document.getElementById('recipe-title')).toBeNull();
+  });
+
+  it('does not retract an in-flight PATCH on Esc (server result still lands)', async () => {
+    let resolveSave!: (r: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const input = document.getElementById('recipe-title') as HTMLInputElement;
+    input.value = 'In Flight Title';
+    input.dispatchEvent(new Event('input'));
+    // Debounce fires after 800 ms; the PATCH is now in flight (resolveSave held).
+    await wait(950);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    // Esc closes the editor but cannot retract the submitted PATCH.
+    expect(document.getElementById('recipe-title')).toBeNull();
+    resolveSave(baseRecipe({ title: 'In Flight Title' }));
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('In Flight Title');
+  });
 });
