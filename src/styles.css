@@ -52,6 +52,19 @@
   border-width: 0;
 }
 
+/* Tailwind v4 @utility — emitted on demand (tree-shaken) when the class is used,
+   unlike the @layer utilities pattern above; hides native number-input arrows so
+   the discreet editor reads as plain text. */
+@utility no-spinner {
+  &::-webkit-inner-spin-button,
+  &::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 @keyframes ingredient-appear {
   from {
     opacity: 0;
