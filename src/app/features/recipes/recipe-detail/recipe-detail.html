@@ -87,7 +87,7 @@
                 aria-required="true"
                 aria-describedby="title-char-count title-edit-hint"
                 [attr.aria-busy]="savingPart() === 'title'"
-                class="w-full bg-transparent px-0 py-1.5 -my-1.5 font-display text-2xl font-semibold tracking-tight text-ink placeholder:text-ink-muted sm:text-3xl"
+                class="w-full bg-transparent rounded-sm px-0 py-1.5 -my-1.5 font-display text-2xl font-semibold tracking-tight text-ink placeholder:text-ink-muted sm:text-3xl outline-2 outline-offset-2 outline-transparent transition duration-200 focus-visible:outline-leaf/50"
                 placeholder="Name your recipe…"
               />
               <p id="title-char-count" data-test="title-char-count" class="sr-only">

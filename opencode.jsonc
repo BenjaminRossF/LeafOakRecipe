@@ -35,9 +35,15 @@
       "prompt": "{file:./prompts/context-plan.md}",
       "tools": {
         "bash": true,
-        "write": true,
         "edit": true,
         "skill": true
+      },
+      "permissions": {
+        "edit": {
+          "*": "deny",
+          "doc/plan.md": "allow",
+          ".superpowers/**/*": "allow"
+        }
       }
     },
     "web-skill-creator": {
@@ -202,8 +208,15 @@
         "websearch": false,
         "webfetch": false,
         "bash": false,
-        "write": true,
         "edit": true
+      },
+      "permissions": {
+        "edit": {
+          "*": "deny",
+          "doc/**/*": "allow",
+          "README.md": "allow",
+          "AGENDA.md": "allow"
+        }
       }
     }
   }
