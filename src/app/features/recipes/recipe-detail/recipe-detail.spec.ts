@@ -1609,4 +1609,127 @@ describe('RecipeDetail', () => {
     expect(patches[0]?.steps).toEqual(['Add mushrooms.', 'Toast the bread.']);
     expect(patches[1]?.steps).toEqual(['Add mushrooms.', 'Toast the bread.', 'Serve hot.']);
   });
+
+  it('shows the save indicator while a structural steps save is in flight', async () => {
+    let resolveSave!: (r: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="step-move-up"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    // Structural PATCHes fire immediately.
+    await wait(50);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Saving…');
+    resolveSave(baseRecipe({ steps: ['Add mushrooms.', 'Toast the bread.'] }));
+    await wait(50);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).not.toContain('Saving…');
+  });
+
+  it('shows the backend 400 banner above the steps when a structural save fails', async () => {
+    api.updateRecipe.mockRejectedValueOnce(
+      new ApiErrorResponse(400, { error: 'steps must be an array of non-empty strings' }),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="step-move-up"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(
+      'steps must be an array of non-empty strings',
+    );
+    // The banner renders below the Steps heading even with no editor open.
+    // (Deviation from the brief's verbatim text: the brief asserted
+    // `banner.compareDocumentPosition(h2) & FOLLOWING`, which — since
+    // compareDocumentPosition describes the ARGUMENT's position relative to the
+    // receiver — requires the banner to PRECEDE the heading, contradicting this
+    // comment and the brief's own Step 3 ("The banner sits below the Steps
+    // heading"). Operands swapped to assert the shipped + specified layout.)
+    const banner = el.querySelector('[role="alert"]') as HTMLElement;
+    const h2 = el.querySelector('h2') as HTMLElement;
+    expect(h2.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    // Dismiss clears the banner.
+    (el.querySelector('[aria-label="Dismiss error"]') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('does not render the steps chrome for another part’s error', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new ApiErrorResponse(400, { error: 'title too long' }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    const title = el.querySelector('#recipe-title') as HTMLInputElement;
+    title.value = 'A title that is far too long to ever save.';
+    title.dispatchEvent(new Event('input'));
+    await wait(900);
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('title too long');
+    // Exactly one banner, and it lives in the title block — before the Steps h2.
+    // (If the steps chrome leaked, a second alert would appear after the h2.)
+    const alerts = el.querySelectorAll('[role="alert"]');
+    expect(alerts).toHaveLength(1);
+    const h2 = el.querySelector('h2') as HTMLElement;
+    expect(alerts[0]?.compareDocumentPosition(h2) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+
+  it('keeps the steps chrome visible when a steps save fails generically (no 400 body)', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new Error('network down'));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="step-move-up"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // backendErrorPart === 'steps' keeps the chrome rendered; the indicator shows
+    // the generic failure state even without a banner body.
+    expect(el.querySelector('app-save-indicator')).not.toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Save failed — edits preserved');
+  });
+
+  it('keeps the other part’s editor mounted when its flushed save fails on a structural action', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new ApiErrorResponse(400, { error: 'title too long' }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const title = el.querySelector('#recipe-title') as HTMLInputElement;
+    title.value = 'A title that is far too long to ever save.';
+    title.dispatchEvent(new Event('input'));
+    (el.querySelectorAll('[data-test="remove-step"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // closeOtherPartEditor awaited the flush; it failed → the title editor stays
+    // mounted with its draft + banner, and the removal never happened.
+    expect(el.querySelector('#recipe-title')).not.toBeNull();
+    expect((el.querySelector('#recipe-title') as HTMLInputElement).value).toBe(
+      'A title that is far too long to ever save.',
+    );
+    expect(fixture.nativeElement.textContent).toContain('title too long');
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the steps chrome while a step editor is open', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    expect(el.querySelector('app-save-indicator')).not.toBeNull();
+  });
 });
