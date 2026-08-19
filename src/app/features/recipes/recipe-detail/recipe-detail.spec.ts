@@ -1171,6 +1171,48 @@ describe('RecipeDetail', () => {
     expect(el.querySelector('[data-test="step-content"]')).toBeNull();
   });
 
+  it('Shift+Enter keeps the editor open and the newline is autosaved after the debounce', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    editor.value = 'Toast the bread.\nBoth sides.';
+    editor.dispatchEvent(new Event('input'));
+    editor.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }),
+    );
+    fixture.detectChanges();
+    // Shift+Enter must NOT close the editor (plain Enter would).
+    expect(el.querySelector('[data-test="step-content"]')).not.toBeNull();
+    await wait(900);
+    await fixture.whenStable();
+    const patch = api.updateRecipe.mock.calls[0][1] as { steps: Recipe['steps'] };
+    expect(patch.steps[0]).toBe('Toast the bread.\nBoth sides.');
+    // The editor stays open after the autosave (no closeOnSuccess on debounce).
+    expect(el.querySelector('[data-test="step-content"]')).not.toBeNull();
+  });
+
+  it('grows the textarea with its content on input (height tracks scrollHeight)', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    // Stub a real scrollHeight so the wiring is proven (jsdom always reports 0).
+    Object.defineProperty(editor, 'scrollHeight', { configurable: true, value: 120 });
+    editor.dispatchEvent(new Event('input'));
+    expect(editor.style.height).toBe('120px');
+    // jsdom's natural scrollHeight (0) must fall back to 'auto', never pin 0
+    // (which would collapse the textarea in jsdom).
+    Object.defineProperty(editor, 'scrollHeight', { configurable: true, value: 0 });
+    editor.dispatchEvent(new Event('input'));
+    expect(editor.style.height).toBe('auto');
+  });
+
   it('closes the step editor and flushes its save when the title editor is opened', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
