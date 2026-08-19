@@ -1323,4 +1323,39 @@ describe('RecipeDetail', () => {
     expect(patches[1]).toEqual({ steps: ['Toast the bread.'] });
     expect(el.querySelector('#recipe-title')).toBeNull();
   });
+
+  it('re-focuses a surviving step trigger after the removal merge completes', async () => {
+    let resolveSave!: (r: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    await wait(50);
+    await fixture.whenStable();
+    (el.querySelectorAll('[data-test="remove-step"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    // The interim focus runs against the PRE-merge view: view mode renders
+    // recipe.steps, so the removed row is still present and focus took its trigger.
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-step"]')[1]);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', { steps: ['Toast the bread.'] });
+    // Now the PATCH lands: the merge re-renders one less row, destroying the
+    // focused trigger in the process (it is the `track $index` tail). Without the
+    // post-merge re-focus this orphans focus onto <body>.
+    resolveSave(baseRecipe({ steps: ['Toast the bread.'] }));
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    expect(document.activeElement).not.toBe(document.body);
+    const triggers = el.querySelectorAll('[data-test="edit-step"]');
+    const addStep = el.querySelector('[data-test="add-step"]');
+    expect(
+      Array.from(triggers).includes(document.activeElement as Element) ||
+        document.activeElement === addStep,
+    ).toBe(true);
+  });
 });

@@ -574,14 +574,25 @@ export default class RecipeDetail {
     if (!(await this.closeOtherPartEditor())) return;
     this.ensureFreshStepModel();
     if (this.editModel().steps.length <= 1 || index >= this.editModel().steps.length) return;
+    const id = this.id();
     this.editModel.update((m) => ({ ...m, steps: m.steps.filter((_, i) => i !== index) }));
     // Discrete action: PATCH now. The ✕/↑/↓ buttons are disabled while a steps
     // save is in flight (view indices are stale vs the live draft), so rapid
     // clicks serialize through saveQueue after each merge.
-    void this.doSave('steps', this.buildPatch('steps'));
-    // The removed row's ✕ button is gone with its row — move focus to the
-    // trigger at the same index (or the last trigger / "+ Add step") so
-    // keyboard focus never lands on <body> (WCAG 2.4.3).
+    const save = this.doSave('steps', this.buildPatch('steps'));
+    // Interim focus: the removed row's ✕ button is about to be destroyed —
+    // move focus to the trigger at the same index (or the last trigger /
+    // "+ Add step") so keyboard focus never lands on <body> (WCAG 2.4.3).
+    this.focusStepTrigger(index);
+    // The view-mode list renders recipe.steps (the SERVER value), so the
+    // removed row is still in the DOM until the PATCH merge re-renders it out.
+    // Under real network latency the interim double-rAF focus above can land on
+    // the row BEING REMOVED, and the merge then destroys it (rows shrink,
+    // track $index drops the tail) — taking focus to <body>. Re-apply the focus
+    // AFTER the merge, when the trigger at the same index is the row that
+    // replaced the removed one (or the fallback last trigger / "+ Add step").
+    await save;
+    if (this.id() !== id) return; // route changed mid-flight — the new recipe owns focus
     this.focusStepTrigger(index);
   }
 
