@@ -1732,4 +1732,13 @@ describe('RecipeDetail', () => {
     fixture.detectChanges();
     expect(el.querySelector('app-save-indicator')).not.toBeNull();
   });
+
+  it('renders no save indicator at idle — zero heading height', async () => {
+    // Pins the deliverable's no-bounce contract: at initial render (no editor
+    // open, no save in flight) the indicator must not render at all, so the
+    // Steps heading row contributes zero indicator height and never bounces
+    // when a structural save starts (recipe-detail.html:212-216 @if gate).
+    const { fixture } = await render();
+    expect(fixture.nativeElement.querySelector('app-save-indicator')).toBeNull();
+  });
 });
