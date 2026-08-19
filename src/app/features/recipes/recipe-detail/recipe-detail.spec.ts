@@ -1358,4 +1358,255 @@ describe('RecipeDetail', () => {
         document.activeElement === addStep,
     ).toBe(true);
   });
+
+  it('makes the structural affordances inert while a step editor is open', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    // The rail stays MOUNTED (layout reserved — no sibling re-flow) but is
+    // invisible, non-focusable, and hidden from assistive tech.
+    const rail = el.querySelector('[data-test="remove-step"]')?.closest('span') as HTMLElement;
+    expect(rail.className).toContain('invisible');
+    expect(rail.getAttribute('aria-hidden')).toBe('true');
+    // The sibling trigger is inert too (tabindex -1, aria-hidden).
+    const sibling = el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLButtonElement;
+    expect(sibling.tabIndex).toBe(-1);
+    expect(sibling.getAttribute('aria-hidden')).toBe('true');
+    expect(el.querySelector('[data-test="add-step"]')).toBeNull();
+  });
+
+  it('adds a step from view mode and opens its editor', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="add-step"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    expect(editor).not.toBeNull();
+    expect(editor.value).toBe('');
+    expect(document.activeElement).toBe(editor);
+    editor.value = 'Serve hot.';
+    editor.dispatchEvent(new Event('input'));
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', {
+      steps: ['Toast the bread.', 'Add mushrooms.', 'Serve hot.'],
+    });
+    expect(el.querySelectorAll('[data-test="edit-step"]')).toHaveLength(3);
+  });
+
+  it('adds the first step from the empty state', async () => {
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ steps: [] }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const add = el.querySelector('[data-test="add-step"]') as HTMLElement;
+    expect(add.textContent).toContain('Add your first step');
+    add.click();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    expect(el.querySelector('[data-test="step-content"]')).not.toBeNull();
+  });
+
+  it('adds the first step when the recipe response omits the steps array', async () => {
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ steps: undefined }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const add = el.querySelector('[data-test="add-step"]') as HTMLElement;
+    expect(add.textContent).toContain('Add your first step');
+    add.click();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    expect(el.querySelector('[data-test="step-content"]')).not.toBeNull();
+  });
+
+  it('removes a step from view mode and PATCHes the trimmed array', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    // Repo convention: settle initial render before a row removal.
+    await wait(50);
+    await fixture.whenStable();
+    (el.querySelectorAll('[data-test="remove-step"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    // Structural actions PATCH immediately (no debounce).
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    const patch = api.updateRecipe.mock.calls[0][1] as { steps: Recipe['steps'] };
+    expect(patch.steps).toEqual(['Toast the bread.']);
+    expect(el.textContent).not.toContain('Add mushrooms.');
+  });
+
+  it('moves a step up and PATCHes the reordered array', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="step-move-up"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const patch = api.updateRecipe.mock.calls[0][1] as { steps: Recipe['steps'] };
+    expect(patch.steps).toEqual(['Add mushrooms.', 'Toast the bread.']);
+  });
+
+  it('moves a step down and PATCHes the reordered array', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="step-move-down"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const patch = api.updateRecipe.mock.calls[0][1] as { steps: Recipe['steps'] };
+    expect(patch.steps).toEqual(['Add mushrooms.', 'Toast the bread.']);
+  });
+
+  it('disables reorder/remove at the list boundaries', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const ups = el.querySelectorAll('[data-test="step-move-up"]');
+    const downs = el.querySelectorAll('[data-test="step-move-down"]');
+    const removes = el.querySelectorAll('[data-test="remove-step"]');
+    expect((ups[0] as HTMLButtonElement).disabled).toBe(true);
+    expect((downs[1] as HTMLButtonElement).disabled).toBe(true);
+    expect((removes[0] as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('never removes the last remaining step', async () => {
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ steps: ['Only step.'] }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const remove = el.querySelector('[data-test="remove-step"]') as HTMLButtonElement;
+    expect(remove.disabled).toBe(true);
+    remove.click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('moves focus to the same-index trigger after a row removal', async () => {
+    api.getRecipeById.mockResolvedValueOnce(
+      baseRecipe({ steps: ['Toast the bread.', 'Add mushrooms.', 'Serve hot.'] }),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    await wait(50);
+    await fixture.whenStable();
+    (el.querySelectorAll('[data-test="remove-step"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // The removed row's ✕ is gone with its row; focus lands on the trigger at
+    // the same index (the row that slid up) — never <body> (WCAG 2.4.3). The
+    // double-rAF focus helper re-queries AFTER the re-render.
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-step"]')[1]);
+  });
+
+  it('removes two steps in sequence — each PATCHes the full current array', async () => {
+    api.getRecipeById.mockResolvedValueOnce(
+      baseRecipe({ steps: ['Toast the bread.', 'Add mushrooms.', 'Serve hot.'] }),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    await wait(50);
+    await fixture.whenStable();
+    // The ✕ buttons are disabled while a PATCH is in flight (view indices are
+    // stale vs the live draft), so removals are naturally sequential: each waits
+    // for its merge, then PATCHes the latest array — no resurrected rows.
+    (el.querySelectorAll('[data-test="remove-step"]')[2] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (el.querySelectorAll('[data-test="remove-step"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(2);
+    const patches = api.updateRecipe.mock.calls.map((c) => c[1]) as {
+      steps: Recipe['steps'];
+    }[];
+    expect(patches[0]?.steps).toEqual(['Toast the bread.', 'Add mushrooms.']);
+    expect(patches[1]?.steps).toEqual(['Toast the bread.']);
+  });
+
+  it('disables the structural buttons while a steps save is in flight', async () => {
+    let resolveSave!: (r: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="step-move-up"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    // In flight: ✕/↑/↓ are disabled (their view indices are stale vs the live
+    // draft); the step triggers are inert too (a reorder could land the editor
+    // on the wrong row after the merge); "+ Add step" stays enabled
+    // (append-only, index-safe).
+    expect(
+      (el.querySelectorAll('[data-test="remove-step"]')[1] as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (el.querySelectorAll('[data-test="step-move-up"]')[1] as HTMLButtonElement).disabled,
+    ).toBe(true);
+    const trigger = el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLButtonElement;
+    expect(trigger.tabIndex).toBe(-1);
+    expect(trigger.getAttribute('aria-hidden')).toBe('true');
+    expect((el.querySelector('[data-test="add-step"]') as HTMLButtonElement).disabled).toBe(false);
+    resolveSave(baseRecipe({ steps: ['Add mushrooms.', 'Toast the bread.'] }));
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(
+      (el.querySelectorAll('[data-test="remove-step"]')[1] as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect((el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLButtonElement).tabIndex).toBe(
+      0,
+    );
+  });
+
+  it('adds a step while a structural save is in flight — the final PATCH includes both changes', async () => {
+    let resolveSave!: (r: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="step-move-up"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    // The move-up PATCH is in flight; "+ Add step" opens the editor on the live
+    // draft (already reordered) and the new row renders immediately via @let.
+    (el.querySelector('[data-test="add-step"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    expect(editor).not.toBeNull();
+    editor.value = 'Serve hot.';
+    editor.dispatchEvent(new Event('input'));
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    resolveSave(baseRecipe({ steps: ['Add mushrooms.', 'Toast the bread.', 'Serve hot.'] }));
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const patches = api.updateRecipe.mock.calls.map((c) => c[1]) as {
+      steps: Recipe['steps'];
+    }[];
+    expect(patches[0]?.steps).toEqual(['Add mushrooms.', 'Toast the bread.']);
+    expect(patches[1]?.steps).toEqual(['Add mushrooms.', 'Toast the bread.', 'Serve hot.']);
+  });
 });
