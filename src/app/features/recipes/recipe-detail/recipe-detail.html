@@ -202,139 +202,195 @@
             </p>
           }
 
-          <!-- Steps -->
-          @if (editingPart() === 'steps') {
-            <div class="mt-8 max-w-2xl">
-              <div class="mb-4 flex flex-wrap items-center gap-3">
+          <!-- Steps (per-step click-to-edit, discreet — title/servings pattern) -->
+          <div class="mt-8 max-w-xl">
+            <!-- The indicator lives IN the heading row (the slot the old Edit button
+                 occupied): it renders nothing at idle, so the row height never changes
+                 and the list never bounces when a structural save starts. -->
+            <div class="flex items-center justify-between">
+              <h2 class="font-display text-lg font-semibold text-ink">Steps</h2>
+              @if (
+                editingStepIndex() !== null ||
+                savingPart() === 'steps' ||
+                backendErrorPart() === 'steps'
+              ) {
                 <app-save-indicator [status]="saveStatus()" />
-                @if (backendError(); as msg) {
-                  <div
-                    role="alert"
-                    class="flex items-center gap-2 rounded-xl border border-danger/30 bg-surface p-2 px-3"
-                  >
-                    <p class="text-xs text-danger">{{ msg }}</p>
-                    <button
-                      type="button"
-                      (click)="dismissBackendError()"
-                      class="text-xs font-semibold text-moss"
-                      aria-label="Dismiss error"
-                    >
-                      Dismiss
-                    </button>
-                  </div>
-                }
+              }
+            </div>
+
+            <!-- The error banner sits BELOW the heading, full-width: the heading row is
+                 too compact for an inline banner, and an alert should displace
+                 attention (the title banner's placement language, adapted). -->
+            @if (backendErrorPart() === 'steps' && backendError(); as msg) {
+              <div
+                role="alert"
+                class="mt-3 flex items-center gap-2 rounded-xl border border-danger/30 bg-surface p-2 px-3"
+              >
+                <p class="text-xs text-danger">{{ msg }}</p>
                 <button
                   type="button"
-                  data-test="done-steps"
-                  (click)="finishEditing('steps')"
-                  [disabled]="savingPart() === 'steps'"
-                  class="ml-auto min-h-11 rounded-lg border border-moss px-4 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50"
+                  (click)="dismissBackendError()"
+                  class="text-xs font-semibold text-moss"
+                  aria-label="Dismiss error"
                 >
-                  Done
+                  Dismiss
                 </button>
               </div>
-              <h2 class="font-display text-lg font-semibold text-ink">Steps</h2>
-              @if (editModel().steps.length === 0) {
-                <p class="text-sm italic text-ink-muted">
-                  Add your first step — describe what to do in order.
-                </p>
-              }
-              @for (step of editModel().steps; track $index; let i = $index) {
-                <div
-                  data-test="step-row"
-                  class="mt-3 flex items-start gap-3 rounded-xl border border-sage/40 bg-surface p-3"
-                  [attr.aria-busy]="savingPart() === 'steps'"
-                >
-                  <span
-                    class="shrink-0 pt-2 font-display text-base font-semibold tabular-nums text-ink-muted"
-                    >{{ i + 1 }}.</span
+            }
+
+            <!-- While a step editor is open the list renders the LIVE draft: an added
+                 row is visible immediately, and the editor binds the same array the rows
+                 render from — no view/draft mismatch. Remove/reorder PATCH immediately,
+                 so in view mode the draft never lingers ahead of the server. -->
+            @let steps = editingStepIndex() !== null ? editModel().steps : (recipe.steps ?? []);
+            @if (steps.length > 0) {
+              <ol class="mt-3 space-y-3">
+                @for (step of steps; track $index; let i = $index) {
+                  <li
+                    data-test="step-row"
+                    class="group relative flex items-start gap-3 text-base leading-relaxed text-ink"
                   >
-                  <div class="flex-1">
-                    <label [for]="'step-' + i" class="sr-only">Step {{ i + 1 }}</label>
-                    <textarea
-                      [id]="'step-' + i"
-                      rows="2"
-                      aria-required="true"
-                      [formField]="recipeForm.steps[i]"
-                      data-test="step-content"
-                      (input)="onFieldChange('steps')"
-                      class="w-full rounded-lg border border-sage bg-cream px-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-leaf"
-                      [placeholder]="'Step ' + (i + 1)"
-                    ></textarea>
-                  </div>
-                  <div class="flex shrink-0 flex-col gap-1">
-                    <button
-                      type="button"
-                      (click)="onStepMoveUp(i)"
-                      [disabled]="i === 0"
-                      class="min-h-8 rounded border border-sage/40 px-2 text-xs text-moss hover:bg-cream-deep disabled:opacity-30"
-                      [attr.aria-label]="'Move step ' + (i + 1) + ' up'"
+                    <span
+                      class="shrink-0 pt-2.5 font-display font-semibold tabular-nums text-ink-muted"
+                      >{{ i + 1 }}.</span
                     >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      (click)="onStepMoveDown(i)"
-                      [disabled]="i === editModel().steps.length - 1"
-                      class="min-h-8 rounded border border-sage/40 px-2 text-xs text-moss hover:bg-cream-deep disabled:opacity-30"
-                      [attr.aria-label]="'Move step ' + (i + 1) + ' down'"
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      (click)="onStepRemove(i)"
-                      [disabled]="!canRemoveStep()"
-                      data-test="remove-step"
-                      class="min-h-8 rounded border border-sage/40 px-2 text-xs text-moss hover:bg-cream-deep disabled:opacity-30"
-                      [attr.aria-label]="'Remove step ' + (i + 1)"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              }
+                    @if (editingStepIndex() === i) {
+                      <label [for]="'step-' + i" class="sr-only">Step {{ i + 1 }}</label>
+                      <textarea
+                        [id]="'step-' + i"
+                        rows="1"
+                        aria-required="true"
+                        [formField]="recipeForm.steps[i]"
+                        data-test="step-content"
+                        (input)="onStepInput($event)"
+                        (keydown.enter)="onStepKeydownEnter($event)"
+                        (keydown.esc)="cancelEditingStep()"
+                        aria-describedby="step-edit-hint"
+                        [attr.aria-busy]="savingPart() === 'steps'"
+                        class="min-h-11 w-full flex-1 resize-none overflow-hidden rounded-sm bg-transparent py-2.5 -my-2.5 text-base leading-relaxed text-ink placeholder:text-ink-muted outline-2 outline-offset-2 outline-transparent transition duration-200 focus-visible:outline-leaf/50"
+                        placeholder="Describe this step…"
+                      ></textarea>
+                    } @else if (isOwner()) {
+                      <!-- Sibling triggers stay MOUNTED while another row is edited —
+                           only the edited row swaps to the textarea. Inert = invisible
+                           to tab order + assistive tech, so no sibling re-flow. They are
+                           also inert while a steps save is in flight: a reorder could
+                           land the editor on the wrong row after the merge. -->
+                      <button
+                        type="button"
+                        data-test="edit-step"
+                        (click)="startEditingStep(i)"
+                        [attr.aria-label]="'Edit step ' + (i + 1) + ', ' + step"
+                        [attr.tabindex]="
+                          editingStepIndex() !== null || savingPart() === 'steps' ? -1 : 0
+                        "
+                        [attr.aria-hidden]="
+                          editingStepIndex() !== null || savingPart() === 'steps' ? 'true' : null
+                        "
+                        [class.pointer-events-none]="
+                          editingStepIndex() !== null || savingPart() === 'steps'
+                        "
+                        class="group inline-flex cursor-pointer items-start gap-2 py-2.5 -my-2.5 text-left"
+                      >
+                        <span>{{ step }}</span>
+                        <svg
+                          data-test="step-edit-icon"
+                          aria-hidden="true"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          class="mt-1.25 h-4 w-4 shrink-0 text-leaf opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 pointer-coarse:opacity-90"
+                        >
+                          <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                        </svg>
+                      </button>
+                    } @else {
+                      <span class="py-2.5 -my-2.5">{{ step }}</span>
+                    }
+                    @if (isOwner()) {
+                      <!-- The gutter width is reserved by a static spacer (the rail
+                           overlays it), so sibling rows never re-wrap when an editor
+                           opens. The rail itself is an OVERLAY (absolute, right-aligned):
+                           three in-flow 44 px buttons would inflate every row to ~156 px.
+                           A soft backdrop makes the floating cluster read as one tool
+                           anchored to the hovered row. On coarse pointers the rail
+                           becomes a static horizontal strip below the text (hover is
+                           unreliable there) and the spacer hides. -->
+                      <span aria-hidden="true" class="w-11 shrink-0 pointer-coarse:hidden"></span>
+                      <span
+                        [attr.aria-hidden]="editingStepIndex() !== null ? 'true' : null"
+                        [class.invisible]="editingStepIndex() !== null"
+                        [class.pointer-events-none]="editingStepIndex() !== null"
+                        class="absolute right-0 top-0 z-10 flex shrink-0 flex-col gap-1 pt-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-90 rounded-xl bg-surface/90 ring-1 ring-sage/30 shadow-sm pointer-coarse:static pointer-coarse:mt-2 pointer-coarse:flex-row pointer-coarse:gap-2 pointer-coarse:bg-transparent pointer-coarse:ring-0 pointer-coarse:shadow-none"
+                      >
+                        <button
+                          type="button"
+                          (click)="onStepMoveUp(i)"
+                          [disabled]="i === 0 || savingPart() !== null"
+                          data-test="step-move-up"
+                          [attr.aria-label]="'Move step ' + (i + 1) + ' up'"
+                          class="min-h-11 min-w-11 rounded-lg border border-transparent px-1.5 text-xs text-moss hover:bg-cream-deep hover:border-sage/40 disabled:opacity-30"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          (click)="onStepMoveDown(i)"
+                          [disabled]="i === steps.length - 1 || savingPart() !== null"
+                          data-test="step-move-down"
+                          [attr.aria-label]="'Move step ' + (i + 1) + ' down'"
+                          class="min-h-11 min-w-11 rounded-lg border border-transparent px-1.5 text-xs text-moss hover:bg-cream-deep hover:border-sage/40 disabled:opacity-30"
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          (click)="onStepRemove(i)"
+                          [disabled]="steps.length <= 1 || savingPart() !== null"
+                          data-test="remove-step"
+                          [attr.aria-label]="'Remove step ' + (i + 1)"
+                          class="min-h-11 min-w-11 rounded-lg border border-transparent px-1.5 text-xs text-moss hover:bg-cream-deep hover:border-sage/40 disabled:opacity-30"
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    }
+                  </li>
+                }
+              </ol>
+            } @else if (isOwner()) {
               <button
                 type="button"
-                (click)="onStepAdd()"
                 data-test="add-step"
-                class="mt-3 min-h-11 rounded-lg border border-leaf bg-cream px-4 text-sm font-semibold text-moss hover:bg-cream-deep"
+                (click)="onStepAdd()"
+                class="mt-3 inline-flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-moss hover:text-moss-deep"
               >
-                + Add step
+                <span aria-hidden="true">+</span>
+                Add your first step
               </button>
-            </div>
-          } @else {
-            <div class="mt-8 max-w-xl">
-              <div class="flex items-center justify-between gap-4">
-                <h2 class="font-display text-lg font-semibold text-ink">Steps</h2>
-                @if (isOwner()) {
-                  <button
-                    type="button"
-                    data-test="edit-steps"
-                    (click)="startEditing('steps')"
-                    class="min-h-11 rounded-lg border border-sage/40 bg-surface px-3 text-xs font-semibold text-moss hover:bg-cream-deep"
-                    aria-label="Edit steps"
-                  >
-                    Edit
-                  </button>
-                }
-              </div>
-              @if ((recipe.steps?.length ?? 0) > 0) {
-                <ol class="mt-3 space-y-3">
-                  @for (step of recipe.steps ?? []; track $index; let i = $index) {
-                    <li class="flex gap-3 text-base leading-relaxed text-ink">
-                      <span class="shrink-0 tabular-nums font-semibold text-ink-muted"
-                        >{{ i + 1 }}.</span
-                      >
-                      <span>{{ step }}</span>
-                    </li>
-                  }
-                </ol>
-              } @else {
-                <p class="mt-3 text-sm italic text-ink-muted">No steps yet — add your first one.</p>
-              }
-            </div>
-          }
+            } @else {
+              <p class="mt-3 text-sm italic text-ink-muted">No steps yet — add your first one.</p>
+            }
+
+            @if (isOwner() && editingStepIndex() === null && steps.length > 0) {
+              <button
+                type="button"
+                data-test="add-step"
+                (click)="onStepAdd()"
+                class="mt-3 inline-flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-moss hover:text-moss-deep"
+              >
+                <span aria-hidden="true">+</span>
+                Add step
+              </button>
+            }
+
+            <p id="step-edit-hint" class="sr-only">
+              Enter to save · Shift+Enter for a new line · Esc to cancel
+            </p>
+          </div>
 
           <!-- Part counts — split out of the meta line, below the steps/ingredients content -->
           <p data-test="part-counts" class="mt-6 text-sm text-ink-muted">

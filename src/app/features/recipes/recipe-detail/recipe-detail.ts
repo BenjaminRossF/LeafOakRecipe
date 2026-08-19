@@ -70,6 +70,10 @@ export default class RecipeDetail {
 
   /** The part currently being inline-edited, or null for the read-only view. */
   readonly editingPart = signal<EditPart | null>(null);
+  /** Index of the step whose in-place editor is open, or null. Steps edit per-row, never as a block. */
+  readonly editingStepIndex = signal<number | null>(null);
+  /** Part that produced the current backendError — lets the steps chrome stay visible after a failed structural save with no editor open. */
+  readonly backendErrorPart = signal<EditPart | null>(null);
   readonly saveStatus = signal<SaveStatus>('idle');
   /** Part with an in-flight PATCH — drives per-part "Saving…" text and disables controls. */
   readonly savingPart = signal<EditPart | null>(null);
@@ -83,6 +87,7 @@ export default class RecipeDetail {
   private loginRedirected = false;
   private pendingSave: PendingSave | null = null;
   private savedTimeout: ReturnType<typeof setTimeout> | null = null;
+  private saveGeneration = 0;
 
   readonly editModel = signal<Recipe>(this.emptyRecipe());
 
@@ -171,6 +176,8 @@ export default class RecipeDetail {
         this.savedTimeout = null;
       }
       this.editingPart.set(null);
+      this.editingStepIndex.set(null);
+      this.backendErrorPart.set(null);
       this.savingPart.set(null);
       this.saveStatus.set('idle');
       this.backendError.set(null);
@@ -182,24 +189,153 @@ export default class RecipeDetail {
     });
   }
 
-  startEditing(part: EditPart): void {
+  async startEditing(part: EditPart): Promise<void> {
     if (!this.isOwner()) return;
     const recipe = this.recipeResource.value();
     if (!recipe) return;
+    const id = this.id();
     // Flush any pending save from a previously edited part before switching.
     // Build the patch from the current model NOW (the model still holds the old
     // part's draft — editModel is replaced below).
+    // 'steps' is unreachable here (the block Edit button was deleted), but if a
+    // future caller passes it, flush unconditionally — the loop below would
+    // otherwise busy-spin on the pending debounce (await saveQueue resolves
+    // immediately when nothing is in flight).
+    if (part === 'steps') this.flushPendingSave();
+    else this.flushPendingSaveExcept(part);
+    // Wait out any steps save (pending debounce or in-flight PATCH) so the new
+    // part's draft is built from server-confirmed state — never from a stale
+    // clone that could later revert the steps change with a superset PATCH.
+    // The loop re-reads the tail in case a new steps save started while waiting.
+    while (this.pendingSave?.part === 'steps' || this.savingPart() === 'steps') {
+      await this.saveQueue;
+    }
+    if (this.id() !== id) return; // route changed mid-await — never touch the new recipe's state
+    // A per-row step editor and a part editor are mutually exclusive.
+    this.editingStepIndex.set(null);
+    this.editModel.set(this.cloneRecipe(this.recipeResource.value() ?? recipe));
+    this.editingPart.set(part);
+    this.backendError.set(null);
+    this.backendErrorPart.set(null);
+    this.saveStatus.set('idle');
+    setTimeout(() => this.focusFirstField(part), 0);
+  }
+
+  async startEditingStep(index: number): Promise<void> {
+    if (!this.isOwner()) return;
+    const recipe = this.recipeResource.value();
+    if (!recipe) return;
+    const id = this.id();
+    // One step editor at a time; while one is open the other rows' triggers and
+    // the structural rail stay mounted but inert (invisible/aria-hidden/
+    // pointer-events-none), so index/draft races cannot occur. The triggers are
+    // also inert while a steps save is in flight — a reorder could land the
+    // editor on the wrong row after the merge (view indices are stale vs the
+    // live draft).
+    if (this.editingStepIndex() !== null) return;
+    // Part switch: close the other part's editor via closeOtherPartEditor — it
+    // flushes the pending debounce NOW (Esc must never cancel a structural
+    // action), awaits the queue (covering any in-flight steps save), and on a
+    // failed flush keeps the other part's editor mounted with its draft + banner.
+    // When NO part editor is open there is nothing to flush — opening the step
+    // editor is synchronous so the editor renders on the click's own change
+    // detection pass (the tests rely on this: no microtask gap).
+    if (this.editingPart() !== null) {
+      if (!(await this.closeOtherPartEditor())) return;
+      if (this.id() !== id) return; // route changed mid-await — never touch the new recipe's state
+      if (this.editingStepIndex() !== null) return; // another editor opened while we waited (first-click-wins)
+    }
+    // Clone the server-confirmed recipe into the model FIRST — editModel is not
+    // populated until an editor opens, so only the clone carries the live step
+    // count the vanished-row guard below must compare against.
+    this.editModel.set(this.cloneRecipe(this.recipeResource.value() ?? recipe));
+    if (index >= this.editModel().steps.length) {
+      this.closeStepEditor(); // the row vanished while we waited — focus falls back to the last trigger
+      return;
+    }
+    this.editingStepIndex.set(index);
+    this.backendError.set(null);
+    this.backendErrorPart.set(null);
+    this.saveStatus.set('idle');
+    // Focus + auto-grow after the editor's first render. Double-rAF runs before
+    // the browser paints, so multi-line steps never flash one clipped frame;
+    // setTimeout is the jsdom-safe fallback (the spec's wait(50) covers both).
+    const grow = () => {
+      const ta = this.host.nativeElement.querySelector(
+        '[data-test="step-content"]',
+      ) as HTMLTextAreaElement | null;
+      ta?.focus();
+      if (ta) this.autoGrowTextarea(ta);
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(grow));
+    } else {
+      setTimeout(grow, 0);
+    }
+  }
+
+  /** Flush whatever save is pending (any part) — the PATCH is built NOW from the current model. */
+  private flushPendingSave(): void {
+    const pending = this.pendingSave;
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.pendingSave = null;
+      void this.doSave(pending.part, this.buildPatch(pending.part));
+    }
+  }
+
+  /**
+   * Flush a pending debounced save when the user moves to a different part. The
+   * patch is built NOW from the current model, which still holds the old part's
+   * draft before editModel is replaced.
+   */
+  private flushPendingSaveExcept(part: EditPart): void {
     const pending = this.pendingSave;
     if (pending && pending.part !== part) {
       clearTimeout(pending.timer);
       this.pendingSave = null;
       void this.doSave(pending.part, this.buildPatch(pending.part));
     }
-    this.editModel.set(structuredClone(recipe));
-    this.editingPart.set(part);
+  }
+
+  /** True while a steps draft is live: an editor is open or a steps save is pending/in-flight. */
+  private hasLiveStepsDraft(): boolean {
+    return (
+      this.editingStepIndex() !== null ||
+      this.pendingSave?.part === 'steps' ||
+      this.savingPart() === 'steps'
+    );
+  }
+
+  /**
+   * Closing another part's editor is a part switch: flush its pending debounce
+   * and wait for the result. If the flushed save FAILS, the editor stays mounted
+   * with its draft + banner (the app's failure contract) and the structural
+   * action aborts. Returns false when the flush failed.
+   */
+  private async closeOtherPartEditor(): Promise<boolean> {
+    if (this.editingPart() === null) return true;
+    const part = this.editingPart();
+    this.flushPendingSave();
+    await this.saveQueue;
+    if (this.backendErrorPart() === part) return false; // flush failed — keep the editor + draft + banner
+    this.editingPart.set(null);
     this.backendError.set(null);
+    this.backendErrorPart.set(null);
     this.saveStatus.set('idle');
-    setTimeout(() => this.focusFirstField(part), 0);
+    return true;
+  }
+
+  /** Clone with a normalized steps array — API responses may omit `steps` (partial echo). */
+  private cloneRecipe(r: Recipe): Recipe {
+    return structuredClone({ ...r, steps: r.steps ?? [] });
+  }
+
+  /** Re-clone the edit model from server-confirmed state unless a steps draft is live. */
+  private ensureFreshStepModel(): void {
+    if (this.hasLiveStepsDraft()) return;
+    const recipe = this.recipeResource.value();
+    if (recipe) this.editModel.set(this.cloneRecipe(recipe));
   }
 
   private focusFirstField(part: EditPart): void {
@@ -212,17 +348,14 @@ export default class RecipeDetail {
       (host.querySelector('#recipe-portion') as HTMLElement | null)?.focus();
       return;
     }
-    const rowSelector =
-      part === 'ingredients'
-        ? '[data-test="ingredient-row"] [data-test="ingredient-name"]'
-        : '[data-test="step-row"] [data-test="step-content"]';
-    const addSelector =
-      part === 'ingredients' ? '[data-test="add-ingredient"]' : '[data-test="add-step"]';
+    // Ingredients only — steps are per-row editors focused by startEditingStep.
     // Empty editors (fresh recipe) have no rows: fall back to the "+ Add" button
     // so keyboard focus never lands on <body> (WCAG 2.4.3 focus order, 2.1.1 keyboard).
     (
-      (host.querySelector(rowSelector) as HTMLElement | null) ??
-      (host.querySelector(addSelector) as HTMLElement | null)
+      (host.querySelector(
+        '[data-test="ingredient-row"] [data-test="ingredient-name"]',
+      ) as HTMLElement | null) ??
+      (host.querySelector('[data-test="add-ingredient"]') as HTMLElement | null)
     )?.focus();
   }
 
@@ -283,6 +416,101 @@ export default class RecipeDetail {
     this.closeEditor(part);
   }
 
+  finishEditingStep(): void {
+    if (this.editingStepIndex() === null) return;
+    if (this.pendingSave?.part === 'steps') {
+      clearTimeout(this.pendingSave.timer);
+      this.pendingSave = null;
+    }
+    const patch = this.buildPatch('steps');
+    if (this.isPartDirty('steps', patch)) {
+      void this.doSave('steps', patch, { closeOnSuccess: true });
+    } else {
+      this.closeStepEditor();
+    }
+  }
+
+  /**
+   * Discards the in-progress step draft (cancelling the pending debounce),
+   * restores the edit model from the last server-confirmed value, and closes the
+   * editor. Esc in a step textarea calls this. An already in-flight PATCH cannot
+   * be retracted — the server's result still lands (source of truth).
+   */
+  cancelEditingStep(): void {
+    if (this.editingStepIndex() === null) return;
+    if (this.pendingSave?.part === 'steps') {
+      clearTimeout(this.pendingSave.timer);
+      this.pendingSave = null;
+    }
+    const recipe = this.recipeResource.value();
+    if (recipe) this.editModel.set(this.cloneRecipe(recipe));
+    this.saveStatus.set('idle');
+    this.backendError.set(null);
+    this.backendErrorPart.set(null);
+    this.closeStepEditor();
+  }
+
+  // Angular 22 types `$event` for an `(keydown.enter)` binding as the base
+  // `Event`, not `KeyboardEvent`, so the parameter widens to Event (KeyboardEvent
+  // extends Event — any caller passing a real KeyboardEvent still works).
+  onStepKeydownEnter(event: Event): void {
+    const e = event as KeyboardEvent;
+    if (e.shiftKey) return; // Shift+Enter inserts a newline; the editor stays open
+    event.preventDefault(); // plain Enter would insert a newline in a textarea
+    this.finishEditingStep();
+  }
+
+  onStepInput(event: Event): void {
+    this.onFieldChange('steps');
+    this.autoGrowTextarea(event.target as HTMLTextAreaElement);
+  }
+
+  /** Grows the textarea to fit its content so the row height never changes on edit. */
+  private autoGrowTextarea(el: HTMLTextAreaElement): void {
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight}px`;
+  }
+
+  /**
+   * Focuses the step trigger at `index` (or the last trigger, or "+ Add step").
+   * Runs in a double requestAnimationFrame so the re-query happens AFTER the
+   * re-render — a setTimeout(0) would fire before the zoneless render and query
+   * the stale DOM (the edited row's textarea is still mounted, or the removed
+   * row's buttons still exist), focusing the wrong element.
+   */
+  private focusStepTrigger(index?: number): void {
+    const focus = () => {
+      const triggers = this.host.nativeElement.querySelectorAll('[data-test="edit-step"]');
+      const fallback = triggers[triggers.length - 1] as HTMLElement | undefined;
+      const target =
+        index !== undefined && index < triggers.length
+          ? (triggers[index] as HTMLElement)
+          : fallback;
+      if (target) target.focus();
+      else
+        (
+          this.host.nativeElement.querySelector('[data-test="add-step"]') as HTMLElement | null
+        )?.focus();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(focus));
+    } else {
+      setTimeout(focus, 0);
+    }
+  }
+
+  /** Closes the per-row step editor and returns focus to the edited row's trigger. */
+  private closeStepEditor(): void {
+    const index = this.editingStepIndex();
+    this.editingStepIndex.set(null);
+    this.focusStepTrigger(index ?? undefined);
+  }
+
+  private closePartEditor(part: EditPart): void {
+    if (part === 'steps') this.closeStepEditor();
+    else this.closeEditor(part);
+  }
+
   onIngredientAdd(): void {
     this.editModel.update((m) => ({
       ...m,
@@ -304,52 +532,94 @@ export default class RecipeDetail {
     this.onFieldChange('ingredients');
   }
 
-  onStepAdd(): void {
-    this.editModel.update((m) => ({ ...m, steps: [...m.steps, ''] }));
+  async onStepAdd(): Promise<void> {
+    if (!this.isOwner()) return;
+    const recipe = this.recipeResource.value();
+    if (!recipe) return;
+    const id = this.id();
+    if (this.editingStepIndex() !== null) return; // hidden while editing; defense in depth
+    if (!(await this.closeOtherPartEditor())) return; // flush failed — keep the other part's editor
+    // Route may have changed while the flushed save was in flight — never clone
+    // the old recipe into the new route's editModel (a stale-draft PATCH with the
+    // new id would corrupt the new recipe).
+    if (this.id() !== id) return;
+    if (!this.hasLiveStepsDraft()) {
+      this.editModel.set(this.cloneRecipe(this.recipeResource.value() ?? recipe));
+    }
+    this.editModel.update((m) => ({ ...m, steps: [...(m.steps ?? []), ''] }));
+    this.editingStepIndex.set(this.editModel().steps.length - 1);
+    this.backendError.set(null);
+    this.backendErrorPart.set(null);
+    this.saveStatus.set('idle');
+    // The new row is committed by its first keystroke or Enter (debounced).
+    // An added row that stays empty simply never renders (empties are filtered).
     this.onFieldChange('steps');
-    setTimeout(() => {
-      const rows = this.host.nativeElement.querySelectorAll('[data-test="step-row"]');
-      (
-        rows[rows.length - 1]?.querySelector('textarea') as HTMLTextAreaElement | undefined
-      )?.focus();
-    }, 0);
+    const grow = () => {
+      const ta = this.host.nativeElement.querySelector(
+        '[data-test="step-content"]',
+      ) as HTMLTextAreaElement | null;
+      ta?.focus();
+      if (ta) this.autoGrowTextarea(ta);
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(grow));
+    } else {
+      setTimeout(grow, 0);
+    }
   }
 
-  onStepRemove(index: number): void {
-    if (this.editModel().steps.length <= 1) return;
+  async onStepRemove(index: number): Promise<void> {
+    if (!this.isOwner() || this.editingStepIndex() !== null) return;
+    if (this.savingPart() === 'steps') return; // buttons are disabled in flight; defense in depth
+    if (!(await this.closeOtherPartEditor())) return;
+    this.ensureFreshStepModel();
+    if (this.editModel().steps.length <= 1 || index >= this.editModel().steps.length) return;
     this.editModel.update((m) => ({ ...m, steps: m.steps.filter((_, i) => i !== index) }));
-    this.onFieldChange('steps');
+    // Discrete action: PATCH now. The ✕/↑/↓ buttons are disabled while a steps
+    // save is in flight (view indices are stale vs the live draft), so rapid
+    // clicks serialize through saveQueue after each merge.
+    void this.doSave('steps', this.buildPatch('steps'));
+    // The removed row's ✕ button is gone with its row — move focus to the
+    // trigger at the same index (or the last trigger / "+ Add step") so
+    // keyboard focus never lands on <body> (WCAG 2.4.3).
+    this.focusStepTrigger(index);
   }
 
-  onStepMoveUp(index: number): void {
+  async onStepMoveUp(index: number): Promise<void> {
+    if (!this.isOwner() || this.editingStepIndex() !== null) return;
     if (index <= 0) return;
+    if (this.savingPart() === 'steps') return;
+    if (!(await this.closeOtherPartEditor())) return;
+    this.ensureFreshStepModel();
+    if (index >= this.editModel().steps.length) return;
     this.editModel.update((m) => {
       const s = [...m.steps];
       [s[index - 1], s[index]] = [s[index], s[index - 1]];
       return { ...m, steps: s };
     });
-    this.onFieldChange('steps');
+    void this.doSave('steps', this.buildPatch('steps'));
   }
 
-  onStepMoveDown(index: number): void {
-    const steps = this.editModel().steps;
-    if (index >= steps.length - 1) return;
+  async onStepMoveDown(index: number): Promise<void> {
+    if (!this.isOwner() || this.editingStepIndex() !== null) return;
+    if (this.savingPart() === 'steps') return;
+    if (!(await this.closeOtherPartEditor())) return;
+    this.ensureFreshStepModel();
+    if (index >= this.editModel().steps.length - 1) return;
     this.editModel.update((m) => {
       const s = [...m.steps];
       [s[index], s[index + 1]] = [s[index + 1], s[index]];
       return { ...m, steps: s };
     });
-    this.onFieldChange('steps');
+    void this.doSave('steps', this.buildPatch('steps'));
   }
 
-  canRemoveStep(): boolean {
-    return this.editModel().steps.length > 1;
-  }
   canRemoveIngredient(): boolean {
     return this.editModel().ingredients.length > 1;
   }
   dismissBackendError(): void {
     this.backendError.set(null);
+    this.backendErrorPart.set(null);
   }
 
   private scheduleSave(part: EditPart): void {
@@ -408,6 +678,10 @@ export default class RecipeDetail {
     // this instance across /recipes/:id navigations, so reading this.id() at
     // execution time could target a different recipe with the old draft.
     const id = this.id();
+    // Save-generation counter: a second same-part save queued behind an
+    // in-flight one must not have its savingPart cleared by the first chain's
+    // .finally — the disabled-window and indicator conditions would under-report.
+    const gen = ++this.saveGeneration;
     this.savingPart.set(part);
     this.saveStatus.set('saving');
     // Serialize saves: the backend fetches-then-writes the full item, so concurrent
@@ -426,12 +700,16 @@ export default class RecipeDetail {
         // field the template reads (recipe.steps.length, recipe.ingredients.length)
         // stays intact while still honoring the server's patched values.
         this.recipeResource.update((current) => ({ ...current, ...saved }));
+        // Latest save outcome wins: a success after a failed structural save
+        // clears the stale banner.
+        this.backendError.set(null);
+        this.backendErrorPart.set(null);
         this.saveStatus.set('saved');
         if (this.savedTimeout) clearTimeout(this.savedTimeout);
         this.savedTimeout = setTimeout(() => {
           if (this.saveStatus() === 'saved') this.saveStatus.set('idle');
         }, 3000);
-        if (opts.closeOnSuccess) this.closeEditor(part);
+        if (opts.closeOnSuccess) this.closePartEditor(part);
       })
       .catch((err) => {
         if (this.id() !== id) return; // stale failure — do not banner/navigate the new recipe
@@ -441,19 +719,22 @@ export default class RecipeDetail {
           // "Display a 'This recipe no longer exists' message and navigate away — do not retry."
           // Keep the editor mounted so the banner renders before navigation unmounts.
           this.backendError.set('This recipe no longer exists');
+          this.backendErrorPart.set(part);
           this.saveStatus.set('error');
           void this.router.navigate(['/recipes']);
         } else if (err instanceof ApiErrorResponse && err.status === 400) {
           this.saveStatus.set('error');
           this.backendError.set(err.body.error);
+          this.backendErrorPart.set(part);
         } else {
           // Includes 401 (HttpRecipeApi refreshes and retries once; a 401 that
           // survives refresh lands here with the draft preserved).
           this.saveStatus.set('error');
+          this.backendErrorPart.set(part);
         }
       })
       .finally(() => {
-        if (this.id() === id && this.savingPart() === part) this.savingPart.set(null);
+        if (gen === this.saveGeneration) this.savingPart.set(null);
       });
     return this.saveQueue;
   }

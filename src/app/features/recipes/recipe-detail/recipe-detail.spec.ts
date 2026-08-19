@@ -107,7 +107,9 @@ describe('RecipeDetail', () => {
     expect(el.querySelector('[data-test="edit-title"]')).not.toBeNull();
     expect(el.querySelector('[data-test="edit-portion"]')).not.toBeNull();
     expect(el.querySelector('[data-test="edit-ingredients"]')).not.toBeNull();
-    expect(el.querySelector('[data-test="edit-steps"]')).not.toBeNull();
+    // Steps: one click-to-edit trigger per step (the block Edit button is gone).
+    expect(el.querySelectorAll('[data-test="edit-step"]')).toHaveLength(2);
+    expect(el.querySelector('[data-test="add-step"]')).not.toBeNull();
   });
 
   it('hides edit affordances for non-owners and never PATCHes', async () => {
@@ -117,7 +119,10 @@ describe('RecipeDetail', () => {
     expect(el.querySelector('[data-test="edit-title"]')).toBeNull();
     expect(el.querySelector('[data-test="edit-portion"]')).toBeNull();
     expect(el.querySelector('[data-test="edit-ingredients"]')).toBeNull();
-    expect(el.querySelector('[data-test="edit-steps"]')).toBeNull();
+    expect(el.querySelector('[data-test="edit-step"]')).toBeNull();
+    expect(el.querySelector('[data-test="step-move-up"]')).toBeNull();
+    expect(el.querySelector('[data-test="remove-step"]')).toBeNull();
+    expect(el.querySelector('[data-test="add-step"]')).toBeNull();
     expect(api.updateRecipe).not.toHaveBeenCalled();
   });
 
@@ -264,19 +269,18 @@ describe('RecipeDetail', () => {
     expect(el.querySelector('[data-test="done-ingredients"]')).not.toBeNull();
   });
 
-  it('saves steps after debounce with the full steps array', async () => {
+  it('saves the edited step after the debounce with the full steps array', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
-    (el.querySelector('[data-test="edit-steps"]') as HTMLElement).click();
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
     fixture.detectChanges();
-    const step = el.querySelector(
-      '[data-test="step-row"] [data-test="step-content"]',
-    ) as HTMLTextAreaElement;
+    const step = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
     step.value = 'Stir constantly.';
     step.dispatchEvent(new Event('input'));
     await wait(900);
     await fixture.whenStable();
     const patch = api.updateRecipe.mock.calls[0][1] as { steps: Recipe['steps'] };
+    expect(patch.steps).toHaveLength(2);
     expect(patch.steps[0]).toBe('Stir constantly.');
   });
 
@@ -534,10 +538,10 @@ describe('RecipeDetail', () => {
 
   it('keeps the loaded steps when a save response omits the steps array (partial PATCH echo)', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    // Regression for the html:306 TypeError: doc/api-reference.md §PATCH says the
+    // Regression for the html:245 TypeError: doc/api-reference.md §PATCH says the
     // 200 body is the full Recipe, but an observed partial echo (here: only the
     // patched field) must not replace the whole loaded shape. Editing PORTION
-    // hides the portion view (html:172,174), making html:306 the first read of
+    // hides the portion view (html:172,174), making html:245 the first read of
     // recipe.steps — the exact site in the reported stack trace. Pre-fix, the
     // binding throws during CD and TestBed's error handler rejects whenStable()/
     // rethrows, failing the test before any text assertion.
@@ -552,7 +556,7 @@ describe('RecipeDetail', () => {
     await wait(900);
     await harness.fixture.whenStable();
     expect(api.updateRecipe).toHaveBeenCalledWith('7', { portion_number: 6 });
-    // The pre-save steps survive via the doSave merge — the steps view (html:306)
+    // The pre-save steps survive via the doSave merge — the steps view (html:245)
     // still renders them while the portion editor stays open.
     expect(el.textContent).toContain('Toast the bread.');
     const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
@@ -568,7 +572,7 @@ describe('RecipeDetail', () => {
 
   it('renders gracefully when the loaded recipe lacks steps and ingredients arrays', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    // Pins the html:172,174,306,308,470 optional-chaining guards: an API body
+    // Pins the html:245,397,399,549 optional-chaining guards: an API body
     // that omits the collection fields must render counts of 0 and the empty
     // states — never throw "Cannot read properties of undefined (reading 'length')".
     api.getRecipeById.mockResolvedValueOnce(
@@ -578,7 +582,12 @@ describe('RecipeDetail', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain('0 ingredients');
     expect(el.textContent).toContain('0 steps');
-    expect(el.textContent).toContain('No steps yet — add your first one.');
+    // Owner sees the clickable empty-state trigger (the italic text is the
+    // non-owner branch — asserted in the non-owner empty-state test).
+    expect(el.querySelector('[data-test="add-step"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="add-step"]')?.textContent).toContain(
+      'Add your first step',
+    );
     expect(el.textContent).toContain('No ingredients yet — add your first one.');
     expect(errorSpy).not.toHaveBeenCalledWith(
       'ERROR',
@@ -962,5 +971,356 @@ describe('RecipeDetail', () => {
     fixture.detectChanges();
     expect(api.updateRecipe).not.toHaveBeenCalled();
     expect(document.getElementById('recipe-portion')).toBeNull();
+  });
+
+  it('renders each step as a clickable trigger with a quiet pencil for the owner', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const triggers = el.querySelectorAll('ol button[data-test="edit-step"]');
+    expect(triggers).toHaveLength(2);
+    // Accessible name carries the step number + resting content, so screen
+    // readers hear which step they are about to edit.
+    expect(triggers[0]?.getAttribute('aria-label')).toBe('Edit step 1, Toast the bread.');
+    expect(triggers[1]?.getAttribute('aria-label')).toBe('Edit step 2, Add mushrooms.');
+    // Disguised as the step text — no button chrome; the pencil is the only affordance.
+    const t0 = triggers[0] as HTMLButtonElement;
+    expect(t0.className).not.toContain('border');
+    expect(t0.className).not.toContain('bg-surface');
+    expect(t0.className).not.toContain('rounded-lg');
+    const icon = el.querySelector('[data-test="step-edit-icon"]');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    // The pencil follows the title/servings icon language: 150 ms fade on
+    // hover/focus, 90% on coarse pointers.
+    // jsdom returns an SVGAnimatedString object for SVG className (not a plain
+    // string), so read the class attribute directly — the assertion is about the
+    // classes the template assigns, not the DOM object shape.
+    const iconClass = icon?.getAttribute('class') ?? '';
+    expect(iconClass).toContain('opacity-0');
+    expect(iconClass).toContain('group-hover:opacity-100');
+    expect(iconClass).toContain('group-focus-visible:opacity-100');
+    expect(iconClass).toContain('pointer-coarse:opacity-90');
+    expect(iconClass).toContain('transition-opacity');
+    expect(iconClass).toContain('duration-150');
+  });
+
+  it('renders plain non-interactive steps for non-owners', async () => {
+    userId.set(OTHER_ID);
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-test="edit-step"]')).toBeNull();
+    expect(el.querySelector('[data-test="step-edit-icon"]')).toBeNull();
+    expect(el.querySelector('[data-test="remove-step"]')).toBeNull();
+    expect(el.querySelector('[data-test="add-step"]')).toBeNull();
+    expect(el.textContent).toContain('Toast the bread.');
+  });
+
+  it('shows the read-only empty-state text for non-owners with no steps', async () => {
+    userId.set(OTHER_ID);
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ steps: [] }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('No steps yet — add your first one.');
+    expect(el.querySelector('[data-test="add-step"]')).toBeNull();
+  });
+
+  it('opens only the clicked step as an in-place editor', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    expect(editor).not.toBeNull();
+    expect(editor.value).toBe('Add mushrooms.');
+    // The other step stays in view mode; there is no block edit mode anymore.
+    expect(el.querySelectorAll('[data-test="edit-step"]')).toHaveLength(1);
+    expect(el.textContent).toContain('Toast the bread.');
+    expect(el.querySelector('[data-test="done-steps"]')).toBeNull();
+    expect(el.querySelector('[data-test="edit-steps"]')).toBeNull();
+  });
+
+  it('renders the step editor as a discreet, borderless textarea (inline disguise)', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    // Same typography as the step text, no form chrome.
+    expect(editor.className).toContain('text-base');
+    expect(editor.className).toContain('leading-relaxed');
+    expect(editor.className).toContain('text-ink');
+    expect(editor.className).not.toContain('border');
+    expect(editor.className).not.toContain('rounded-lg');
+    expect(editor.className).not.toContain('bg-surface');
+    // Softened animated focus ring (the title/servings recipe).
+    expect(editor.className).toContain('outline-transparent');
+    expect(editor.className).toContain('transition');
+    expect(editor.className).toContain('duration-200');
+    expect(editor.className).toContain('focus-visible:outline-leaf/50');
+    // The swap must not shift layout: identical padding box in both modes.
+    expect(editor.className).toContain('py-2.5');
+    expect(editor.className).toContain('-my-2.5');
+    // The textarea tracks its content instead of scrolling (auto-grow support).
+    expect(editor.className).toContain('resize-none');
+    expect(editor.className).toContain('overflow-hidden');
+    // sr-only label + keyboard hint wired via aria-describedby.
+    const label = el.querySelector('label[for="step-0"]');
+    expect(label?.className).toContain('sr-only');
+    const hint = el.querySelector('#step-edit-hint');
+    expect(hint?.className).toContain('sr-only');
+    expect(hint?.textContent?.trim()).toBe(
+      'Enter to save · Shift+Enter for a new line · Esc to cancel',
+    );
+    expect(editor.getAttribute('aria-describedby')).toContain('step-edit-hint');
+  });
+
+  it('moves focus into the step editor and back to the step trigger on Enter', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(el.querySelector('[data-test="step-content"]'));
+    // Enter on an unchanged draft closes without a PATCH and returns focus.
+    document
+      .querySelector('[data-test="step-content"]')
+      ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-step"]')[0]);
+  });
+
+  it('saves and closes the step editor on Enter with the full steps array', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    editor.value = 'Stir constantly.';
+    editor.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    // Flush the save microtask chain (mock resolve → merge → closeStepEditor) so
+    // the view-mode trigger renders BEFORE the focus-return timer fires — the
+    // focus assertion below must never race the re-render.
+    await Promise.resolve();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', {
+      steps: ['Stir constantly.', 'Add mushrooms.'],
+    });
+    expect(el.querySelector('[data-test="step-content"]')).toBeNull();
+    expect(el.textContent).toContain('Stir constantly.');
+    // Focus returns to the edited row's trigger.
+    await wait(50);
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-step"]')[0]);
+  });
+
+  it('cancels without saving the step editor on Esc', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    editor.value = 'Discarded draft.';
+    editor.dispatchEvent(new Event('input'));
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    // Wait past the 800 ms debounce to prove the pending save was cancelled.
+    await wait(950);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-test="step-content"]')).toBeNull();
+    expect(el.textContent).toContain('Toast the bread.');
+    expect(el.textContent).not.toContain('Discarded draft.');
+    // closeStepEditor returns focus to the edited row's trigger.
+    await wait(50);
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-step"]')[0]);
+  });
+
+  it('closes the step editor on Enter without a PATCH when unchanged', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    editor.value = ' Add mushrooms. '; // same value with padding — trim makes it clean
+    editor.dispatchEvent(new Event('input'));
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-test="step-content"]')).toBeNull();
+  });
+
+  it('closes the step editor and flushes its save when the title editor is opened', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    editor.value = 'Flushed step.';
+    editor.dispatchEvent(new Event('input'));
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    await wait(50);
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="step-content"]')).toBeNull();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', {
+      steps: ['Flushed step.', 'Add mushrooms.'],
+    });
+    expect(document.getElementById('recipe-title')).not.toBeNull();
+  });
+
+  it('returns focus to the add-step button when the edited step disappears after save', async () => {
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ steps: ['Only step.'] }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-step"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    editor.value = ''; // emptied steps are filtered out on save
+    editor.dispatchEvent(new Event('input'));
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await Promise.resolve();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', { steps: [] });
+    // No trigger remains — closeStepEditor falls back to the last trigger, then
+    // the "+ Add step" button (WCAG 2.4.3 focus order, 2.1.1 keyboard).
+    await wait(50);
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(el.querySelector('[data-test="add-step"]'));
+  });
+
+  it('clears the step editor when the route changes while a step editor is open', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    editor.value = 'Draft that must not save.';
+    editor.dispatchEvent(new Event('input'));
+    await wait(50);
+    await fixture.whenStable();
+    const router = TestBed.inject(Router);
+    await router.navigate(['/recipes', '999']);
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // The route-param reset effect cancels the pending debounce and closes the editor.
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-test="step-content"]')).toBeNull();
+  });
+
+  it('does not open a step editor on the new recipe when the route changes mid-await', async () => {
+    let resolveSave!: (r: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    // Open the title editor with a pending debounce, then click "+ Add step":
+    // closeOtherPartEditor flushes the title PATCH and awaits it.
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const title = el.querySelector('#recipe-title') as HTMLInputElement;
+    title.value = 'Flushed title.';
+    title.dispatchEvent(new Event('input'));
+    (el.querySelector('[data-test="add-step"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    fixture.detectChanges();
+    // The title PATCH is in flight; navigate away before it resolves.
+    const router = TestBed.inject(Router);
+    await router.navigate(['/recipes', '999']);
+    fixture.detectChanges();
+    await wait(50);
+    resolveSave(baseRecipe({ title: 'Flushed title.' }));
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // The continuation must bail on the id guard: no editor on the new recipe,
+    // and no PATCH with the new id (a stale-draft clone would corrupt it).
+    expect(el.querySelector('[data-test="step-content"]')).toBeNull();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the title editor mounted when its flushed save fails on a step-trigger click', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new ApiErrorResponse(400, { error: 'title too long' }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const title = el.querySelector('#recipe-title') as HTMLInputElement;
+    title.value = 'A title that is far too long to ever save.';
+    title.dispatchEvent(new Event('input'));
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // startEditingStep → closeOtherPartEditor awaited the flush; it failed → the
+    // title editor stays mounted with its draft + banner, and no step editor opens.
+    expect(el.querySelector('#recipe-title')).not.toBeNull();
+    expect((el.querySelector('#recipe-title') as HTMLInputElement).value).toBe(
+      'A title that is far too long to ever save.',
+    );
+    expect(fixture.nativeElement.textContent).toContain('title too long');
+    expect(el.querySelector('[data-test="step-content"]')).toBeNull();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the title editor and flushes its save when a step is removed', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const title = el.querySelector('#recipe-title') as HTMLInputElement;
+    title.value = 'Flushed title.';
+    title.dispatchEvent(new Event('input'));
+    (el.querySelectorAll('[data-test="remove-step"]')[1] as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    // closeOtherPartEditor flushes the title draft, then the removal PATCHes.
+    expect(api.updateRecipe).toHaveBeenCalledTimes(2);
+    const patches = api.updateRecipe.mock.calls.map((c) => c[1]) as Record<string, unknown>[];
+    expect(patches[0]).toEqual({ title: 'Flushed title.' });
+    expect(patches[1]).toEqual({ steps: ['Toast the bread.'] });
+    expect(el.querySelector('#recipe-title')).toBeNull();
   });
 });
