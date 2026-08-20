@@ -21,9 +21,10 @@
      │     └── per-part inline editors (owner-only, exactly one open at a time)
      │           ├── Title           (max 80 chars)
      │           ├── Portion         (min 1)
-     │           ├── Ingredients     (dynamic add/remove, Unit select)
-     │           └── Steps           (dynamic add/remove, reorder up/down)
-     │         each part: <app-save-indicator /> + backend-error banner; title/servings close via Enter/Esc, ingredients/steps via Done
+      │           ├── Ingredients     (dynamic add/remove, Unit select)
+      │           └── Steps           (per-row click-to-edit, dynamic add/remove, reorder up/down; no block Edit/Done)
+      │         each part: <app-save-indicator /> + backend-error banner; title/servings close via Enter/Esc,
+      │         step rows close via Enter/Esc (Shift+Enter newline), ingredients via Done
      └── <app-signup />             /signup              (lazy)
            ├── @if(!auth) → "Log in to continue" link triggers OIDC
            └── FormField name + email → HttpUserApi
@@ -146,7 +147,8 @@ Route :id ──► withComponentInputBinding() ──► input.required<string>
                                                        │
               isOwner() = recipe.userId === auth.userId()
                                                        │
-              Owner clicks the title / the servings count / an **Edit** button ──► startEditing(part)
+               Owner clicks title / servings / ingredients **Edit** ──► startEditing(part)
+                 │                                     │ step text / "+ Add step" ──► startEditingStep(index)
                 │                                     │ flush any pending save
                 │                                     │ editModel = clone(recipe)
                 │                                     │ editingPart.set(part)
@@ -172,9 +174,9 @@ Route :id ──► withComponentInputBinding() ──► input.required<string>
                                    └───────────────────────────────────┘
 ```
 
-States: **Loading** — skeleton; **Not found** — "That recipe isn't in the pantry." + back; **Load error** — "Couldn't load this recipe." + back; **View mode** — read-only per-part cards, the title and the servings count are click-to-edit for the owner (a pencil appears on hover/focus), the ingredients/steps parts show an **Edit** button, and the meta line is split (servings above, ingredient/step counts below the steps); **Per-part edit mode** — exactly one part open at a time, debounced auto-save, **Done** closes and flushes a pending save; **Save status** — idle / saving / saved (3 s) / error.
+States: **Loading** — skeleton; **Not found** — "That recipe isn't in the pantry." + back; **Load error** — "Couldn't load this recipe." + back; **View mode** — read-only per-part cards, the title and the servings count are click-to-edit for the owner (a pencil appears on hover/focus), ingredients show an **Edit** button, each step's text is a per-row click-to-edit trigger, and the quiet ✕/↑/↓ + "+ Add step" controls are view-mode structural actions; the meta line is split (servings above, ingredient/step counts below the steps), and steps have no block **Edit**/**Done** button; **Per-part edit mode** — exactly one part open at a time, step rows use Enter/Esc (Shift+Enter newline), typed content is debounced, and structural actions PATCH immediately; the live-draft guard keeps rapid actions from re-cloning stale server state, while ✕/↑/↓ are disabled during a steps save and the editor-open continuation re-checks the route id; **Save status** — idle / saving / saved (3 s) / error.
 
-The per-part edit state machine lives in `recipe-detail.ts`: a single `editingPart: signal<EditPart | null>` (`'title' | 'portion' | 'ingredients' | 'steps'`), one debounced pending-save slot (`AUTO_SAVE_MS = 800`), a `savingPart` signal driving per-part "Saving…" text and disabled controls, and a serialized `saveQueue` so concurrent per-part PATCHes cannot interleave into a lost update. Each save sends **only the edited part's fields** as a `PatchRecipe` body; the 200 response is merged into the client resource value (`recipeResource.update((current) => ({ ...current, ...saved }))`) so the read-only view reflects the server state and a partial echo can never blank out fields the template reads.
+The per-part edit state machine lives in `recipe-detail.ts`: `editingPart: signal<EditPart | null>` covers the title, portion, and ingredients block editors, while `editingStepIndex: signal<number | null>` marks the one open step row; `editModel` is the live draft, `saveStatus` reports idle / saving / saved / error, `savingPart` drives per-part "Saving…" text and disabled controls, and `backendErrorPart` scopes the error chrome. Step text edits use Enter/Esc (Shift+Enter inserts a newline) through the same debounced `scheduleSave('steps') → doSave('steps', buildPatch('steps'))` pipeline, which PATCHes the full steps array. Structural add/remove/reorder actions are view-mode buttons guarded by the live draft, PATCH immediately, and disable ✕/↑/↓ while a steps save is in flight because view indices are stale; the editor-open continuation flushes and awaits the merge before cloning a new session and re-checks the route id so a mid-await navigation cannot open an editor on or merge a PATCH into the new recipe. A serialized `saveQueue` prevents concurrent per-part PATCHes from interleaving into a lost update. Each save sends **only the edited part's fields** as a `PatchRecipe` body; the 200 response is merged into the client resource value (`recipeResource.update((current) => ({ ...current, ...saved }))`) so the read-only view reflects the server state and a partial echo can never blank out fields the template reads.
 
 ### OIDC Auth Flow (`AuthService` via `angular-auth-oidc-client`)
 

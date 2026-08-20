@@ -57,10 +57,12 @@ Editing is **per part, one at a time** — never a whole-page edit mode:
 type EditPart = 'title' | 'portion' | 'ingredients' | 'steps';
 
 readonly editingPart = signal<EditPart | null>(null); // view mode when null
-readonly saveStatus = signal<SaveStatus>('idle');     // idle | saving | saved | error
-readonly savingPart = signal<EditPart | null>(null);  // part with an in-flight PATCH
-readonly backendError = signal<string | null>(null);  // 400 banner text
-readonly editModel = signal<Recipe>(this.emptyRecipe());
+readonly editingStepIndex = signal<number | null>(null); // per-row steps editor (mutually exclusive with editingPart)
+readonly editModel = signal<Recipe>(this.emptyRecipe()); // live draft — steps render from it while a step editor is open
+readonly saveStatus = signal<SaveStatus>('idle');       // idle | saving | saved | error
+readonly savingPart = signal<EditPart | null>(null);    // part with an in-flight PATCH
+readonly backendError = signal<string | null>(null);    // 400 banner text
+readonly backendErrorPart = signal<EditPart | null>(null); // part that produced backendError — keeps the steps chrome visible after a failed editor-less save
 ```
 
 The pipeline is **`scheduleSave → doSave → resource.update`** (the saved body is merged over the current value):
@@ -78,7 +80,9 @@ The pipeline is **`scheduleSave → doSave → resource.update`** (the saved bod
 | 404               | "This recipe no longer exists" banner, then navigate to `/recipes` — **no retry**                                                                                                                       |
 | other (incl. 401) | `saveStatus = 'error'` ("Save failed — edits preserved"); 401 is retried once by the API layer after `AuthService.refreshToken()`; only a 401 that survives refresh lands here with the draft preserved |
 
-**Route-param reset effect:** the lazy `loadComponent` route reuses the same component instance for `/recipes/:id` → `/recipes/:id` (only the `id` input changes). A `this.id()`-tracking effect clears the pending timer, closes the editor, and resets `saveStatus`/`backendError` so a debounce timer or queued save from the previous recipe can never target the new id with the old draft. `doSave` additionally captures the target id at call time and guards every `.then`/`.catch`/`.finally` against it.
+**Steps edit per row, save per part.** The steps block has no block edit mode: each step's text is a click-to-edit trigger; `editingStepIndex` marks the one open row. Enter saves & closes the step editor, Shift+Enter inserts a newline, Esc cancels — all through the same `scheduleSave('steps') → doSave('steps', buildPatch('steps'))` pipeline (full steps array PATCH). Structural actions (add/remove/reorder) run from view mode and PATCH **immediately** (discrete actions, no debounce); typed content stays debounced. They mutate a **live draft** (`editModel`) guarded by `hasLiveStepsDraft()` — when a steps save is in flight, the draft is kept (not re-cloned from the resource) so rapid successive actions PATCH supersets and can never resurrect stale server rows; the ✕/↑/↓ buttons are disabled while a steps save is in flight because their view indices are stale vs the draft. Opening any editor while a steps draft is live flushes the pending debounce and **awaits the merge** (`await this.saveQueue`) before building the new session's draft, so the editor always opens on server-confirmed state and Esc can never cancel a structural action; the continuation re-checks the route id (`if (this.id() !== id) return;`) so a mid-await navigation can never open an editor on — or merge a PATCH into — the new recipe. `backendErrorPart` scopes error banners: the banner renders only while `backendErrorPart === 'steps'`; the save indicator lives in the Steps heading row and renders nothing at idle, so structural saves never bounce the list.
+
+**Route-param reset effect:** the lazy `loadComponent` route reuses the same component instance for `/recipes/:id` → `/recipes/:id` (only the `id` input changes). A `this.id()`-tracking effect clears the pending timer, closes the editor, clears `editingStepIndex`, and resets `saveStatus`/`backendError`/`backendErrorPart`/`editingPart` so a debounce timer or queued save from the previous recipe can never target the new id with the old draft. `doSave` additionally captures the target id at call time and guards every `.then`/`.catch`/`.finally` against it.
 
 **One-shot `isNew` effect:** `router.currentNavigation()` is read once at construction; when the new-recipe flow lands (`state: { isNew: true }`), the title editor auto-opens for the owner. Because it is read only at construction, navigating from one detail to a freshly created recipe on the same instance does not re-trigger it.
 

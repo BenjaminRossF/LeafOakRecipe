@@ -111,13 +111,16 @@ outline-2 outline-offset-2 outline-transparent transition duration-200 focus-vis
 
 The servings (portion) editor was converted to the discreet pattern on the same
 day as the title (see `doc/changes/2026-08-06-servings-click-to-edit.md`): same
-borderless disguise, Enter/Esc, softened ring, and pencil. The ingredients and
-steps editors still use bordered forms with **Done** buttons; they are
-deliberately unchanged until the pattern is proven there. When rolling out the
-discreet style:
+borderless disguise, Enter/Esc, softened ring, and pencil. The ingredients
+editor still uses a bordered form with a **Done** button; the steps editor was
+converted to per-step discreet editing on 2026-08-19 (see
+`doc/changes/2026-08-19-steps-click-to-edit.md`). When rolling out the discreet
+style:
 
 - **Per-part, per-block:** each part has its own `data-test="edit-<part>"`
-  hook and `startEditing` pipeline; extend one block at a time.
+  hook and `startEditing` pipeline; extend one block at a time. Steps are the
+  per-row exception: each step's text is its own `data-test="edit-step"` hook
+  (via `startEditingStep`), never a block editor.
 - **Hit areas for small text:** the title's line box is ~32 px; the portion row
   was ~20 px and needed explicit padding to stay ≥ 24 px (WCAG 2.5.8) or the
   repo's 44 px floor — the servings roll-out applied the 44 px floor on a
@@ -127,20 +130,37 @@ discreet style:
   the affordance must read as a system.
 - **Heading-name pin:** recurs only if a future click-to-edit target is itself
   a heading (e.g., the "Steps" `h2` — pin its accessible name the same way).
-- **Multi-field parts:** decide whether Enter/Esc extend to steps/ingredients
-  and whether a visible Cancel affordance is needed there (see follow-ups).
+- **Multi-field parts — resolved for steps (2026-08-19):** steps edit **per row**, not per block: one in-place editor at a time (the other rows' triggers and the structural rail stay **mounted but inert** — `invisible`/`aria-hidden`/`pointer-events-none` — so no sibling row re-flows), Enter saves & closes, Shift+Enter inserts a newline, Esc cancels; structural actions (add/remove/reorder) are hover-revealed view-mode buttons that PATCH the full steps array **immediately** (discrete actions), while typed content stays debounced; the ✕/↑/↓ buttons are disabled while a steps save is in flight (their view indices are stale vs the live draft); a live-draft guard prevents lost updates during in-flight saves.
 - **The focus ring rolls out with the pattern:** apply the same
   `outline-transparent transition duration-200 focus-visible:outline-leaf/50`
   recipe (or tune the alpha) to each discreet editor for a consistent ring.
 
 ### Pattern status
 
-| Part        | Status     | Notes                                                                                                  |
-| ----------- | ---------- | ------------------------------------------------------------------------------------------------------ |
-| Title       | Rolled out | 2026-08-06 — base pattern                                                                              |
-| Servings    | Rolled out | 2026-08-06 — `text-sm` line: 44 px hit area via `py-3 -my-3`; `no-spinner` utility hides number arrows |
-| Ingredients | Pending    | Multi-field form + Done button; needs Enter/Esc + mouse-cancel decision                                |
-| Steps       | Pending    | Multi-field form + reorder; needs Enter/Esc + mouse-cancel decision                                    |
+| Part        | Status     | Notes                                                                                                                                                                                                                                        |
+| ----------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Title       | Rolled out | 2026-08-06 — base pattern                                                                                                                                                                                                                    |
+| Servings    | Rolled out | 2026-08-06 — `text-sm` line: 44 px hit area via `py-3 -my-3`; `no-spinner` utility hides number arrows                                                                                                                                       |
+| Ingredients | Pending    | Multi-field form + Done button; needs Enter/Esc + mouse-cancel decision                                                                                                                                                                      |
+| Steps       | Rolled out | 2026-08-19 — per-step click-to-edit; Enter save-close, Shift+Enter newline, Esc cancel; ✕/↑/↓ + "+ Add step" hover-revealed in view mode; auto-grow textarea keeps the row height stable (see doc/changes/2026-08-19-steps-click-to-edit.md) |
+
+### Steps (per-step rollout)
+
+The trigger is each step's text, with the same pencil language as the title and
+servings (`aria-label="Edit step N, <text>"`). The editor is an auto-grow,
+borderless textarea in the exact step type with the same softened ring. The swap
+stays layout-stable through identical `py-2.5 -my-2.5` boxes. Its sr-only hint
+reads "Enter to save · Shift+Enter for a new line · Esc to cancel".
+
+While an editor is open, the sibling triggers and structural rail stay mounted
+but inert (geometry reserved — no sibling re-flow), and the "+ Add step" button
+hides. The ✕/↑/↓ buttons are disabled while a steps save is in flight. The list
+renders the live draft while an editor is open (`@let`). Opening any editor while
+a steps save is in flight flushes and awaits the merge so sessions start from
+server-confirmed state. The live-draft guard (`hasLiveStepsDraft`) keeps rapid
+structural actions from re-cloning stale server state. The save indicator lives
+in the Steps heading row and renders nothing at idle (no vertical bounce); the
+error banner sits below the heading.
 
 ## Open follow-ups (not changed)
 
@@ -159,7 +179,8 @@ discreet style:
 
 - Session logs: `doc/changes/2026-08-06-title-click-to-edit.md` (view-mode
   trigger), `doc/changes/2026-08-06-title-editor-discreet.md` (editor restyle,
-  Done removal, focus ring)
+  Done removal, focus ring), `doc/changes/2026-08-19-steps-click-to-edit.md`
+  (per-step rollout)
 - Feature docs: `doc/features/recipe-browsing.md` (editing model, design
   tokens), `doc/features/reactive-state.md` (per-part edit state machine,
   debounced PATCH queue)
