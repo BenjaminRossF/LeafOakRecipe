@@ -130,7 +130,7 @@ style:
   the affordance must read as a system.
 - **Heading-name pin:** recurs only if a future click-to-edit target is itself
   a heading (e.g., the "Steps" `h2` — pin its accessible name the same way).
-- **Multi-field parts — resolved for steps (2026-08-19):** steps edit **per row**, not per block: one in-place editor at a time (the other rows' triggers and the structural rail stay **mounted but inert** — `invisible`/`aria-hidden`/`pointer-events-none` — so no sibling row re-flows), Enter saves & closes, Shift+Enter inserts a newline, Esc cancels; remove/reorder are hover-revealed view-mode rail buttons that PATCH the full steps array **immediately** (discrete actions), while the quiet visible "+ Add step"/"Add your first step" buttons append an empty row and open its editor, with non-empty content committed through the 800 ms debounce or Enter; the ✕/↑/↓ buttons are disabled while a steps save is in flight (their view indices are stale vs the live draft); a live-draft guard prevents lost updates during in-flight saves.
+- **Multi-field parts — resolved for steps (2026-08-19):** steps edit **per row**, not per block: one in-place editor at a time (the other rows' triggers and the structural toolbar stay **mounted but inert** — `invisible`/`aria-hidden`/`pointer-events-none` — so no sibling row re-flows), Enter saves & closes, Shift+Enter inserts a newline, Esc cancels; remove/reorder are grouped view-mode toolbar buttons in a stable responsive grid (hover-revealed on fine pointers and always available on coarse pointers) that PATCH the full steps array **immediately** (discrete actions), while the quiet visible "+ Add step"/"Add your first step" buttons append an empty row and open its editor, with non-empty content committed through the 800 ms debounce or Enter; the move/remove buttons are disabled while a steps save is in flight (their view indices are stale vs the live draft); a live-draft guard prevents lost updates during in-flight saves.
 - **The focus ring rolls out with the pattern:** apply the same
   `outline-transparent transition duration-200 focus-visible:outline-leaf/50`
   recipe (or tune the alpha) to each discreet editor for a consistent ring.
@@ -142,7 +142,7 @@ style:
 | Title       | Rolled out | 2026-08-06 — base pattern                                                                                                                                                                                                                                                                                                                                       |
 | Servings    | Rolled out | 2026-08-06 — `text-sm` line: 44 px hit area via `py-3 -my-3`; `no-spinner` utility hides number arrows                                                                                                                                                                                                                                                          |
 | Ingredients | Pending    | Multi-field form + Done button; needs Enter/Esc + mouse-cancel decision                                                                                                                                                                                                                                                                                         |
-| Steps       | Rolled out | 2026-08-19 — per-step click-to-edit; Enter save-close, Shift+Enter newline, Esc cancel; ✕/↑/↓ hover-revealed rail with immediate remove/reorder PATCHes; quiet visible "+ Add step" opens an empty row whose non-empty content commits by debounce or Enter; auto-grow textarea keeps the row height stable (see doc/changes/2026-08-19-steps-click-to-edit.md) |
+| Steps       | Rolled out | 2026-08-19 — per-step click-to-edit; Enter save-close, Shift+Enter newline, Esc cancel; grouped responsive toolbar with icon controls and immediate remove/reorder PATCHes; quiet visible "+ Add step" opens an empty row whose non-empty content commits by debounce or Enter; auto-grow textarea keeps the row height stable (see doc/changes/2026-08-19-steps-click-to-edit.md) |
 
 ### Steps (per-step rollout)
 
@@ -152,10 +152,10 @@ borderless textarea in the exact step type with the same softened ring. The swap
 stays layout-stable through identical `py-2.5 -my-2.5` boxes. Its sr-only hint
 reads "Enter to save · Shift+Enter for a new line · Esc to cancel".
 
-While an editor is open, the sibling triggers and structural rail stay mounted
+While an editor is open, the sibling triggers and structural toolbar stay mounted
 but inert (geometry reserved — no sibling re-flow), and the visible "+ Add step"
-button hides. The ✕/↑/↓ buttons are disabled while a steps save is in flight.
-The list renders the live draft while an editor is open (`@let`). The quiet
+button hides. The move/remove buttons are disabled while a steps save is in flight.
+The list renders the live draft while an editor is open or a structural save is in flight (`@let`). The quiet
 visible "+ Add step"/"Add your first step" buttons append an empty row and open
 its editor; non-empty content is committed through the 800 ms debounce or Enter.
 Remove/reorder PATCH the full steps array immediately. Switching from a live

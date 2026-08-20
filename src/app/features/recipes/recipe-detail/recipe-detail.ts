@@ -10,6 +10,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { LucideArrowDown, LucideArrowUp, LucideX } from '@lucide/angular';
 import { RouterLink, Router } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import { applyEach, FormField, form, maxLength, min, required } from '@angular/forms/signals';
@@ -36,7 +37,15 @@ interface PendingSave {
 
 @Component({
   selector: 'app-recipe-detail',
-  imports: [RouterLink, FormField, SaveIndicator, UserBadge],
+  imports: [
+    RouterLink,
+    FormField,
+    SaveIndicator,
+    UserBadge,
+    LucideArrowDown,
+    LucideArrowUp,
+    LucideX,
+  ],
   templateUrl: './recipe-detail.html',
 })
 export default class RecipeDetail {
@@ -111,6 +120,16 @@ export default class RecipeDetail {
   readonly units = UNITS;
   readonly titleLength = computed(() => this.editModel().title.length);
   readonly titleInput = viewChild<ElementRef<HTMLInputElement>>('titleInput');
+  readonly displayedSteps = computed(() => {
+    const recipe = this.recipeResource.value();
+    if (!recipe) return [];
+
+    const hasLiveStepsDraft =
+      this.editingStepIndex() !== null ||
+      this.savingPart() === 'steps' ||
+      this.backendErrorPart() === 'steps';
+    return hasLiveStepsDraft ? this.editModel().steps : (recipe.steps ?? []);
+  });
 
   constructor() {
     const nav = this.router.currentNavigation();
@@ -714,7 +733,15 @@ export default class RecipeDetail {
         // replace the whole loaded shape. Merge over the current value so every
         // field the template reads (recipe.steps.length, recipe.ingredients.length)
         // stays intact while still honoring the server's patched values.
-        this.recipeResource.update((current) => ({ ...current, ...saved }));
+        this.recipeResource.update((current) => {
+          const merged = { ...current, ...saved };
+          // Keep an optimistic structural update visible even when the API
+          // returns a partial recipe without the patched steps array.
+          if (part === 'steps' && !saved.steps) {
+            merged.steps = patch.steps ?? current?.steps ?? [];
+          }
+          return merged;
+        });
         // Latest save outcome wins: a success after a failed structural save
         // clears the stale banner.
         this.backendError.set(null);

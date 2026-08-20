@@ -20,6 +20,7 @@
     "@angular/forms": "^22.0.0",
     "@angular/platform-browser": "^22.0.0",
     "@angular/router": "^22.0.0",
+    "@lucide/angular": "^1.33.0",
     "angular-auth-oidc-client": "21.0.2",
     "dotenv": "^17.4.2",
     "rxjs": "~7.8.0",

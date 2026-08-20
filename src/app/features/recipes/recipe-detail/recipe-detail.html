@@ -242,16 +242,15 @@
                  row is visible immediately, and the editor binds the same array the rows
                  render from — no view/draft mismatch. Remove/reorder PATCH immediately,
                  so in view mode the draft never lingers ahead of the server. -->
-            @let steps = editingStepIndex() !== null ? editModel().steps : (recipe.steps ?? []);
+            @let steps = displayedSteps();
             @if (steps.length > 0) {
               <ol class="mt-3 space-y-3">
                 @for (step of steps; track $index; let i = $index) {
                   <li
                     data-test="step-row"
-                    class="group relative flex items-start gap-3 text-base leading-relaxed text-ink"
+                    class="group grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5 text-base leading-relaxed text-ink sm:grid-cols-[1.5rem_minmax(0,1fr)_8.5rem] sm:gap-x-4"
                   >
-                    <span
-                      class="shrink-0 pt-2.5 font-display font-semibold tabular-nums text-ink-muted"
+                    <span class="font-display font-semibold tabular-nums text-ink-muted"
                       >{{ i + 1 }}.</span
                     >
                     @if (editingStepIndex() === i) {
@@ -290,7 +289,7 @@
                         [class.pointer-events-none]="
                           editingStepIndex() !== null || savingPart() === 'steps'
                         "
-                        class="group inline-flex cursor-pointer items-start gap-2 py-2.5 -my-2.5 text-left"
+                        class="group flex min-h-11 w-full cursor-pointer items-start gap-2 py-2.5 -my-2.5 text-left"
                       >
                         <span>{{ step }}</span>
                         <svg
@@ -308,23 +307,17 @@
                         </svg>
                       </button>
                     } @else {
-                      <span class="py-2.5 -my-2.5">{{ step }}</span>
+                      <span class="block py-2.5 -my-2.5">{{ step }}</span>
                     }
                     @if (isOwner()) {
-                      <!-- The gutter width is reserved by a static spacer (the rail
-                           overlays it), so sibling rows never re-wrap when an editor
-                           opens. The rail itself is an OVERLAY (absolute, right-aligned):
-                           three in-flow 44 px buttons would inflate every row to ~156 px.
-                           A soft backdrop makes the floating cluster read as one tool
-                           anchored to the hovered row. On coarse pointers the rail
-                           becomes a static horizontal strip below the text (hover is
-                           unreliable there) and the spacer hides. -->
-                      <span aria-hidden="true" class="w-11 shrink-0 pointer-coarse:hidden"></span>
+                      <!-- The toolbar has its own grid track instead of floating over
+                           neighboring rows. On touch it moves below the text, where
+                           the controls remain discoverable without hover. -->
                       <span
                         [attr.aria-hidden]="editingStepIndex() !== null ? 'true' : null"
                         [class.invisible]="editingStepIndex() !== null"
                         [class.pointer-events-none]="editingStepIndex() !== null"
-                        class="absolute right-0 top-0 z-10 flex shrink-0 flex-col gap-1 pt-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-90 rounded-xl bg-surface/90 ring-1 ring-sage/30 shadow-sm pointer-coarse:static pointer-coarse:mt-2 pointer-coarse:flex-row pointer-coarse:gap-2 pointer-coarse:bg-transparent pointer-coarse:ring-0 pointer-coarse:shadow-none"
+                        class="col-start-2 row-start-2 inline-flex w-fit items-center gap-0.5 p-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100 sm:col-start-3 sm:row-start-1 sm:self-start"
                       >
                         <button
                           type="button"
@@ -334,9 +327,10 @@
                           "
                           data-test="step-move-up"
                           [attr.aria-label]="'Move step ' + (i + 1) + ' up'"
-                          class="min-h-11 min-w-11 rounded-lg border border-transparent px-1.5 text-xs text-moss hover:bg-cream-deep hover:border-sage/40 disabled:opacity-30"
+                          title="Move up"
+                          class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted/45 transition-colors hover:bg-cream-deep/70 hover:text-ink-muted focus-visible:text-ink-muted disabled:cursor-not-allowed disabled:opacity-30"
                         >
-                          ↑
+                          <svg lucideArrowUp aria-hidden="true" class="h-3.5 w-3.5"></svg>
                         </button>
                         <button
                           type="button"
@@ -348,9 +342,10 @@
                           "
                           data-test="step-move-down"
                           [attr.aria-label]="'Move step ' + (i + 1) + ' down'"
-                          class="min-h-11 min-w-11 rounded-lg border border-transparent px-1.5 text-xs text-moss hover:bg-cream-deep hover:border-sage/40 disabled:opacity-30"
+                          title="Move down"
+                          class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted/45 transition-colors hover:bg-cream-deep/70 hover:text-ink-muted focus-visible:text-ink-muted disabled:cursor-not-allowed disabled:opacity-30"
                         >
-                          ↓
+                          <svg lucideArrowDown aria-hidden="true" class="h-3.5 w-3.5"></svg>
                         </button>
                         <button
                           type="button"
@@ -362,9 +357,10 @@
                           "
                           data-test="remove-step"
                           [attr.aria-label]="'Remove step ' + (i + 1)"
-                          class="min-h-11 min-w-11 rounded-lg border border-transparent px-1.5 text-xs text-moss hover:bg-cream-deep hover:border-sage/40 disabled:opacity-30"
+                          title="Remove step"
+                          class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-ink-muted/45 transition-colors hover:bg-cream-deep/70 hover:text-ink-muted focus-visible:text-ink-muted disabled:cursor-not-allowed disabled:opacity-30"
                         >
-                          ✕
+                          <svg lucideX aria-hidden="true" class="h-3.5 w-3.5"></svg>
                         </button>
                       </span>
                     }

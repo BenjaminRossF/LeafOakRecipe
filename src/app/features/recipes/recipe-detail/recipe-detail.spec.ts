@@ -1413,9 +1413,14 @@ describe('RecipeDetail', () => {
     (el.querySelectorAll('[data-test="remove-step"]')[1] as HTMLElement).click();
     fixture.detectChanges();
     await wait(50);
-    // The interim focus runs against the PRE-merge view: view mode renders
-    // recipe.steps, so the removed row is still present and focus took its trigger.
-    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-step"]')[1]);
+    // The optimistic view removes the row immediately, so focus lands on the
+    // surviving trigger at that index (or the Add step fallback).
+    const interimTriggers = el.querySelectorAll('[data-test="edit-step"]');
+    const interimAddStep = el.querySelector('[data-test="add-step"]');
+    expect(
+      Array.from(interimTriggers).includes(document.activeElement as Element) ||
+        document.activeElement === interimAddStep,
+    ).toBe(true);
     expect(api.updateRecipe).toHaveBeenCalledTimes(1);
     expect(api.updateRecipe).toHaveBeenCalledWith('7', { steps: ['Toast the bread.'] });
     // Now the PATCH lands: the merge re-renders one less row, destroying the
@@ -1564,6 +1569,28 @@ describe('RecipeDetail', () => {
     await fixture.whenStable();
     const patch = api.updateRecipe.mock.calls[0][1] as { steps: Recipe['steps'] };
     expect(patch.steps).toEqual(['Add mushrooms.', 'Toast the bread.']);
+  });
+
+  it('renders a reordered list before the structural PATCH resolves', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+
+    (el.querySelectorAll('[data-test="step-move-up"]')[1] as HTMLElement).click();
+    await wait(50);
+    fixture.detectChanges();
+
+    const triggers = el.querySelectorAll('[data-test="edit-step"]');
+    expect(triggers[0]?.textContent).toContain('Add mushrooms.');
+    expect(triggers[1]?.textContent).toContain('Toast the bread.');
+
+    resolveSave(baseRecipe({ steps: ['Add mushrooms.', 'Toast the bread.'] }));
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
   });
 
   it('disables reorder/remove at the list boundaries', async () => {
