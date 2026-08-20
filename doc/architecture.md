@@ -21,10 +21,10 @@
      │     └── per-part inline editors (owner-only, exactly one open at a time)
      │           ├── Title           (max 80 chars)
      │           ├── Portion         (min 1)
-      │           ├── Ingredients     (dynamic add/remove, Unit select)
-      │           └── Steps           (per-row click-to-edit; visible add actions, hover-revealed up/down/remove rail; no block Edit/Done)
-      │         each part: <app-save-indicator /> + backend-error banner; title/servings close via Enter/Esc,
-      │         step rows close via Enter/Esc (Shift+Enter newline), ingredients via Done
+       │           ├── Ingredients     (per-row click-to-edit; name/quantity/unit, add/remove/reorder icon rail)
+       │           └── Steps           (per-row click-to-edit; visible add actions, hover-revealed up/down/remove rail)
+       │         each part: <app-save-indicator /> + backend-error banner; title/servings/ingredient rows close via Enter/Esc,
+       │         step rows close via Enter/Esc (Shift+Enter newline); ingredient Add opens an editor, remove/reorder save immediately
      └── <app-signup />             /signup              (lazy)
            ├── @if(!auth) → "Log in to continue" link triggers OIDC
            └── FormField name + email → HttpUserApi
@@ -65,7 +65,8 @@
 │            │               │    resource(recipeResource) │
 │            │               │    resource(authorResource) │
 │            │               │    form(recipeForm)         │
-│            │               │    effect(auto-save)        │
+│            │               │    scheduleSave → doSave   │
+│            │               │    → saveQueue              │
 │            │               │                             │
 │            │               │  Signup                     │
 │            │               │    inject(USER_API)         │
@@ -147,19 +148,27 @@ Route :id ──► withComponentInputBinding() ──► input.required<string>
                                                        │
                isOwner() = recipe.userId === auth.userId()
                                                        │
-               Owner actions:
-                 ├─ title / servings / ingredients **Edit** ──► startEditing(part)
-                 │    flush pending save → clone server-confirmed recipe
-                 │    → editingPart.set(part) → focusFirstField(part)
-                 ├─ existing step text ──► startEditingStep(index)
-                 │    part switch: flush + await + route-id guard
-                 │    → editingStepIndex.set(index) → focus step textarea
-                 └─ "+ Add step" / "Add your first step" ──► onStepAdd()
-                      append empty row → editingStepIndex.set(index)
-                      → focus new step textarea → onFieldChange('steps')
-                      → debounce 800ms (or Enter)
+                Owner actions:
+                  ├─ title / servings text ──► startEditing(part)
+                  │    flush pending save → clone server-confirmed recipe
+                  │    → editingPart.set(part) → focusFirstField(part)
+                  ├─ ingredient row ──► startEditingIngredient(index)
+                  │    flush pending save → clone server-confirmed recipe
+                  │    → editingIngredientIndex.set(index) → focus name field
+                  ├─ + Add ingredient ──► onIngredientAdd()
+                  │    append empty row → editingIngredientIndex.set(index)
+                  │    → focus name field → debounce valid typed content
+                  ├─ ingredient move/remove ──► onIngredientMove*/onIngredientRemove(index)
+                  │    mutate full array → immediate PATCH (serialized)
+                  ├─ existing step text ──► startEditingStep(index)
+                  │    part switch: flush + await + route-id guard
+                  │    → editingStepIndex.set(index) → focus step textarea
+                  └─ "+ Add step" / "Add your first step" ──► onStepAdd()
+                       append empty row → editingStepIndex.set(index)
+                       → focus new step textarea → onFieldChange('steps')
+                       → debounce 800ms (or Enter)
                                                        │
-               Field / step textarea ──► onFieldChange(part) ──► scheduleSave(part)
+                Field / ingredient row / step textarea ──► onFieldChange(part) ──► scheduleSave(part)
                      │                                     │
                      │                           debounce 800ms (AUTO_SAVE_MS)
                      ▼                                     │
@@ -169,19 +178,17 @@ Route :id ──► withComponentInputBinding() ──► input.required<string>
                                    ┌───── saveQueue (serialized) ─────┐
                                    │  PATCH /recipes/:id               │
                                     │ 200 → recipeResource.update(merge)│
-                                   │        saveStatus = 'saved' (3s)  │
-                                   │  400 → backendError banner (draft │
-                                   │        preserved, editor stays)   │
-                                   │  404 → "This recipe no longer     │
-                                   │        exists" + navigate /recipes│
-                                   │  other incl. 401 → 'error' (draft │
-                                   │        preserved, silentRenew)    │
-                                   └───────────────────────────────────┘
+                                    │        saveStatus = 'saved' (3s)  │
+                                    │  400 → row draft/error semantics │
+                                    │  404 → "This recipe no longer     │
+                                    │        exists" + navigate /recipes│
+                                    │  other incl. 401 → 'error'       │
+                                    └───────────────────────────────────┘
 ```
 
-States: **Loading** — skeleton; **Not found** — "That recipe isn't in the pantry." + back; **Load error** — "Couldn't load this recipe." + back; **View mode** — read-only per-part cards, the title and the servings count are click-to-edit for the owner (a pencil appears on hover/focus), ingredients show an **Edit** button, each step's text is a per-row click-to-edit trigger, the quiet ✕/↑/↓ rail is hover-revealed, and the quiet "+ Add step"/"Add your first step" actions are directly visible; the meta line is split (servings above, ingredient/step counts below the steps), and steps have no block **Edit**/**Done** button; **Per-part edit mode** — exactly one part open at a time, step rows use Enter/Esc (Shift+Enter newline), typed content is debounced, remove/reorder PATCH immediately, and Add appends an empty row whose non-empty content commits by debounce or Enter; the live-draft guard keeps rapid actions from re-cloning stale server state, while ✕/↑/↓ are disabled during a steps save and the editor-open continuation re-checks the route id; **Save status** — idle / saving / saved (3 s) / error.
+States: **Loading** — skeleton; **Not found** — "That recipe isn't in the pantry." + back; **Load error** — "Couldn't load this recipe." + back; **View mode** — read-only per-part cards, the title and the servings count are click-to-edit for the owner (a pencil appears on hover/focus), each ingredient row and step text are per-row click-to-edit triggers, the ingredient and step icon rails are hover-revealed, and the quiet add actions are directly visible; the meta line is split (servings above, ingredient/step counts below the steps), and neither ingredients nor steps has a block **Edit**/**Done** button; **Per-part edit mode** — exactly one title/portion part, ingredient row, or step row is open at a time. Ingredient name/quantity/unit edits use Enter/Esc and debounce a full ingredients array; Add appends an empty row and opens its editor, with valid content committed by debounce or Enter; only ingredient remove/reorder actions PATCH immediately, and the last ingredient cannot be removed. Step rows use Enter/Esc (Shift+Enter newline), typed content is debounced, remove/reorder PATCH immediately, and Add appends an empty row whose non-empty content commits by debounce or Enter; live-draft guards keep rapid actions from re-cloning stale server state, while structural controls are disabled during the corresponding save and editor-open continuations re-check the route id; **Save status** — idle / saving / saved (3 s) / error.
 
-The per-part edit state machine lives in `recipe-detail.ts`: `editingPart: signal<EditPart | null>` covers the title, portion, and ingredients block editors, while `editingStepIndex: signal<number | null>` marks the one open step row; `editModel` is the live draft, `saveStatus` reports idle / saving / saved / error, `savingPart` drives per-part "Saving…" text and disabled controls, and `backendErrorPart` scopes the error chrome. Step text edits use Enter/Esc (Shift+Enter inserts a newline) through the same debounced `scheduleSave('steps') → doSave('steps', buildPatch('steps'))` pipeline, which PATCHes the full steps array. Remove/reorder are view-mode buttons guarded by the live draft and PATCH immediately; the directly visible "+ Add step"/"Add your first step" actions append an empty row, set `editingStepIndex`, focus the new textarea, and schedule the non-empty content through the debounce or Enter. The ✕/↑/↓ rail is disabled while a steps save is in flight because view indices are stale. Switching from a live steps draft to another part or existing-step session flushes and awaits the merge, then re-checks the route id so a mid-await navigation cannot open an editor on or merge a PATCH into the new recipe; `onStepAdd()` is the append-safe exception that preserves the live `editModel` and does not await an existing structural save. A serialized `saveQueue` prevents concurrent per-part PATCHes from interleaving into a lost update. Each save sends **only the edited part's fields** as a `PatchRecipe` body; the 200 response is merged into the client resource value (`recipeResource.update((current) => ({ ...current, ...saved }))`) so the read-only view reflects the server state and a partial echo can never blank out fields the template reads.
+The per-part edit state machine lives in `recipe-detail.ts`: `editingPart: signal<EditPart | null>` covers title and portion sessions, `editingIngredientIndex: signal<number | null>` marks the one open ingredient row, and `editingStepIndex: signal<number | null>` marks the one open step row; these editor signals are mutually exclusive. `editModel` is the live draft, `displayedIngredients` selects the live ingredient draft while a row/save/error is active, `saveStatus` reports idle / saving / saved / error, `savingPart` drives per-part "Saving…" text and disabled controls, and `backendErrorPart` scopes the error chrome. Ingredient row edits use Enter/Esc through `scheduleSave('ingredients') → doSave('ingredients', buildPatch('ingredients'))`, which PATCHes the full ingredients array after validation and an 800 ms debounce; Esc cancels only the pending debounce, and an in-flight PATCH still merges. Add only appends an empty row and opens its editor, with valid content committed by debounce or Enter. Ingredient remove/reorder actions mutate the current server-confirmed array and are the only ingredient structural actions that PATCH immediately; the last row cannot be removed. Sibling ingredient triggers and rails remain mounted but inert during row editing. A 400 from row text preserves its open draft and editor; a 400 or other error from editor-less remove/reorder preserves no open editor, and the next structural action re-clones server-confirmed state before applying a new mutation. Step text edits use the same debounced `scheduleSave('steps') → doSave('steps', buildPatch('steps'))` pipeline, which PATCHes the full steps array. Remove/reorder are view-mode buttons guarded by the live draft and PATCH immediately; the directly visible "+ Add step"/"Add your first step" actions append an empty row, set `editingStepIndex`, focus the new textarea, and schedule the non-empty content through the debounce or Enter. The ingredient and step rails are disabled while their part save is in flight because view indices are stale. Switching from a live draft to another part or row session flushes and awaits the merge, then re-checks the route id so a mid-await navigation cannot open an editor on or merge a PATCH into the new recipe; Add is the append-safe exception for the corresponding live draft. A serialized `saveQueue` prevents concurrent PATCHes from interleaving within one browser, but complete-array saves remain last-write-wins across clients. Each save sends only the edited part's fields as a `PatchRecipe` body; for ingredients and steps that field is the complete array. The 200 response is merged into the client resource value, with the submitted ingredient/steps patch as a fallback when a partial response omits the changed array, so a partial echo can never blank out fields the template reads.
 
 ### OIDC Auth Flow (`AuthService` via `angular-auth-oidc-client`)
 
@@ -290,7 +297,7 @@ interface UserApi {
 | Core / Auth   | `core/auth/`        | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `userResolver`                                                              | `angular-auth-oidc-client`, `environment`, `sessionStorage`                    |
 | Layout        | `layout/header/`    | Header: brand, nav, conditionally "New recipe"                                                                                                   | `@angular/router`, `AuthService`, `AuthControls`                               |
 | Shared UI     | `shared/ui/`        | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge`                                                                                       | `@angular/router` (RecipeCard, AuthControls); `User` model (UserBadge)         |
-| Features      | `features/recipes/` | List page (pagination + search), detail page (auto-save edit mode)                                                                               | `RECIPE_API`, `USER_API`, `AuthService`, shared UI components                  |
+| Features      | `features/recipes/` | List page (pagination + search), detail page (per-row click-to-edit and immediate remove/reorder saves)                                          | `RECIPE_API`, `USER_API`, `AuthService`, shared UI components                  |
 | Features      | `features/auth/`    | Signup page                                                                                                                                      | `USER_API`, `AuthService`                                                      |
 | Shell         | `app.ts`            | Skip link, header, `<router-outlet>`, footer                                                                                                     | `layout/`, `@angular/router`                                                   |
 

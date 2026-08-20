@@ -111,16 +111,20 @@ outline-2 outline-offset-2 outline-transparent transition duration-200 focus-vis
 
 The servings (portion) editor was converted to the discreet pattern on the same
 day as the title (see `doc/changes/2026-08-06-servings-click-to-edit.md`): same
-borderless disguise, Enter/Esc, softened ring, and pencil. The ingredients
-editor still uses a bordered form with a **Done** button; the steps editor was
-converted to per-step discreet editing on 2026-08-19 (see
-`doc/changes/2026-08-19-steps-click-to-edit.md`). When rolling out the discreet
-style:
+borderless disguise, Enter/Esc, softened ring, and pencil. Ingredients and steps
+now edit per row. The ingredients ledger remains a bordered box, but its rows
+use the discreet field treatment inside that box. The steps editor was converted
+to per-step discreet editing on 2026-08-19 (see
+`doc/changes/2026-08-19-steps-click-to-edit.md`), and ingredients followed on
+2026-08-20 (see `doc/changes/2026-08-20-ingredient-click-to-edit.md`). When
+rolling out the discreet style:
 
-- **Per-part, per-block:** each part has its own `data-test="edit-<part>"`
-  hook and `startEditing` pipeline; extend one block at a time. Steps are the
-  per-row exception: each step's text is its own `data-test="edit-step"` hook
-  (via `startEditingStep`), never a block editor.
+- **Per-part, per-block:** title and portion each have their own
+  `data-test="edit-<part>"` hook and `startEditing` pipeline; extend one block
+  at a time. Ingredients and Steps are the per-row exceptions: each ingredient
+  row uses `data-test="edit-ingredient"` via `startEditingIngredient`, and each
+  step's text uses `data-test="edit-step"` via `startEditingStep`; neither is a
+  block editor.
 - **Hit areas for small text:** the title's line box is ~32 px; the portion row
   was ~20 px and needed explicit padding to stay ≥ 24 px (WCAG 2.5.8) or the
   repo's 44 px floor — the servings roll-out applied the 44 px floor on a
@@ -128,20 +132,38 @@ style:
   unchanged; see `doc/changes/2026-08-06-servings-click-to-edit.md`).
 - **One icon language:** same pencil, same 150 ms fade, same `group` pattern —
   the affordance must read as a system.
+- **Ingredient box guardrail:** the ingredient list keeps one bordered box as
+  the visual definition of the ledger. Do not add borders around each field or
+  row; the box, not each field, defines the ingredient-list design.
 - **Heading-name pin:** recurs only if a future click-to-edit target is itself
   a heading (e.g., the "Steps" `h2` — pin its accessible name the same way).
 - **Multi-field parts — resolved for steps (2026-08-19):** steps edit **per row**, not per block: one in-place editor at a time (the other rows' triggers and the structural toolbar stay **mounted but inert** — `invisible`/`aria-hidden`/`pointer-events-none` — so no sibling row re-flows), Enter saves & closes, Shift+Enter inserts a newline, Esc cancels; remove/reorder are grouped view-mode toolbar buttons in a stable responsive grid (hover-revealed on fine pointers and always available on coarse pointers) that PATCH the full steps array **immediately** (discrete actions), while the quiet visible "+ Add step"/"Add your first step" buttons append an empty row and open its editor, with non-empty content committed through the 800 ms debounce or Enter; the move/remove buttons are disabled while a steps save is in flight (their view indices are stale vs the live draft); a live-draft guard prevents lost updates during in-flight saves.
+- **Multi-field parts - resolved for ingredients (2026-08-20):** ingredients
+  edit **per row**, not per block: one row editor is open at a time, and the
+  name, quantity, and unit fields are editable together. Enter saves and closes;
+  Esc cancels only the pending debounce and restores the server-confirmed row;
+  it cannot retract an in-flight PATCH. Typed changes use the 800 ms debounce
+  and save the complete ingredients array. Add, remove, and reorder
+  use the shared Steps structural interaction model: Lucide Plus, ArrowUp,
+  ArrowDown, and X icon-only buttons with accessible labels, 44 px hit areas,
+  fine-pointer hover reveal, and coarse-pointer visibility. Remove and reorder
+  PATCH immediately; Add only appends and opens an empty row. Keep the
+  minimum-one-row guard, and keep sibling rows and controls mounted but inert
+  while one row is open. Validation blocks saves for blank or overlong names,
+  non-finite quantities, quantities below `MIN_QUANTITY = 0.0001`, and invalid
+  units. The bordered ingredient box remains the visual container; individual
+  fields do not become separately bordered controls.
 - **The focus ring rolls out with the pattern:** apply the same
   `outline-transparent transition duration-200 focus-visible:outline-leaf/50`
   recipe (or tune the alpha) to each discreet editor for a consistent ring.
 
 ### Pattern status
 
-| Part        | Status     | Notes                                                                                                                                                                                                                                                                                                                                                           |
-| ----------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Title       | Rolled out | 2026-08-06 — base pattern                                                                                                                                                                                                                                                                                                                                       |
-| Servings    | Rolled out | 2026-08-06 — `text-sm` line: 44 px hit area via `py-3 -my-3`; `no-spinner` utility hides number arrows                                                                                                                                                                                                                                                          |
-| Ingredients | Pending    | Multi-field form + Done button; needs Enter/Esc + mouse-cancel decision                                                                                                                                                                                                                                                                                         |
+| Part        | Status     | Notes                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Title       | Rolled out | 2026-08-06 — base pattern                                                                                                                                                                                                                                                                                                                                                          |
+| Servings    | Rolled out | 2026-08-06 — `text-sm` line: 44 px hit area via `py-3 -my-3`; `no-spinner` utility hides number arrows                                                                                                                                                                                                                                                                             |
+| Ingredients | Rolled out | 2026-08-20 - per-row name/quantity/unit editor; Enter/Esc, debounced full-array typed saves, immediate remove/reorder saves, Add-through-editor behavior, Lucide icon rail, and bordered-box guardrail (see doc/changes/2026-08-20-ingredient-click-to-edit.md)                                                                                                                    |
 | Steps       | Rolled out | 2026-08-19 — per-step click-to-edit; Enter save-close, Shift+Enter newline, Esc cancel; grouped responsive toolbar with icon controls and immediate remove/reorder PATCHes; quiet visible "+ Add step" opens an empty row whose non-empty content commits by debounce or Enter; auto-grow textarea keeps the row height stable (see doc/changes/2026-08-19-steps-click-to-edit.md) |
 
 ### Steps (per-step rollout)
@@ -187,10 +209,11 @@ banner sits below the heading.
 - Session logs: `doc/changes/2026-08-06-title-click-to-edit.md` (view-mode
   trigger), `doc/changes/2026-08-06-title-editor-discreet.md` (editor restyle,
   Done removal, focus ring), `doc/changes/2026-08-19-steps-click-to-edit.md`
-  (per-step rollout)
+  (per-step rollout), `doc/changes/2026-08-20-ingredient-click-to-edit.md`
+  (per-ingredient-row rollout)
 - Feature docs: `doc/features/recipe-browsing.md` (editing model, design
   tokens), `doc/features/reactive-state.md` (per-part edit state machine,
-  debounced PATCH queue)
+  debounced PATCH queue), `doc/features/iconography.md` (Lucide action standard)
 - Code: `src/app/features/recipes/recipe-detail/recipe-detail.html`,
   `recipe-detail.ts` (`finishEditing`, `cancelEditing`),
   `src/styles.css` (design tokens, global focus ring, reduced-motion)

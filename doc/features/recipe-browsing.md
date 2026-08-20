@@ -20,23 +20,25 @@
 
 ### Recipe detail (`/recipes/:id`)
 
-**Mobile:** single column — back link, title, meta, description, ingredients.
+**Mobile:** single column in this order: back link, title/servings, ingredients,
+then steps.
 
-**Desktop:** 60/40 split — content left, sticky ingredients panel right.
+**Desktop:** 60/40 split — title/servings and steps stay in the content column;
+the bordered ingredients ledger is a sticky panel on the right.
 
-**Editing model:** per-part inline click-to-edit. Owners click the title itself or the servings count to edit it (a pencil appears on hover/focus) and see an **Edit** button for ingredients; clicking a part swaps it for an inline editor with debounced auto-save. The title and servings editors are discreet content-style inputs (borderless, label and hint sr-only) with **Enter** as the only "done" (save & close) and **Esc** to cancel; the ingredients editor is a lightweight bordered form ending in a **Done** button. Steps are **per-step click-to-edit**: each step's text is the trigger, with a pencil on hover/focus; the editor is an auto-grow borderless textarea; **Enter** saves & closes, **Shift+Enter** inserts a newline, and **Esc** cancels. The ✕/↑/↓ controls are quiet hover-revealed rail actions for owners; the "+ Add step"/"Add your first step" buttons are quiet, directly visible view-mode actions that append an empty row and open its editor. Remove/reorder PATCH immediately, while non-empty content edits, including an added row, commit through the 800 ms debounce or Enter; there is no steps **Edit**/**Done** button anymore. The servings meta line is split: "N servings" sits below the title, and "N ingredients · N steps" sits below the steps section. Exactly one part is editable at a time; while a step editor is open, the other steps' triggers and the structural rail stay mounted but inert (no re-flow). Non-owners see a fully read-only page with no edit affordances.
+**Editing model:** per-part inline click-to-edit. Owners click the title itself or the servings count to edit it (a pencil appears on hover/focus). Each ingredient row is also a click-to-edit trigger with the shared pencil affordance; one row swaps to a three-field editor for name, quantity, and unit. Ingredient typing uses an 800 ms debounce and PATCHes the complete ingredients array. Enter saves and closes the row; Esc cancels only the pending debounce and restores the server-confirmed values; an in-flight PATCH still lands. Add only appends and opens an empty row; valid content in that row saves through the 800 ms debounce or Enter. Remove and reorder are icon-only row actions that PATCH immediately; removal stops at one remaining row. The bordered ingredient box remains the visual ledger container, not a border around each field. Steps are **per-step click-to-edit**: each step's text is the trigger, with a pencil on hover/focus; the editor is an auto-grow borderless textarea; **Enter** saves and closes, **Shift+Enter** inserts a newline, and **Esc** cancels. The ingredient and step structural rails use the shared icon interaction model. The "+ Add step"/"Add your first step" buttons are quiet, directly visible view-mode actions that append an empty row and open its editor. Remove/reorder PATCH immediately, while non-empty content edits, including added rows, commit through the 800 ms debounce or Enter; there are no ingredient or steps block **Edit**/**Done** buttons. The servings meta line is split: "N servings" sits below the title, and "N ingredients · N steps" sits below the steps section. Exactly one row or part is editable at a time; while an ingredient or step row is open, sibling triggers and structural rails stay mounted but inert (no re-flow). Non-owners see a fully read-only page with no edit affordances.
 
 **Create flow:** "New recipe" in the header POSTs a blank recipe via the `recipes/new` guard and redirects to `/recipes/:id` with `state: { isNew: true }` — the title editor is already open and focused.
 
 **States:**
 
-| State             | User sees                                                                                                                                                                                                                                                                                                                                      |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading           | Skeleton placeholder + "Loading recipe…" (SR)                                                                                                                                                                                                                                                                                                  |
-| Error             | "Couldn't load this recipe." + Browse recipes                                                                                                                                                                                                                                                                                                  |
-| Not found         | "That recipe isn't in the pantry." + Browse recipes                                                                                                                                                                                                                                                                                            |
-| Success (view)    | Title, N servings (click-to-edit), steps, ingredient/step counts below the steps, ingredients ledger; owner sees click-to-edit title and servings (pencil on hover/focus), per-step text triggers, a quiet hover-revealed ✕/↑/↓ rail, and directly visible quiet "+ Add step"/"Add your first step" actions; there is no steps **Edit** button |
-| Success (editing) | One part replaced by its editor; "Saving…"/"Saved" via the save indicator; **Done** closes and saves (steps: Enter)                                                                                                                                                                                                                            |
+| State             | User sees                                                                                                                                                                                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loading           | Skeleton placeholder + "Loading recipe…" (SR)                                                                                                                                                                                                                                                              |
+| Error             | "Couldn't load this recipe." + Browse recipes                                                                                                                                                                                                                                                              |
+| Not found         | "That recipe isn't in the pantry." + Browse recipes                                                                                                                                                                                                                                                        |
+| Success (view)    | Title, N servings (click-to-edit), steps, ingredient/step counts below the steps, ingredients ledger; owner sees title/servings triggers, per-row ingredient and step triggers, quiet hover-revealed icon rails, and directly visible add actions; there are no ingredient or steps block **Edit** buttons |
+| Success (editing) | One ingredient row or part replaced by its editor; "Saving…"/"Saved" via the scoped save indicator; Enter saves and closes, Esc cancels, and invalid ingredient drafts stay open without PATCHing                                                                                                          |
 
 ## Recipe card (shared component)
 
@@ -88,6 +90,10 @@ Ingredients render as definition rows:
 - Focus rings on all interactive elements (leaf color, 2px + offset)
 - Touch targets ≥ 44px (nav, back, clear)
 - `prefers-reduced-motion` honored globally
+- **Action icons:** ingredient and step rails use `@lucide/angular` `Pencil`,
+  `Plus`, `ArrowUp`, `ArrowDown`, and `X` with the contracts in
+  `doc/features/iconography.md`: icon-only buttons have complete accessible
+  labels, pointer titles, visible focus, and at least 44 px hit areas.
 
 ## Design tokens
 

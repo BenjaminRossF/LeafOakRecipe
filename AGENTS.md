@@ -2,8 +2,6 @@
 
 Angular 22 standalone SPA with Tailwind CSS v4, Vitest, OIDC auth via `angular-auth-oidc-client`, and HTTP API layer backed by AWS serverless.
 
-**Hard constraint:** You are **forbidden** from making commits. Do not create commits, amend commits, use `git commit`, or any equivalent. Make file changes only — the user will handle version control.
-
 ## Commands
 
 | Command                         | Action                                 |

@@ -10,10 +10,18 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { LucideArrowDown, LucideArrowUp, LucideX } from '@lucide/angular';
+import { LucideArrowDown, LucideArrowUp, LucidePencil, LucidePlus, LucideX } from '@lucide/angular';
 import { RouterLink, Router } from '@angular/router';
 import { Title } from '@angular/platform-browser';
-import { applyEach, FormField, form, maxLength, min, required } from '@angular/forms/signals';
+import {
+  applyEach,
+  FormField,
+  form,
+  maxLength,
+  min,
+  required,
+  validate,
+} from '@angular/forms/signals';
 import { RECIPE_API, PatchRecipe } from '@app/core/api/recipe-api';
 import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
@@ -24,6 +32,7 @@ import { UserBadge } from '@shared/ui/user-badge/user-badge';
 
 const TITLE_MAX = 80;
 const INGREDIENT_NAME_MAX = 60;
+const INGREDIENT_NAME_MESSAGE = 'Enter an ingredient name.';
 const MIN_QUANTITY = 0.0001;
 const AUTO_SAVE_MS = 800;
 const UNITS: Unit[] = ['g', 'kg', 'mg', 'cup', 'spoon', 'l', 'ml'];
@@ -44,6 +53,8 @@ interface PendingSave {
     UserBadge,
     LucideArrowDown,
     LucideArrowUp,
+    LucidePencil,
+    LucidePlus,
     LucideX,
   ],
   templateUrl: './recipe-detail.html',
@@ -72,6 +83,7 @@ export default class RecipeDetail {
 
   private _isNew = false;
   readonly isOwner = computed(() => {
+    if (this.recipeResource.error()) return false;
     const recipe = this.recipeResource.value();
     const userId = this.auth.userId();
     return !!recipe && !!userId && recipe.userId === userId;
@@ -81,6 +93,8 @@ export default class RecipeDetail {
   readonly editingPart = signal<EditPart | null>(null);
   /** Index of the step whose in-place editor is open, or null. Steps edit per-row, never as a block. */
   readonly editingStepIndex = signal<number | null>(null);
+  /** Index of the ingredient row whose in-place editor is open, or null. */
+  readonly editingIngredientIndex = signal<number | null>(null);
   /** Part that produced the current backendError — lets the steps chrome stay visible after a failed structural save with no editor open. */
   readonly backendErrorPart = signal<EditPart | null>(null);
   readonly saveStatus = signal<SaveStatus>('idle');
@@ -108,8 +122,23 @@ export default class RecipeDetail {
     applyEach(path.ingredients, (ing) => {
       required(ing.name);
       maxLength(ing.name, INGREDIENT_NAME_MAX);
+      validate(ing.name, ({ value }) =>
+        value().trim().length > 0
+          ? undefined
+          : { kind: 'ingredientName', message: INGREDIENT_NAME_MESSAGE },
+      );
       required(ing.quantity);
       min(ing.quantity, MIN_QUANTITY);
+      validate(ing.quantity, ({ value }) =>
+        Number.isFinite(value()) && value() >= MIN_QUANTITY
+          ? undefined
+          : { kind: 'quantity', message: 'Enter a finite quantity greater than 0.' },
+      );
+      validate(ing.unit, ({ value }) =>
+        UNITS.includes(value() as Unit)
+          ? undefined
+          : { kind: 'unit', message: 'Choose a valid unit.' },
+      );
     });
     applyEach(path.steps, (step) => {
       required(step);
@@ -120,6 +149,13 @@ export default class RecipeDetail {
   readonly units = UNITS;
   readonly titleLength = computed(() => this.editModel().title.length);
   readonly titleInput = viewChild<ElementRef<HTMLInputElement>>('titleInput');
+  readonly currentIngredients = computed(() => {
+    const recipe = this.recipeResource.value();
+    return this.hasLiveIngredientsDraft()
+      ? (this.editModel().ingredients ?? [])
+      : (recipe?.ingredients ?? []);
+  });
+  readonly displayedIngredients = computed(() => this.currentIngredients());
   readonly displayedSteps = computed(() => {
     const recipe = this.recipeResource.value();
     if (!recipe) return [];
@@ -196,10 +232,25 @@ export default class RecipeDetail {
       }
       this.editingPart.set(null);
       this.editingStepIndex.set(null);
+      this.editingIngredientIndex.set(null);
       this.backendErrorPart.set(null);
       this.savingPart.set(null);
       this.saveStatus.set('idle');
       this.backendError.set(null);
+    });
+
+    // Authentication can change while an ingredient editor is open. Drop its
+    // draft and pending debounce immediately so the next render is read-only.
+    effect(() => {
+      if (this.isOwner()) return;
+      if (
+        this.editingIngredientIndex() === null &&
+        this.editingPart() !== 'ingredients' &&
+        this.pendingSave?.part !== 'ingredients'
+      ) {
+        return;
+      }
+      this.clearIngredientEditorAfterOwnershipLoss();
     });
 
     this.destroyRef.onDestroy(() => {
@@ -208,31 +259,35 @@ export default class RecipeDetail {
     });
   }
 
+  private clearIngredientEditorAfterOwnershipLoss(): void {
+    if (this.pendingSave?.part === 'ingredients') {
+      clearTimeout(this.pendingSave.timer);
+      this.pendingSave = null;
+    }
+    const recipe = this.recipeResource.value();
+    if (recipe) this.editModel.set(this.cloneRecipe(recipe));
+    this.editingIngredientIndex.set(null);
+    if (this.editingPart() === 'ingredients') this.editingPart.set(null);
+    if (this.backendErrorPart() === 'ingredients') {
+      this.backendErrorPart.set(null);
+      this.backendError.set(null);
+    }
+    this.saveStatus.set('idle');
+  }
+
   async startEditing(part: EditPart): Promise<void> {
     if (!this.isOwner()) return;
     const recipe = this.recipeResource.value();
     if (!recipe) return;
     const id = this.id();
-    // Flush any pending save from a previously edited part before switching.
-    // Build the patch from the current model NOW (the model still holds the old
-    // part's draft — editModel is replaced below).
-    // 'steps' is unreachable here (the block Edit button was deleted), but if a
-    // future caller passes it, flush unconditionally — the loop below would
-    // otherwise busy-spin on the pending debounce (await saveQueue resolves
-    // immediately when nothing is in flight).
-    if (part === 'steps') this.flushPendingSave();
-    else this.flushPendingSaveExcept(part);
-    // Wait out any steps save (pending debounce or in-flight PATCH) so the new
-    // part's draft is built from server-confirmed state — never from a stale
-    // clone that could later revert the steps change with a superset PATCH.
-    // The loop re-reads the tail in case a new steps save started while waiting.
-    while (this.pendingSave?.part === 'steps' || this.savingPart() === 'steps') {
-      await this.saveQueue;
+    if (this.activeEditorPart() !== null) {
+      if (!(await this.closeAnyOtherEditor(part))) return;
+      if (this.id() !== id) return;
     }
-    if (this.id() !== id) return; // route changed mid-await — never touch the new recipe's state
-    // A per-row step editor and a part editor are mutually exclusive.
-    this.editingStepIndex.set(null);
+    if (part === 'ingredients' && this.savingPart() === 'ingredients') return;
     this.editModel.set(this.cloneRecipe(this.recipeResource.value() ?? recipe));
+    this.editingStepIndex.set(null);
+    this.editingIngredientIndex.set(null);
     this.editingPart.set(part);
     this.backendError.set(null);
     this.backendErrorPart.set(null);
@@ -252,18 +307,11 @@ export default class RecipeDetail {
     // editor on the wrong row after the merge (view indices are stale vs the
     // live draft).
     if (this.editingStepIndex() !== null) return;
-    // Part switch: close the other part's editor via closeOtherPartEditor — it
-    // flushes the pending debounce NOW (Esc must never cancel a structural
-    // action), awaits the queue (covering any in-flight steps save), and on a
-    // failed flush keeps the other part's editor mounted with its draft + banner.
-    // When NO part editor is open there is nothing to flush — opening the step
-    // editor is synchronous so the editor renders on the click's own change
-    // detection pass (the tests rely on this: no microtask gap).
-    if (this.editingPart() !== null) {
-      if (!(await this.closeOtherPartEditor())) return;
-      if (this.id() !== id) return; // route changed mid-await — never touch the new recipe's state
-      if (this.editingStepIndex() !== null) return; // another editor opened while we waited (first-click-wins)
+    if (this.activeEditorPart() !== null) {
+      if (!(await this.closeAnyOtherEditor('steps'))) return;
+      if (this.id() !== id) return;
     }
+    if (this.activeEditorPart() !== null || this.savingPart() === 'ingredients') return;
     // Clone the server-confirmed recipe into the model FIRST — editModel is not
     // populated until an editor opens, so only the clone carries the live step
     // count the vanished-row guard below must compare against.
@@ -273,6 +321,7 @@ export default class RecipeDetail {
       return;
     }
     this.editingStepIndex.set(index);
+    this.editingIngredientIndex.set(null);
     this.backendError.set(null);
     this.backendErrorPart.set(null);
     this.saveStatus.set('idle');
@@ -293,28 +342,44 @@ export default class RecipeDetail {
     }
   }
 
-  /** Flush whatever save is pending (any part) — the PATCH is built NOW from the current model. */
-  private flushPendingSave(): void {
-    const pending = this.pendingSave;
-    if (pending) {
-      clearTimeout(pending.timer);
-      this.pendingSave = null;
-      void this.doSave(pending.part, this.buildPatch(pending.part));
+  async startEditingIngredient(index: number): Promise<void> {
+    if (!this.isOwner() || this.editingIngredientIndex() !== null) return;
+    if (this.savingPart() === 'ingredients') return;
+    const recipe = this.recipeResource.value();
+    if (!recipe) return;
+    const id = this.id();
+    if (!(await this.closeAnyOtherEditor('ingredients'))) return;
+    if (
+      this.id() !== id ||
+      !this.isOwner() ||
+      this.activeEditorPart() !== null ||
+      this.savingPart() === 'ingredients'
+    ) {
+      return;
     }
+    this.editModel.set(this.cloneRecipe(this.recipeResource.value() ?? recipe));
+    if (index >= this.currentIngredients().length || index < 0) return;
+    this.editingPart.set(null);
+    this.editingStepIndex.set(null);
+    this.editingIngredientIndex.set(index);
+    this.backendError.set(null);
+    this.backendErrorPart.set(null);
+    this.saveStatus.set('idle');
+    this.focusIngredientField(index);
   }
 
-  /**
-   * Flush a pending debounced save when the user moves to a different part. The
-   * patch is built NOW from the current model, which still holds the old part's
-   * draft before editModel is replaced.
-   */
-  private flushPendingSaveExcept(part: EditPart): void {
+  /** Flush whatever save is pending, refusing invalid ingredient drafts. */
+  private flushPendingSave(): boolean {
     const pending = this.pendingSave;
-    if (pending && pending.part !== part) {
-      clearTimeout(pending.timer);
-      this.pendingSave = null;
-      void this.doSave(pending.part, this.buildPatch(pending.part));
+    if (!pending) return true;
+    clearTimeout(pending.timer);
+    this.pendingSave = null;
+    if (pending.part === 'ingredients' && !this.areIngredientsValid()) {
+      this.saveStatus.set('idle');
+      return false;
     }
+    void this.doSave(pending.part, this.buildPatch(pending.part));
+    return true;
   }
 
   /** True while a steps draft is live: an editor is open or a steps save is pending/in-flight. */
@@ -326,33 +391,68 @@ export default class RecipeDetail {
     );
   }
 
+  /** True while an ingredient draft is live, including a failed save awaiting retry. */
+  private hasLiveIngredientsDraft(): boolean {
+    return (
+      this.editingIngredientIndex() !== null ||
+      this.editingPart() === 'ingredients' ||
+      this.savingPart() === 'ingredients' ||
+      this.backendErrorPart() === 'ingredients'
+    );
+  }
+
+  private activeEditorPart(): EditPart | null {
+    if (this.editingPart() !== null) return this.editingPart();
+    if (this.editingStepIndex() !== null) return 'steps';
+    if (this.editingIngredientIndex() !== null) return 'ingredients';
+    return null;
+  }
+
+  private areIngredientsValid(): boolean {
+    const ingredients = this.editModel().ingredients ?? [];
+    return ingredients.every((_, index) => this.isIngredientRowValid(index));
+  }
+
   /**
-   * Closing another part's editor is a part switch: flush its pending debounce
-   * and wait for the result. If the flushed save FAILS, the editor stays mounted
-   * with its draft + banner (the app's failure contract) and the structural
-   * action aborts. Returns false when the flush failed.
+   * Switches the single active editor. A failed flush deliberately leaves the
+   * current editor mounted so its draft remains available for correction.
    */
-  private async closeOtherPartEditor(): Promise<boolean> {
-    if (this.editingPart() === null) return true;
-    const part = this.editingPart();
-    this.flushPendingSave();
+  private async closeAnyOtherEditor(nextPart: EditPart): Promise<boolean> {
+    const activePart = this.activeEditorPart();
+    if (activePart === null || activePart === nextPart) return true;
+    const id = this.id();
+    if (!this.flushPendingSave()) return false;
     await this.saveQueue;
-    if (this.backendErrorPart() === part) return false; // flush failed — keep the editor + draft + banner
+    if (this.id() !== id) return false;
+    if (this.backendErrorPart() === activePart) return false;
     this.editingPart.set(null);
+    this.editingStepIndex.set(null);
+    this.editingIngredientIndex.set(null);
     this.backendError.set(null);
     this.backendErrorPart.set(null);
     this.saveStatus.set('idle');
     return true;
   }
 
-  /** Clone with a normalized steps array — API responses may omit `steps` (partial echo). */
+  private async closeOtherPartEditor(): Promise<boolean> {
+    return this.closeAnyOtherEditor('steps');
+  }
+
+  /** Clone with normalized collection arrays — API responses may omit either array. */
   private cloneRecipe(r: Recipe): Recipe {
-    return structuredClone({ ...r, steps: r.steps ?? [] });
+    return structuredClone({ ...r, ingredients: r.ingredients ?? [], steps: r.steps ?? [] });
   }
 
   /** Re-clone the edit model from server-confirmed state unless a steps draft is live. */
   private ensureFreshStepModel(): void {
     if (this.hasLiveStepsDraft()) return;
+    const recipe = this.recipeResource.value();
+    if (recipe) this.editModel.set(this.cloneRecipe(recipe));
+  }
+
+  private ensureFreshIngredientModel(): void {
+    // Structural actions always start from the last server-confirmed collection.
+    // A failed optimistic mutation remains in editModel while its banner is shown.
     const recipe = this.recipeResource.value();
     if (recipe) this.editModel.set(this.cloneRecipe(recipe));
   }
@@ -404,6 +504,11 @@ export default class RecipeDetail {
   }
 
   finishEditing(part: EditPart): void {
+    if (part === 'ingredients' && !this.isOwner()) return;
+    if (part === 'ingredients' && this.editingIngredientIndex() !== null) {
+      this.finishEditingIngredient();
+      return;
+    }
     if (this.pendingSave?.part === part) {
       clearTimeout(this.pendingSave.timer);
       this.pendingSave = null;
@@ -423,6 +528,10 @@ export default class RecipeDetail {
    * PATCH cannot be retracted — the server's result still lands (source of truth).
    */
   cancelEditing(part: EditPart): void {
+    if (part === 'ingredients' && this.editingIngredientIndex() !== null) {
+      this.cancelEditingIngredient();
+      return;
+    }
     if (this.editingPart() !== part) return;
     if (this.pendingSave?.part === part) {
       clearTimeout(this.pendingSave.timer);
@@ -525,30 +634,230 @@ export default class RecipeDetail {
     this.focusStepTrigger(index ?? undefined);
   }
 
+  private focusIngredientField(index: number): void {
+    const focus = () => {
+      const rows = this.host.nativeElement.querySelectorAll('[data-test="ingredient-row"]');
+      (rows[index]?.querySelector('[data-test="ingredient-name"]') as HTMLElement | null)?.focus();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(focus));
+    } else {
+      setTimeout(focus, 0);
+    }
+  }
+
+  private focusIngredientTrigger(index?: number): void {
+    const focus = () => {
+      const triggers = this.host.nativeElement.querySelectorAll('[data-test="edit-ingredient"]');
+      const fallback = triggers[triggers.length - 1] as HTMLElement | undefined;
+      const target =
+        index !== undefined && index < triggers.length
+          ? (triggers[index] as HTMLElement)
+          : fallback;
+      if (target) target.focus();
+      else
+        (
+          this.host.nativeElement.querySelector(
+            '[data-test="add-ingredient"]',
+          ) as HTMLElement | null
+        )?.focus();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(focus));
+    } else {
+      setTimeout(focus, 0);
+    }
+  }
+
+  private closeIngredientEditor(): void {
+    const index = this.editingIngredientIndex();
+    this.editingIngredientIndex.set(null);
+    this.focusIngredientTrigger(index ?? undefined);
+  }
+
   private closePartEditor(part: EditPart): void {
     if (part === 'steps') this.closeStepEditor();
-    else this.closeEditor(part);
+    else if (part === 'ingredients' && this.editingIngredientIndex() !== null) {
+      this.closeIngredientEditor();
+    } else this.closeEditor(part);
   }
 
-  onIngredientAdd(): void {
+  async onIngredientAdd(): Promise<void> {
+    if (!this.isOwner() || this.editingIngredientIndex() !== null || this.savingPart() !== null) {
+      return;
+    }
+    const recipe = this.recipeResource.value();
+    if (!recipe) return;
+    const id = this.id();
+    if (!(await this.closeAnyOtherEditor('ingredients'))) return;
+    if (
+      this.id() !== id ||
+      !this.isOwner() ||
+      this.activeEditorPart() !== null ||
+      this.savingPart() !== null
+    ) {
+      return;
+    }
+    this.editModel.set(this.cloneRecipe(this.recipeResource.value() ?? recipe));
     this.editModel.update((m) => ({
       ...m,
-      ingredients: [...m.ingredients, { name: '', quantity: 0, unit: 'g' as Unit }],
+      ingredients: [...m.ingredients, { name: '', quantity: 1, unit: 'g' as Unit }],
     }));
-    this.onFieldChange('ingredients');
-    setTimeout(() => {
-      const rows = this.host.nativeElement.querySelectorAll('[data-test="ingredient-row"]');
-      (rows[rows.length - 1]?.querySelector('input') as HTMLInputElement | undefined)?.focus();
-    }, 0);
+    const index = this.editModel().ingredients.length - 1;
+    this.editingPart.set(null);
+    this.editingStepIndex.set(null);
+    this.editingIngredientIndex.set(index);
+    this.saveStatus.set('idle');
+    this.focusIngredientField(index);
   }
 
-  onIngredientRemove(index: number): void {
-    if (this.editModel().ingredients.length <= 1) return;
+  onIngredientInput(): void {
+    if (!this.isOwner() || this.editingIngredientIndex() === null) return;
+    this.scheduleSave('ingredients', () => {
+      const index = this.editingIngredientIndex();
+      return this.isOwner() && index !== null && this.isIngredientRowValid(index);
+    });
+  }
+
+  onIngredientKeydownEnter(event: Event): void {
+    const e = event as KeyboardEvent;
+    if (e.isComposing) return;
+    event.preventDefault();
+    this.finishEditingIngredient();
+  }
+
+  onIngredientKeydownEscape(): void {
+    this.cancelEditingIngredient();
+  }
+
+  finishEditingIngredient(): void {
+    const index = this.editingIngredientIndex();
+    if (!this.isOwner() || index === null || !this.isIngredientRowValid(index)) return;
+    if (this.pendingSave?.part === 'ingredients') {
+      clearTimeout(this.pendingSave.timer);
+      this.pendingSave = null;
+    }
+    const patch = this.buildPatch('ingredients');
+    if (this.isPartDirty('ingredients', patch)) {
+      void this.doSave('ingredients', patch, { closeOnSuccess: true });
+    } else {
+      this.closeIngredientEditor();
+    }
+  }
+
+  cancelEditingIngredient(): void {
+    if (this.editingIngredientIndex() === null) return;
+    if (this.pendingSave?.part === 'ingredients') {
+      clearTimeout(this.pendingSave.timer);
+      this.pendingSave = null;
+    }
+    const recipe = this.recipeResource.value();
+    if (recipe) this.editModel.set(this.cloneRecipe(recipe));
+    this.saveStatus.set('idle');
+    this.backendError.set(null);
+    this.backendErrorPart.set(null);
+    this.closeIngredientEditor();
+  }
+
+  private isIngredientRowValid(index: number): boolean {
+    const ingredient = this.recipeForm.ingredients[index];
+    if (!ingredient) return false;
+    return (
+      !ingredient.name().invalid() &&
+      !ingredient.quantity().invalid() &&
+      !ingredient.unit().invalid()
+    );
+  }
+
+  async onIngredientRemove(index: number): Promise<void> {
+    if (!this.isOwner() || this.editingIngredientIndex() !== null || this.savingPart() !== null) {
+      return;
+    }
+    const ingredients = this.currentIngredients();
+    if (index < 0 || index >= ingredients.length || ingredients.length <= 1) return;
+    const id = this.id();
+    if (!(await this.closeAnyOtherEditor('ingredients'))) return;
+    if (
+      this.id() !== id ||
+      !this.isOwner() ||
+      this.activeEditorPart() !== null ||
+      this.savingPart() !== null
+    ) {
+      return;
+    }
+    this.ensureFreshIngredientModel();
+    const current = this.currentIngredients();
+    if (index < 0 || index >= current.length || current.length <= 1) return;
     this.editModel.update((m) => ({
       ...m,
       ingredients: m.ingredients.filter((_, i) => i !== index),
     }));
-    this.onFieldChange('ingredients');
+    const save = this.doSave('ingredients', this.buildPatch('ingredients'));
+    this.focusIngredientTrigger(index);
+    await save;
+    if (
+      this.id() !== id ||
+      !this.isOwner() ||
+      this.activeEditorPart() !== null ||
+      this.savingPart() === 'ingredients'
+    ) {
+      return;
+    }
+    this.focusIngredientTrigger(index);
+  }
+
+  async onIngredientMoveUp(index: number): Promise<void> {
+    if (!this.isOwner() || this.editingIngredientIndex() !== null || this.savingPart() !== null) {
+      return;
+    }
+    const ingredients = this.currentIngredients();
+    if (index <= 0 || index >= ingredients.length) return;
+    const id = this.id();
+    if (!(await this.closeAnyOtherEditor('ingredients'))) return;
+    if (
+      this.id() !== id ||
+      !this.isOwner() ||
+      this.activeEditorPart() !== null ||
+      this.savingPart() !== null
+    ) {
+      return;
+    }
+    this.ensureFreshIngredientModel();
+    const current = this.currentIngredients();
+    if (index <= 0 || index >= current.length) return;
+    this.editModel.update((m) => {
+      const next = [...m.ingredients];
+      [next[index - 1], next[index]] = [next[index], next[index - 1]];
+      return { ...m, ingredients: next };
+    });
+    void this.doSave('ingredients', this.buildPatch('ingredients'));
+  }
+
+  async onIngredientMoveDown(index: number): Promise<void> {
+    if (!this.isOwner() || this.editingIngredientIndex() !== null || this.savingPart() !== null) {
+      return;
+    }
+    const ingredients = this.currentIngredients();
+    if (index < 0 || index >= ingredients.length - 1) return;
+    const id = this.id();
+    if (!(await this.closeAnyOtherEditor('ingredients'))) return;
+    if (
+      this.id() !== id ||
+      !this.isOwner() ||
+      this.activeEditorPart() !== null ||
+      this.savingPart() !== null
+    ) {
+      return;
+    }
+    this.ensureFreshIngredientModel();
+    const current = this.currentIngredients();
+    if (index < 0 || index >= current.length - 1) return;
+    this.editModel.update((m) => {
+      const next = [...m.ingredients];
+      [next[index], next[index + 1]] = [next[index + 1], next[index]];
+      return { ...m, ingredients: next };
+    });
+    void this.doSave('ingredients', this.buildPatch('ingredients'));
   }
 
   async onStepAdd(): Promise<void> {
@@ -649,20 +958,25 @@ export default class RecipeDetail {
   }
 
   canRemoveIngredient(): boolean {
-    return this.editModel().ingredients.length > 1;
+    return this.currentIngredients().length > 1;
   }
   dismissBackendError(): void {
     this.backendError.set(null);
     this.backendErrorPart.set(null);
   }
 
-  private scheduleSave(part: EditPart): void {
+  private scheduleSave(part: EditPart, canSave?: () => boolean): void {
+    if (part === 'ingredients' && !this.isOwner()) return;
     if (this.pendingSave) clearTimeout(this.pendingSave.timer);
     this.saveStatus.set('saving');
     this.pendingSave = {
       part,
       timer: setTimeout(() => {
         this.pendingSave = null;
+        if (canSave && !canSave()) {
+          this.saveStatus.set('idle');
+          return;
+        }
         // Build the patch at FIRE time: the model has the latest keystroke by then.
         // Building it in the (input) handler can capture a stale value, because the
         // [formField] host listener runs after the template's (input) listener.
@@ -680,7 +994,9 @@ export default class RecipeDetail {
       case 'portion':
         return { portion_number: Number.isFinite(m.portion_number) ? m.portion_number : 1 };
       case 'ingredients':
-        return { ingredients: m.ingredients.filter((i) => i.name.trim().length > 0) };
+        return {
+          ingredients: m.ingredients.map((i) => ({ ...i, name: i.name.trim() })),
+        };
       case 'steps':
         return { steps: m.steps.map((s) => s.trim()).filter((s) => s.length > 0) };
     }
@@ -695,7 +1011,7 @@ export default class RecipeDetail {
       case 'portion':
         return patch.portion_number !== current.portion_number;
       case 'ingredients':
-        return JSON.stringify(patch.ingredients) !== JSON.stringify(current.ingredients);
+        return JSON.stringify(patch.ingredients) !== JSON.stringify(current.ingredients ?? []);
       case 'steps':
         return JSON.stringify(patch.steps) !== JSON.stringify(current.steps);
     }
@@ -722,8 +1038,13 @@ export default class RecipeDetail {
     // per-part PATCHes could interleave into a lost update; serialization also keeps
     // recipeResource.update(...) merge calls in request order.
     this.saveQueue = this.saveQueue
-      .then(() => this.api.updateRecipe(id, patch))
+      .then(() => {
+        if (part === 'ingredients' && !this.isOwner()) return undefined;
+        return this.api.updateRecipe(id, patch);
+      })
       .then((saved) => {
+        if (!saved) return;
+        if (part === 'ingredients' && !this.isOwner()) return;
         // Stale-save guard: if the route param changed while this PATCH was in
         // flight, the id-reset effect already cleared the edit state — skip every
         // side effect so recipe 7's response can never overwrite recipe 999's view.
@@ -735,6 +1056,17 @@ export default class RecipeDetail {
         // stays intact while still honoring the server's patched values.
         this.recipeResource.update((current) => {
           const merged = { ...current, ...saved };
+          if (part === 'ingredients') {
+            merged.ingredients =
+              saved.ingredients !== undefined
+                ? saved.ingredients
+                : (patch.ingredients?.map((ingredient) => ({
+                    ...ingredient,
+                    unit: ingredient.unit as Unit,
+                  })) ??
+                  current?.ingredients ??
+                  []);
+          }
           // Keep an optimistic structural update visible even when the API
           // returns a partial recipe without the patched steps array.
           if (part === 'steps' && !saved.steps) {
@@ -755,6 +1087,10 @@ export default class RecipeDetail {
       })
       .catch((err) => {
         if (this.id() !== id) return; // stale failure — do not banner/navigate the new recipe
+        if (part === 'ingredients' && !this.isOwner()) {
+          this.clearIngredientEditorAfterOwnershipLoss();
+          return;
+        }
         if (err instanceof ApiErrorResponse && err.status === 404) {
           // doc/api-reference.md PATCH /recipes/{id} — deleted by another client/session,
           // or an ownership change (cross-user PATCH now returns 404, never 403):

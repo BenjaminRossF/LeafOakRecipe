@@ -8,7 +8,7 @@ import { RECIPE_API } from '@app/core/api/recipe-api';
 import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { ApiErrorResponse } from '@app/core/api/api-error';
-import { Recipe } from '@app/core/models/recipe';
+import { Recipe, Unit } from '@app/core/models/recipe';
 import RecipeDetail from './recipe-detail';
 
 const OWNER_ID = 'u1';
@@ -42,6 +42,14 @@ function fakeApi(initial: Recipe) {
       return recipe;
     }),
   };
+}
+
+function plainIngredients(patch: Record<string, unknown>): Recipe['ingredients'] {
+  return (patch['ingredients'] as Recipe['ingredients']).map(({ name, quantity, unit }) => ({
+    name,
+    quantity,
+    unit,
+  }));
 }
 
 describe('RecipeDetail', () => {
@@ -88,6 +96,15 @@ describe('RecipeDetail', () => {
     return harness;
   }
 
+  async function renderResourceError(route: string): Promise<RouterTestingHarness> {
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl(route, RecipeDetail);
+    await harness.fixture.whenStable();
+    await wait(50);
+    harness.fixture.detectChanges();
+    return harness;
+  }
+
   it('renders title, ingredients, and steps', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
@@ -106,10 +123,103 @@ describe('RecipeDetail', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[data-test="edit-title"]')).not.toBeNull();
     expect(el.querySelector('[data-test="edit-portion"]')).not.toBeNull();
-    expect(el.querySelector('[data-test="edit-ingredients"]')).not.toBeNull();
-    // Steps: one click-to-edit trigger per step (the block Edit button is gone).
+    expect(el.querySelectorAll('[data-test="edit-ingredient"]')).toHaveLength(2);
+    // Ingredients and steps use one click-to-edit trigger per row (the block Edit buttons are gone).
     expect(el.querySelectorAll('[data-test="edit-step"]')).toHaveLength(2);
     expect(el.querySelector('[data-test="add-step"]')).not.toBeNull();
+  });
+
+  it('exposes per-row ingredient controls only to the recipe owner', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelectorAll('[data-test="edit-ingredient"]')).toHaveLength(2);
+    expect(el.querySelector('[data-test="edit-ingredients"]')).toBeNull();
+    expect(el.querySelector('[data-test="done-ingredients"]')).toBeNull();
+    expect(el.querySelector('[data-test="add-ingredient"]')).not.toBeNull();
+
+    userId.set(OTHER_ID);
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="edit-ingredient"]')).toBeNull();
+    expect(el.querySelector('[data-test="ingredient-move-up"]')).toBeNull();
+    expect(el.querySelector('[data-test="ingredient-move-down"]')).toBeNull();
+    expect(el.querySelector('[data-test="remove-ingredient"]')).toBeNull();
+    expect(el.querySelector('[data-test="add-ingredient"]')).toBeNull();
+  });
+
+  it('keeps a whitespace-only ingredient draft open without PATCHing', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.startEditingIngredient(0);
+    component.editModel.update((model) => ({
+      ...model,
+      ingredients: model.ingredients.map((ingredient, index) =>
+        index === 0 ? { ...ingredient, name: '   ' } : ingredient,
+      ),
+    }));
+    component.onIngredientInput();
+    await wait(900);
+    await harness.fixture.whenStable().catch(() => undefined);
+
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(component.editingIngredientIndex()).toBe(0);
+    expect(component.recipeForm.ingredients[0].name().errors()).toContainEqual(
+      expect.objectContaining({
+        kind: 'ingredientName',
+        message: 'Enter an ingredient name.',
+      }),
+    );
+  });
+
+  it('does not switch away from an invalid ingredient draft during a flush', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.startEditingIngredient(0);
+    component.editModel.update((model) => ({
+      ...model,
+      ingredients: model.ingredients.map((ingredient, index) =>
+        index === 0 ? { ...ingredient, name: '\t ' } : ingredient,
+      ),
+    }));
+    component.onIngredientInput();
+
+    await component.startEditing('title');
+
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(component.editingIngredientIndex()).toBe(0);
+    expect(component.editingPart()).toBeNull();
+  });
+
+  it('keeps rapid ingredient editor and add calls to one active editor', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+
+    await Promise.all([component.startEditingIngredient(0), component.startEditingIngredient(1)]);
+    expect(component.editingIngredientIndex()).toBe(0);
+    expect(component.editingPart()).toBeNull();
+    expect(component.editingStepIndex()).toBeNull();
+
+    component.cancelEditingIngredient();
+    await Promise.all([component.onIngredientAdd(), component.onIngredientAdd()]);
+    expect(component.editingIngredientIndex()).toBe(2);
+    expect(component.editingPart()).toBeNull();
+    expect(component.editModel().ingredients).toHaveLength(3);
+    await wait(50);
+  });
+
+  it('rejects a concurrent ingredient structural mutation after the first save starts', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+
+    await Promise.all([component.onIngredientMoveUp(1), component.onIngredientMoveDown(0)]);
+    await wait(50);
+
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', {
+      ingredients: [
+        { name: 'Bread', quantity: 2, unit: 'cup' },
+        { name: 'Mushrooms', quantity: 200, unit: 'g' },
+      ],
+    });
   });
 
   it('hides edit affordances for non-owners and never PATCHes', async () => {
@@ -118,7 +228,7 @@ describe('RecipeDetail', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[data-test="edit-title"]')).toBeNull();
     expect(el.querySelector('[data-test="edit-portion"]')).toBeNull();
-    expect(el.querySelector('[data-test="edit-ingredients"]')).toBeNull();
+    expect(el.querySelector('[data-test="edit-ingredient"]')).toBeNull();
     expect(el.querySelector('[data-test="edit-step"]')).toBeNull();
     expect(el.querySelector('[data-test="step-move-up"]')).toBeNull();
     expect(el.querySelector('[data-test="remove-step"]')).toBeNull();
@@ -213,12 +323,12 @@ describe('RecipeDetail', () => {
   it('adds an ingredient row and PATCHes the full ingredients array', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
-    (el.querySelector('[data-test="edit-ingredients"]') as HTMLElement).click();
-    fixture.detectChanges();
     (el.querySelector('[data-test="add-ingredient"]') as HTMLElement).click();
+    await fixture.whenStable();
     fixture.detectChanges();
-    // The new row starts empty; buildPatch('ingredients') filters empty names, so
-    // type a real name before the debounce fires or the PATCH would omit the row.
+    // The new row starts empty; ingredient auto-save validates the active row and
+    // skips the PATCH while it is invalid. Enter a real name before the debounce
+    // fires; rows are removed only through an explicit remove action.
     const rows = el.querySelectorAll('[data-test="ingredient-row"]');
     const newName = rows[rows.length - 1].querySelector(
       '[data-test="ingredient-name"]',
@@ -236,8 +346,6 @@ describe('RecipeDetail', () => {
   it('removes an ingredient row and PATCHes the trimmed array', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
-    (el.querySelector('[data-test="edit-ingredients"]') as HTMLElement).click();
-    fixture.detectChanges();
     // Settle the focus-into-editor timer before removing a row: jsdom's click()
     // does not move focus, so the focused row input stays attached through the
     // removal. Without this settle, Angular's NG01904 orphan-field guard is
@@ -245,18 +353,19 @@ describe('RecipeDetail', () => {
     // makes this ordering natural, the spec just has to await it.
     await wait(50);
     const rows = el.querySelectorAll('[data-test="ingredient-row"]');
-    (rows[1].querySelector('[data-test="remove-ingredient"]') as HTMLElement).click();
-    await wait(900);
+    (el.querySelectorAll('[data-test="remove-ingredient"]')[1] as HTMLElement).click();
+    await wait(50);
     await fixture.whenStable();
     const patch = api.updateRecipe.mock.calls[0][1] as { ingredients: Recipe['ingredients'] };
     expect(patch.ingredients).toHaveLength(1);
     expect(patch.ingredients[0].name).toBe('Mushrooms');
   });
 
-  it('keeps the ingredients editor open for further changes', async () => {
+  it('keeps the edited ingredient row open while sibling rows stay in view mode', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
-    (el.querySelector('[data-test="edit-ingredients"]') as HTMLElement).click();
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
     fixture.detectChanges();
     const nameInput = el.querySelector(
       '[data-test="ingredient-row"] [data-test="ingredient-name"]',
@@ -266,7 +375,10 @@ describe('RecipeDetail', () => {
     await wait(900);
     await fixture.whenStable();
     expect(api.updateRecipe).toHaveBeenCalledTimes(1);
-    expect(el.querySelector('[data-test="done-ingredients"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="done-ingredients"]')).toBeNull();
+    expect(el.querySelectorAll('[data-test="ingredient-row"]')).toHaveLength(1);
+    expect(el.querySelectorAll('[data-test="edit-ingredient"]')).toHaveLength(1);
+    expect(el.textContent).toContain('Bread');
   });
 
   it('saves the edited step after the debounce with the full steps array', async () => {
@@ -343,10 +455,11 @@ describe('RecipeDetail', () => {
     expect(navigateSpy).toHaveBeenCalledWith(['/recipes']);
   });
 
-  it('moves focus into the ingredients editor and back to the Edit button on close', async () => {
+  it('moves focus into the ingredient editor and back to the same row trigger on close', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
-    (el.querySelector('[data-test="edit-ingredients"]') as HTMLElement).click();
+    const trigger = el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement;
+    trigger.click();
     fixture.detectChanges();
     await wait(50);
     fixture.detectChanges();
@@ -354,20 +467,18 @@ describe('RecipeDetail', () => {
       '[data-test="ingredient-row"] [data-test="ingredient-name"]',
     ) as HTMLInputElement;
     expect(document.activeElement).toBe(nameInput);
-    (el.querySelector('[data-test="done-ingredients"]') as HTMLElement).click();
-    // Render the view-mode button synchronously BEFORE the focus-return timer
-    // fires, so the re-queried edit button exists when closeEditor's setTimeout(0)
-    // runs (FIFO-timer ordering must not be left to chance).
+    (el.querySelector('[data-test="ingredient-name"]') as HTMLElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
     fixture.detectChanges();
     await wait(50);
     fixture.detectChanges();
-    const editBtn = el.querySelector('[data-test="edit-ingredients"]') as HTMLElement;
-    expect(document.activeElement).toBe(editBtn);
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-ingredient"]')[0]);
   });
 
   it('shows the load-error state when the initial fetch fails', async () => {
     api.getRecipeById.mockRejectedValueOnce(new Error('network down'));
-    const { fixture } = await render();
+    const { fixture } = await renderResourceError('/recipes/7');
     expect(fixture.nativeElement.textContent).toContain("Couldn't load this recipe.");
   });
 
@@ -375,7 +486,7 @@ describe('RecipeDetail', () => {
     api.getRecipeById.mockRejectedValueOnce(
       new ApiErrorResponse(404, { error: 'Recipe with id "999" not found' }),
     );
-    const harness = await render('/recipes/999');
+    const harness = await renderResourceError('/recipes/999');
     // Pins the error branch (html:17-27): the 404 must surface as a resource
     // error — not a resolved-undefined fallback (html:38-48), which renders the
     // same heading and would otherwise make the text assertion vacuous.
@@ -391,14 +502,14 @@ describe('RecipeDetail', () => {
     api.getRecipeById.mockRejectedValueOnce(
       new ApiErrorResponse(404, { error: 'Recipe with id "999" not found' }),
     );
-    await render('/recipes/999');
+    await renderResourceError('/recipes/999');
     await wait(50);
     expect(document.title).toBe('Recipe not found · LeafOak');
   });
 
   it('sets the document title to "Recipe unavailable" on a non-404 error', async () => {
     api.getRecipeById.mockRejectedValueOnce(new Error('network down'));
-    await render('/recipes/7');
+    await renderResourceError('/recipes/7');
     await wait(50);
     expect(document.title).toBe('Recipe unavailable · LeafOak');
   });
@@ -408,7 +519,7 @@ describe('RecipeDetail', () => {
     api.getRecipeById.mockRejectedValueOnce(
       new ApiErrorResponse(401, { error: 'Missing or invalid Cognito claims' }),
     );
-    const { fixture } = await render('/recipes/7');
+    const { fixture } = await renderResourceError('/recipes/7');
     expect(vi.mocked(auth.login)).toHaveBeenCalledTimes(1);
   });
 
@@ -420,7 +531,7 @@ describe('RecipeDetail', () => {
     api.getRecipeById.mockRejectedValue(
       new ApiErrorResponse(401, { error: 'Missing or invalid Cognito claims' }),
     );
-    const harness = await render('/recipes/7');
+    const harness = await renderResourceError('/recipes/7');
     // Non-vacuous: the first 401 must have triggered login exactly once.
     expect(vi.mocked(auth.login)).toHaveBeenCalledTimes(1);
     // Same-route param change reuses this component instance; the resource
@@ -429,6 +540,7 @@ describe('RecipeDetail', () => {
     await harness.navigateByUrl('/recipes/8', RecipeDetail);
     await wait(50);
     await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
     // Prove the re-fire actually happened, so the guard was exercised (not vacuous).
     expect(api.getRecipeById).toHaveBeenCalledTimes(2);
     expect(api.getRecipeById).toHaveBeenLastCalledWith('8', expect.anything());
@@ -445,22 +557,935 @@ describe('RecipeDetail', () => {
     titleInput.dispatchEvent(new Event('input'));
     // Open the ingredients editor before the 800 ms debounce fires: the pending
     // title save must still be flushed exactly once, targeting the same id.
-    (el.querySelector('[data-test="edit-ingredients"]') as HTMLElement).click();
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
     await wait(50);
     await fixture.whenStable();
     expect(api.updateRecipe).toHaveBeenCalledTimes(1);
     expect(api.updateRecipe).toHaveBeenCalledWith('7', { title: 'Flushed' });
   });
 
-  it('moves focus to the add button when an editor opens with no rows', async () => {
+  it('adds and focuses a new ingredient editor when the list is empty', async () => {
     api.getRecipeById.mockResolvedValueOnce(baseRecipe({ ingredients: [] }));
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
-    (el.querySelector('[data-test="edit-ingredients"]') as HTMLElement).click();
+    (el.querySelector('[data-test="add-ingredient"]') as HTMLElement).click();
     fixture.detectChanges();
     await wait(50);
     fixture.detectChanges();
-    expect(document.activeElement).toBe(el.querySelector('[data-test="add-ingredient"]'));
+    expect(el.querySelector('[data-test="ingredient-name"]')).not.toBeNull();
+    expect(document.activeElement).toBe(el.querySelector('[data-test="ingredient-name"]'));
+  });
+
+  it('edits ingredient name, quantity, and unit in one debounced full-array PATCH', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+
+    const row = el.querySelector('[data-test="ingredient-row"]') as HTMLElement;
+    const name = row.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    const quantity = row.querySelector('[data-test="ingredient-qty"]') as HTMLInputElement;
+    const unit = row.querySelector('[data-test="ingredient-unit"]') as HTMLSelectElement;
+    name.value = ' Porcini ';
+    name.dispatchEvent(new Event('input'));
+    quantity.value = '250';
+    quantity.dispatchEvent(new Event('input'));
+    unit.value = 'kg';
+    unit.dispatchEvent(new Event('change', { bubbles: true }));
+    unit.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    await wait(900);
+    await fixture.whenStable();
+
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(plainIngredients(api.updateRecipe.mock.calls[0][1])).toEqual([
+      { name: 'Porcini', quantity: 250, unit: 'kg' },
+      { name: 'Bread', quantity: 2, unit: 'cup' },
+    ]);
+  });
+
+  it('collapses intermediate ingredient keystrokes into one PATCH', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'P';
+    name.dispatchEvent(new Event('input'));
+    await wait(400);
+    name.value = 'Po';
+    name.dispatchEvent(new Event('input'));
+    await wait(400);
+    name.value = 'Porcini';
+    name.dispatchEvent(new Event('input'));
+    await wait(900);
+    await fixture.whenStable();
+
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(plainIngredients(api.updateRecipe.mock.calls[0][1])).toEqual([
+      { name: 'Porcini', quantity: 200, unit: 'g' },
+      { name: 'Bread', quantity: 2, unit: 'cup' },
+    ]);
+  });
+
+  it('closes an unchanged ingredient row on Enter without PATCHing', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[1] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = ' Bread ';
+    name.dispatchEvent(new Event('input'));
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-test="ingredient-row"]')).toBeNull();
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-ingredient"]')[1]);
+  });
+
+  it('saves and closes a changed ingredient row on Enter', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'Porcini';
+    name.dispatchEvent(new Event('input'));
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('[data-test="ingredient-row"]')).toBeNull();
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-ingredient"]')[0]);
+  });
+
+  it('cancels an ingredient draft on Esc and restores its original values', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const row = el.querySelector('[data-test="ingredient-row"]') as HTMLElement;
+    const name = row.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    const quantity = row.querySelector('[data-test="ingredient-qty"]') as HTMLInputElement;
+    const unit = row.querySelector('[data-test="ingredient-unit"]') as HTMLSelectElement;
+    name.value = 'Discarded';
+    name.dispatchEvent(new Event('input'));
+    quantity.value = '99';
+    quantity.dispatchEvent(new Event('input'));
+    unit.value = 'kg';
+    unit.dispatchEvent(new Event('change'));
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    await wait(950);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-test="ingredient-row"]')).toBeNull();
+    expect(el.textContent).toContain('Mushrooms');
+    expect(el.textContent).not.toContain('Discarded');
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-ingredient"]')[0]);
+  });
+
+  it('keeps sibling ingredient rows and controls inert while one row is edited', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const triggerWrapper = el.querySelector('span[inert]') as HTMLElement;
+    const siblingWrapper = triggerWrapper;
+    const siblingTrigger = el.querySelector('[data-test="edit-ingredient"]');
+    const rails = el.querySelectorAll('[data-test="remove-ingredient"]');
+
+    expect(triggerWrapper).not.toBeNull();
+    expect(siblingWrapper.getAttribute('inert')).toBe('');
+    expect(siblingWrapper.getAttribute('tabindex')).toBe('-1');
+    expect(siblingWrapper.getAttribute('aria-hidden')).toBe('true');
+    expect(siblingTrigger).not.toBeNull();
+    expect(rails).toHaveLength(1);
+    rails.forEach((remove) => {
+      const rail = (remove as HTMLElement).parentElement as HTMLElement;
+      expect(rail.getAttribute('inert')).toBe('');
+      expect(rail.getAttribute('tabindex')).toBe('-1');
+      expect(rail.getAttribute('aria-hidden')).toBe('true');
+    });
+
+    (siblingTrigger as HTMLElement).click();
+    (rails[0] as HTMLElement).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="ingredient-row"]')).not.toBeNull();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('has icon-only ingredient actions with accessible labels and no legacy text actions', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-test="edit-ingredients"]')).toBeNull();
+    expect(el.querySelector('[data-test="done-ingredients"]')).toBeNull();
+    const buttons = Array.from(el.querySelectorAll('button'));
+    expect(
+      buttons.some((button) =>
+        /^(Edit|Done|Remove|Add ingredient)$/.test(button.textContent?.trim() ?? ''),
+      ),
+    ).toBe(false);
+    expect(el.querySelector('[data-test="add-ingredient"]')?.getAttribute('aria-label')).toBe(
+      'Add ingredient',
+    );
+    expect(el.querySelector('[data-test="remove-ingredient"]')?.getAttribute('aria-label')).toBe(
+      'Remove ingredient 1',
+    );
+    expect(
+      el.querySelector('[data-test="ingredient-edit-icon"]')?.getAttribute('aria-hidden'),
+    ).toBe('true');
+  });
+
+  it('appends an ingredient and saves all three new-row fields after debounce', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="add-ingredient"]') as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const row = el.querySelector('[data-test="ingredient-row"]') as HTMLElement;
+    const name = row.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    const quantity = row.querySelector('[data-test="ingredient-qty"]') as HTMLInputElement;
+    const unit = row.querySelector('[data-test="ingredient-unit"]') as HTMLSelectElement;
+    name.value = 'Porcini';
+    name.dispatchEvent(new Event('input'));
+    quantity.value = '3';
+    quantity.dispatchEvent(new Event('input'));
+    unit.value = 'spoon';
+    unit.dispatchEvent(new Event('change', { bubbles: true }));
+    unit.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    await wait(900);
+    await fixture.whenStable();
+
+    expect(plainIngredients(api.updateRecipe.mock.calls[0][1])).toEqual([
+      { name: 'Mushrooms', quantity: 200, unit: 'g' },
+      { name: 'Bread', quantity: 2, unit: 'cup' },
+      { name: 'Porcini', quantity: 3, unit: 'spoon' },
+    ]);
+  });
+
+  it('ignores structural ingredient actions while a row editor is open', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+    await component.startEditingIngredient(0);
+    await component.onIngredientRemove(1);
+    await component.onIngredientMoveDown(0);
+    await component.onIngredientAdd();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(component.editingIngredientIndex()).toBe(0);
+    expect(component.editModel().ingredients).toHaveLength(2);
+    await harness.fixture.whenStable();
+    expect(el.querySelector('[data-test="ingredient-row"]')).not.toBeNull();
+  });
+
+  it('removes an ingredient immediately, focuses a survivor, and disables last-row removal', async () => {
+    api.getRecipeById.mockResolvedValueOnce(
+      baseRecipe({
+        ingredients: [
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Oil', quantity: 1, unit: 'spoon' },
+        ],
+      }),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    await wait(50);
+    const remove = el.querySelectorAll('[data-test="remove-ingredient"]')[2] as HTMLElement;
+    remove.click();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', {
+      ingredients: [
+        { name: 'Mushrooms', quantity: 200, unit: 'g' },
+        { name: 'Bread', quantity: 2, unit: 'cup' },
+      ],
+    });
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-ingredient"]')[1]);
+
+    (el.querySelectorAll('[data-test="remove-ingredient"]')[1] as HTMLElement).click();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(
+      (el.querySelector('[data-test="remove-ingredient"]') as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('moves ingredients up and down with immediate full-array PATCHes and boundary disables', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const ups = el.querySelectorAll('[data-test="ingredient-move-up"]');
+    const downs = el.querySelectorAll('[data-test="ingredient-move-down"]');
+    expect((ups[0] as HTMLButtonElement).disabled).toBe(true);
+    expect((downs[1] as HTMLButtonElement).disabled).toBe(true);
+
+    (ups[1] as HTMLElement).click();
+    await wait(50);
+    await fixture.whenStable();
+    expect(api.updateRecipe).toHaveBeenNthCalledWith(1, '7', {
+      ingredients: [
+        { name: 'Bread', quantity: 2, unit: 'cup' },
+        { name: 'Mushrooms', quantity: 200, unit: 'g' },
+      ],
+    });
+    (el.querySelectorAll('[data-test="ingredient-move-down"]')[0] as HTMLElement).click();
+    await wait(50);
+    await fixture.whenStable();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(2);
+    expect(plainIngredients(api.updateRecipe.mock.calls[1][1])).toEqual([
+      { name: 'Mushrooms', quantity: 200, unit: 'g' },
+      { name: 'Bread', quantity: 2, unit: 'cup' },
+    ]);
+  });
+
+  for (const invalid of [
+    { label: 'empty name', ingredient: { name: '' } },
+    { label: 'non-finite quantity', ingredient: { quantity: Number.NaN } },
+    { label: 'zero quantity', ingredient: { quantity: 0 } },
+    { label: 'negative quantity', ingredient: { quantity: -1 } },
+    { label: 'invalid unit', ingredient: { unit: 'pinch' as Unit } },
+  ]) {
+    it(`keeps an ${invalid.label} draft open and never PATCHes`, async () => {
+      const harness = await render();
+      const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+      await component.startEditingIngredient(0);
+      component.editModel.update((model) => ({
+        ...model,
+        ingredients: model.ingredients.map((ingredient, index) =>
+          index === 0 ? { ...ingredient, ...invalid.ingredient } : ingredient,
+        ),
+      }));
+      component.onIngredientInput();
+      await wait(900);
+      await harness.fixture.whenStable();
+      harness.fixture.detectChanges();
+      const field =
+        'name' in invalid.ingredient
+          ? '[data-test="ingredient-name"]'
+          : 'unit' in invalid.ingredient
+            ? '[data-test="ingredient-unit"]'
+            : '[data-test="ingredient-qty"]';
+      expect(api.updateRecipe).not.toHaveBeenCalled();
+      expect(component.editingIngredientIndex()).toBe(0);
+      expect(harness.fixture.nativeElement.querySelector(field)?.getAttribute('aria-invalid')).toBe(
+        'true',
+      );
+    });
+  }
+
+  it('disables ingredient structural controls while the save is in flight', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="ingredient-move-up"]')[1] as HTMLElement).click();
+    await wait(50);
+    fixture.detectChanges();
+    expect(
+      Array.from(el.querySelectorAll('[data-test="ingredient-move-up"]')).every(
+        (button) => (button as HTMLButtonElement).disabled,
+      ),
+    ).toBe(true);
+    expect(
+      Array.from(el.querySelectorAll('[data-test="ingredient-move-down"]')).every(
+        (button) => (button as HTMLButtonElement).disabled,
+      ),
+    ).toBe(true);
+    expect(
+      Array.from(el.querySelectorAll('[data-test="remove-ingredient"]')).every(
+        (button) => (button as HTMLButtonElement).disabled,
+      ),
+    ).toBe(true);
+    resolveSave(
+      baseRecipe({
+        ingredients: [
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+        ],
+      }),
+    );
+    await wait(50);
+    await fixture.whenStable();
+  });
+
+  it('serializes structural saves and uses the latest confirmed collection', async () => {
+    api.getRecipeById.mockResolvedValueOnce(
+      baseRecipe({
+        ingredients: [
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Oil', quantity: 1, unit: 'spoon' },
+        ],
+      }),
+    );
+    let resolveFirst!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveFirst = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const first = component.onIngredientRemove(2);
+    await wait(50);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    await component.onIngredientRemove(1);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    resolveFirst(
+      baseRecipe({
+        ingredients: [
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+        ],
+      }),
+    );
+    await first;
+    await wait(50);
+    await harness.fixture.whenStable();
+    await component.onIngredientRemove(1);
+    await wait(50);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(2);
+    expect(plainIngredients(api.updateRecipe.mock.calls[1][1])).toEqual([
+      { name: 'Mushrooms', quantity: 200, unit: 'g' },
+    ]);
+  });
+
+  it('recovers a later ingredient action from server state after a rejected structural save', async () => {
+    api.getRecipeById.mockResolvedValueOnce(
+      baseRecipe({
+        ingredients: [
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Oil', quantity: 1, unit: 'spoon' },
+        ],
+      }),
+    );
+    let rejectFirst!: (error: unknown) => void;
+    let resolveSecond!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((_resolve, reject) => (rejectFirst = reject)),
+    );
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSecond = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const first = component.onIngredientRemove(2);
+    await wait(50);
+    rejectFirst(new Error('first save failed'));
+    await first;
+    await wait(50);
+    expect(component.backendErrorPart()).toBe('ingredients');
+    const second = component.onIngredientRemove(1);
+    await wait(50);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(2);
+    expect(component.backendErrorPart()).toBe('ingredients');
+    expect(plainIngredients(api.updateRecipe.mock.calls[1][1])).toEqual([
+      { name: 'Mushrooms', quantity: 200, unit: 'g' },
+      { name: 'Oil', quantity: 1, unit: 'spoon' },
+    ]);
+    resolveSecond(
+      baseRecipe({
+        ingredients: [
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+          { name: 'Oil', quantity: 1, unit: 'spoon' },
+        ],
+      }),
+    );
+    await second;
+    expect(component.backendError()).toBeNull();
+    expect(component.backendErrorPart()).toBeNull();
+  });
+
+  it('keeps a 400 ingredient draft open, scopes its banner, and clears it after success', async () => {
+    api.updateRecipe.mockRejectedValueOnce(
+      new ApiErrorResponse(400, { error: 'ingredient quantity is invalid' }),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'Porcini';
+    name.dispatchEvent(new Event('input'));
+    await wait(900);
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.querySelector('[data-test="ingredient-row"]')).not.toBeNull();
+    expect(name.value).toBe('Porcini');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      'ingredient quantity is invalid',
+    );
+    expect(el.querySelectorAll('[role="alert"]')).toHaveLength(1);
+
+    (el.querySelector('[role="alert"] [aria-label="Dismiss error"]') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+
+    name.value = 'Porcini Again';
+    name.dispatchEvent(new Event('input'));
+    await wait(900);
+    await wait(50);
+    await fixture.whenStable();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(2);
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('preserves a draft and shows scoped Save failed state for a generic ingredient error', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new Error('network down'));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'Never Saved';
+    name.dispatchEvent(new Event('input'));
+    await wait(900);
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.querySelector('[data-test="ingredient-row"]')).not.toBeNull();
+    expect((el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement).value).toBe(
+      'Never Saved',
+    );
+    expect(el.textContent).toContain('Save failed');
+    expect(el.querySelector('aside app-save-indicator')).not.toBeNull();
+  });
+
+  it('navigates away after a 404 ingredient PATCH', async () => {
+    const router = TestBed.inject(Router);
+    const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    api.updateRecipe.mockRejectedValueOnce(
+      new ApiErrorResponse(404, { error: 'Recipe with id "7" not found' }),
+    );
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="remove-ingredient"]') as HTMLElement).click();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('This recipe no longer exists');
+    expect(navigateSpy).toHaveBeenCalledWith(['/recipes']);
+  });
+
+  for (const [label, response, expected] of [
+    ['empty response', {}, ['Mushrooms']],
+    ['unrelated response', { title: 'Updated elsewhere' }, ['Mushrooms']],
+    ['undefined ingredients response', { ingredients: undefined }, ['Mushrooms']],
+    ['explicit empty ingredients response', { ingredients: [] }, []],
+  ] as const) {
+    it(`preserves remove state with a partial ${label}`, async () => {
+      api.updateRecipe.mockResolvedValueOnce(response as unknown as Recipe);
+      const { fixture } = await render();
+      const el = fixture.nativeElement as HTMLElement;
+      (el.querySelectorAll('[data-test="remove-ingredient"]')[1] as HTMLElement).click();
+      await wait(50);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const names = Array.from(el.querySelectorAll('[data-test="edit-ingredient"]')).map((button) =>
+        button.querySelector('span')?.textContent?.trim(),
+      );
+      expect(names).toEqual(expected);
+    });
+  }
+
+  for (const [label, response, expected] of [
+    ['empty response', {}, ['Bread', 'Mushrooms']],
+    ['unrelated response', { title: 'Updated elsewhere' }, ['Bread', 'Mushrooms']],
+    ['undefined ingredients response', { ingredients: undefined }, ['Bread', 'Mushrooms']],
+    ['explicit empty ingredients response', { ingredients: [] }, []],
+  ] as const) {
+    it(`merges ingredient PATCH responses with ${label} precedence`, async () => {
+      api.updateRecipe.mockResolvedValueOnce(response as unknown as Recipe);
+      const { fixture } = await render();
+      const el = fixture.nativeElement as HTMLElement;
+      (el.querySelectorAll('[data-test="ingredient-move-up"]')[1] as HTMLElement).click();
+      await wait(50);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const names = Array.from(el.querySelectorAll('[data-test="edit-ingredient"]')).map((button) =>
+        button.querySelector('span')?.textContent?.trim(),
+      );
+      expect(names).toEqual(expected);
+    });
+  }
+
+  it('rejects direct ingredient structural handlers while a save is in flight', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="ingredient-move-up"]')[1] as HTMLElement).click();
+    await wait(50);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+
+    await component.onIngredientMoveDown(0);
+    await component.onIngredientRemove(1);
+    await component.onIngredientAdd();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(component.editingIngredientIndex()).toBeNull();
+
+    resolveSave(
+      baseRecipe({
+        ingredients: [
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+        ],
+      }),
+    );
+    await wait(50);
+    await harness.fixture.whenStable();
+  });
+
+  it('rejects direct ingredient structural handlers during a title save', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.startEditing('title');
+    component.editModel.update((model) => ({ ...model, title: 'Saving title' }));
+    component.finishEditing('title');
+    await wait(50);
+
+    expect(component.savingPart()).toBe('title');
+    await component.onIngredientMoveDown(0);
+    await component.onIngredientRemove(1);
+    await component.onIngredientAdd();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(component.editingIngredientIndex()).toBeNull();
+
+    resolveSave(baseRecipe({ title: 'Saving title' }));
+    await wait(50);
+    await harness.fixture.whenStable();
+  });
+
+  it('rejects direct ingredient structural handlers during a steps save', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.startEditingStep(0);
+    component.editModel.update((model) => ({
+      ...model,
+      steps: ['Saving step.', ...model.steps.slice(1)],
+    }));
+    component.finishEditingStep();
+    await wait(50);
+
+    expect(component.savingPart()).toBe('steps');
+    await component.onIngredientMoveDown(0);
+    await component.onIngredientRemove(1);
+    await component.onIngredientAdd();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(component.editingIngredientIndex()).toBeNull();
+
+    resolveSave(baseRecipe({ steps: ['Saving step.', 'Add mushrooms.'] }));
+    await wait(50);
+    await harness.fixture.whenStable();
+  });
+
+  it('keeps an invalid draft from deleting a row until its X control is used', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+    await component.startEditingIngredient(0);
+    component.editModel.update((model) => ({
+      ...model,
+      ingredients: model.ingredients.map((ingredient, index) =>
+        index === 0 ? { ...ingredient, name: '' } : ingredient,
+      ),
+    }));
+    component.onIngredientInput();
+    component.cancelEditingIngredient();
+    await wait(50);
+    await harness.fixture.whenStable();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(el.querySelectorAll('[data-test="edit-ingredient"]')).toHaveLength(2);
+
+    (el.querySelectorAll('[data-test="remove-ingredient"]')[1] as HTMLElement).click();
+    await wait(50);
+    await harness.fixture.whenStable();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(plainIngredients(api.updateRecipe.mock.calls[0][1])).toEqual([
+      { name: 'Mushrooms', quantity: 200, unit: 'g' },
+    ]);
+  });
+
+  it('disables the add-ingredient control while an ingredient save is in flight', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="ingredient-move-up"]')[1] as HTMLElement).click();
+    await wait(50);
+    const add = el.querySelector('[data-test="add-ingredient"]') as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    add.click();
+    await component.onIngredientAdd();
+    expect(component.editingIngredientIndex()).toBeNull();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+
+    resolveSave(
+      baseRecipe({
+        ingredients: [
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+        ],
+      }),
+    );
+    await wait(50);
+    await harness.fixture.whenStable();
+  });
+
+  it('flushes an ingredient draft before opening the steps editor', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'Flushed ingredient';
+    name.dispatchEvent(new Event('input'));
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    await wait(50);
+    await fixture.whenStable();
+    expect(plainIngredients(api.updateRecipe.mock.calls[0][1])).toEqual([
+      { name: 'Flushed ingredient', quantity: 200, unit: 'g' },
+      { name: 'Bread', quantity: 2, unit: 'cup' },
+    ]);
+    expect(el.querySelector('[data-test="ingredient-row"]')).toBeNull();
+    expect(el.querySelector('[data-test="step-content"]')).not.toBeNull();
+  });
+
+  it('flushes a step draft before opening an ingredient editor', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const step = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    step.value = 'Flushed step.';
+    step.dispatchEvent(new Event('input'));
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await wait(50);
+    await fixture.whenStable();
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', {
+      steps: ['Flushed step.', 'Add mushrooms.'],
+    });
+    expect(el.querySelector('[data-test="step-content"]')).toBeNull();
+    expect(el.querySelector('[data-test="ingredient-row"]')).not.toBeNull();
+    expect(el.querySelectorAll('[data-test="step-content"]')).toHaveLength(0);
+  });
+
+  it('does not switch editors when an ingredient flush fails', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new ApiErrorResponse(400, { error: 'bad ingredient' }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'Bad ingredient';
+    name.dispatchEvent(new Event('input'));
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.querySelector('[data-test="ingredient-row"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="step-content"]')).toBeNull();
+    expect(el.textContent).toContain('bad ingredient');
+  });
+
+  it('does not switch to an ingredient editor when a step flush fails', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new ApiErrorResponse(400, { error: 'bad step' }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await wait(50);
+    const step = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    step.value = 'Bad step';
+    step.dispatchEvent(new Event('input'));
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await wait(50);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.querySelector('[data-test="step-content"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="ingredient-row"]')).toBeNull();
+    expect(el.textContent).toContain('bad step');
+  });
+
+  it('drops a pending ingredient debounce when the route changes', async () => {
+    const harness = await render();
+    const el = harness.fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
+    await wait(50);
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'Stale ingredient';
+    name.dispatchEvent(new Event('input'));
+    await harness.navigateByUrl('/recipes/999', RecipeDetail);
+    await harness.fixture.whenStable();
+    await wait(1100);
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(harness.fixture.nativeElement.querySelector('[data-test="ingredient-row"]')).toBeNull();
+  });
+
+  it('ignores a stale in-flight ingredient response after same-component navigation', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const harness = await render();
+    const el = harness.fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
+    await wait(50);
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'Stale response';
+    name.dispatchEvent(new Event('input'));
+    await wait(900);
+    await harness.navigateByUrl('/recipes/999', RecipeDetail);
+    await harness.fixture.whenStable();
+    resolveSave(
+      baseRecipe({ ingredients: [{ name: 'Stale response', quantity: 200, unit: 'g' }] }),
+    );
+    await wait(50);
+    await harness.fixture.whenStable();
+
+    expect(harness.fixture.nativeElement.textContent).toContain("isn't in the pantry");
+    expect(harness.fixture.nativeElement.textContent).not.toContain('Stale response');
+    expect(harness.fixture.nativeElement.querySelector('app-save-indicator')).toBeNull();
+  });
+
+  it('ignores a stale rejected ingredient save and isolates the new route state', async () => {
+    let rejectSave!: (error: unknown) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((_resolve, reject) => (rejectSave = reject)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="edit-ingredient"]')[0] as HTMLElement).click();
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
+    await wait(50);
+    const name = el.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'Stale rejected draft';
+    name.dispatchEvent(new Event('input'));
+    await wait(900);
+    await harness.navigateByUrl('/recipes/999', RecipeDetail);
+    await harness.fixture.whenStable();
+    rejectSave(new Error('stale failure'));
+    await wait(50);
+    await harness.fixture.whenStable();
+
+    expect(component.editingPart()).toBeNull();
+    expect(component.editingIngredientIndex()).toBeNull();
+    expect(component.editingStepIndex()).toBeNull();
+    expect(component.savingPart()).toBeNull();
+    expect(component.backendError()).toBeNull();
+    expect(harness.fixture.nativeElement.textContent).toContain("isn't in the pantry");
+    expect(harness.fixture.nativeElement.textContent).not.toContain('Stale rejected draft');
+  });
+
+  it('clears ingredient editing state when ownership is lost', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+    await component.startEditingIngredient(0);
+    component.editModel.update((model) => ({
+      ...model,
+      ingredients: model.ingredients.map((ingredient, index) =>
+        index === 0 ? { ...ingredient, name: 'Private draft' } : ingredient,
+      ),
+    }));
+    userId.set(OTHER_ID);
+    await harness.fixture.whenStable();
+    expect(component.editingIngredientIndex()).toBeNull();
+    expect(el.querySelector('[data-test="ingredient-row"]')).toBeNull();
+    expect(el.querySelector('[data-test="edit-ingredient"]')).toBeNull();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('keeps ingredient card order and responsive placement independent of CSS', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const servings = el.querySelector('[data-test="edit-portion"]') as HTMLElement;
+    const aside = el.querySelector('aside') as HTMLElement;
+    const ingredientHeading = el.querySelector('#ingredients-heading') as HTMLElement;
+    const stepsHeading = Array.from(el.querySelectorAll('h2')).find((heading) =>
+      heading.textContent?.includes('Steps'),
+    ) as HTMLElement;
+    expect(servings.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(aside.compareDocumentPosition(stepsHeading) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(
+      0,
+    );
+    expect(aside).toBe(ingredientHeading.closest('aside'));
+    expect(aside.classList).toContain('md:col-start-4');
+    expect(aside.classList).toContain('md:col-span-2');
+    expect(aside.classList).toContain('md:sticky');
+    expect(aside.classList).toContain('md:top-24');
+    const stepsSection = stepsHeading.closest('section') as HTMLElement;
+    expect(stepsSection.classList).toContain('md:col-span-3');
+    expect(stepsSection.classList).toContain('md:col-start-1');
   });
 
   it('resets the edit state when the route param changes mid-debounce', async () => {
@@ -803,17 +1828,22 @@ describe('RecipeDetail', () => {
   it('splits the meta line: servings up top, ingredient/step counts below the steps', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
-    // The servings trigger is the UPPER meta — it must precede the Steps h2.
+    // The servings trigger is the UPPER meta — it must precede the Ingredients card.
     const servings = el.querySelector('[data-test="edit-portion"]') as HTMLElement | null;
-    // querySelector('h2') resolves to the Steps heading — the main column
-    // precedes the ingredients aside in DOM order.
-    const stepsHeading = el.querySelector('h2') as HTMLElement;
+    const headings = Array.from(el.querySelectorAll('h2'));
+    const ingredientHeading = headings.find((heading) =>
+      heading.textContent?.includes('Ingredients'),
+    ) as HTMLElement | undefined;
+    const stepsHeading = headings.find((heading) => heading.textContent?.includes('Steps')) as
+      HTMLElement | undefined;
     expect(servings).not.toBeNull();
     expect(servings?.textContent).toContain('2 servings');
-    expect(stepsHeading.textContent).toContain('Steps');
+    expect(ingredientHeading?.textContent).toContain('Ingredients');
+    expect(stepsHeading?.textContent).toContain('Steps');
     const servingsTrigger = servings as HTMLElement;
     expect(
-      servingsTrigger.compareDocumentPosition(stepsHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+      servingsTrigger.compareDocumentPosition(ingredientHeading as HTMLElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
     // The counts line is the LOWER meta — after the Steps content, holding ONLY
     // the ingredient/step counts (no "servings" word — that is the split).
@@ -825,7 +1855,7 @@ describe('RecipeDetail', () => {
     // Exactly one counts line — insurance against accidental duplication.
     expect(el.querySelectorAll('[data-test="part-counts"]').length).toBe(1);
     expect(
-      stepsHeading.compareDocumentPosition(counts as HTMLElement) &
+      (stepsHeading as HTMLElement).compareDocumentPosition(counts as HTMLElement) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
   });
