@@ -1366,6 +1366,41 @@ describe('RecipeDetail', () => {
     expect(el.querySelector('#recipe-title')).toBeNull();
   });
 
+  for (const action of [
+    { label: 'remove', selector: '[data-test="remove-step"]', index: 1 },
+    { label: 'move up', selector: '[data-test="step-move-up"]', index: 1 },
+    { label: 'move down', selector: '[data-test="step-move-down"]', index: 0 },
+  ] as const) {
+    it(`does not apply a stale ${action.label} after a route change during a pending part save`, async () => {
+      let resolveSave!: (r: Recipe) => void;
+      api.updateRecipe.mockImplementationOnce(
+        () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+      );
+      const harness = await render();
+      const el = harness.fixture.nativeElement as HTMLElement;
+
+      (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+      harness.fixture.detectChanges();
+      await wait(50);
+      await harness.fixture.whenStable();
+      const title = el.querySelector('#recipe-title') as HTMLInputElement;
+      title.value = 'Flushed title.';
+      title.dispatchEvent(new Event('input'));
+      (el.querySelectorAll(action.selector)[action.index] as HTMLElement).click();
+      harness.fixture.detectChanges();
+
+      await harness.navigateByUrl('/recipes/999', RecipeDetail);
+      await harness.fixture.whenStable();
+      resolveSave(baseRecipe({ title: 'Flushed title.' }));
+      await wait(50);
+      await harness.fixture.whenStable();
+      harness.fixture.detectChanges();
+
+      expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+      expect(api.updateRecipe).toHaveBeenCalledWith('7', { title: 'Flushed title.' });
+    });
+  }
+
   it('re-focuses a surviving step trigger after the removal merge completes', async () => {
     let resolveSave!: (r: Recipe) => void;
     api.updateRecipe.mockImplementationOnce(
@@ -1411,6 +1446,14 @@ describe('RecipeDetail', () => {
     const rail = el.querySelector('[data-test="remove-step"]')?.closest('span') as HTMLElement;
     expect(rail.className).toContain('invisible');
     expect(rail.getAttribute('aria-hidden')).toBe('true');
+    const railButtons = rail.querySelectorAll('button');
+    expect(railButtons).toHaveLength(3);
+    railButtons.forEach((button) => {
+      const railButton = button as HTMLButtonElement;
+      expect(railButton.disabled).toBe(true);
+      railButton.focus();
+      expect(document.activeElement).not.toBe(railButton);
+    });
     // The sibling trigger is inert too (tabindex -1, aria-hidden).
     const sibling = el.querySelectorAll('[data-test="edit-step"]')[0] as HTMLButtonElement;
     expect(sibling.tabIndex).toBe(-1);
@@ -1441,6 +1484,20 @@ describe('RecipeDetail', () => {
       steps: ['Toast the bread.', 'Add mushrooms.', 'Serve hot.'],
     });
     expect(el.querySelectorAll('[data-test="edit-step"]')).toHaveLength(3);
+  });
+
+  it('does not PATCH an empty added step before its first input', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="add-step"]') as HTMLElement).click();
+    fixture.detectChanges();
+    await wait(900);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(editor).not.toBeNull();
+    expect(editor.value).toBe('');
   });
 
   it('adds the first step from the empty state', async () => {

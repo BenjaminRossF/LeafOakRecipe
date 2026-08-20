@@ -329,7 +329,9 @@
                         <button
                           type="button"
                           (click)="onStepMoveUp(i)"
-                          [disabled]="i === 0 || savingPart() !== null"
+                          [disabled]="
+                            editingStepIndex() !== null || i === 0 || savingPart() !== null
+                          "
                           data-test="step-move-up"
                           [attr.aria-label]="'Move step ' + (i + 1) + ' up'"
                           class="min-h-11 min-w-11 rounded-lg border border-transparent px-1.5 text-xs text-moss hover:bg-cream-deep hover:border-sage/40 disabled:opacity-30"
@@ -339,7 +341,11 @@
                         <button
                           type="button"
                           (click)="onStepMoveDown(i)"
-                          [disabled]="i === steps.length - 1 || savingPart() !== null"
+                          [disabled]="
+                            editingStepIndex() !== null ||
+                            i === steps.length - 1 ||
+                            savingPart() !== null
+                          "
                           data-test="step-move-down"
                           [attr.aria-label]="'Move step ' + (i + 1) + ' down'"
                           class="min-h-11 min-w-11 rounded-lg border border-transparent px-1.5 text-xs text-moss hover:bg-cream-deep hover:border-sage/40 disabled:opacity-30"
@@ -349,7 +355,11 @@
                         <button
                           type="button"
                           (click)="onStepRemove(i)"
-                          [disabled]="steps.length <= 1 || savingPart() !== null"
+                          [disabled]="
+                            editingStepIndex() !== null ||
+                            steps.length <= 1 ||
+                            savingPart() !== null
+                          "
                           data-test="remove-step"
                           [attr.aria-label]="'Remove step ' + (i + 1)"
                           class="min-h-11 min-w-11 rounded-lg border border-transparent px-1.5 text-xs text-moss hover:bg-cream-deep hover:border-sage/40 disabled:opacity-30"

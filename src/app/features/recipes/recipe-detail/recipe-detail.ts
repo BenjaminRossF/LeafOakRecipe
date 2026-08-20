@@ -553,7 +553,6 @@ export default class RecipeDetail {
     this.saveStatus.set('idle');
     // The new row is committed by its first keystroke or Enter (debounced).
     // An added row that stays empty simply never renders (empties are filtered).
-    this.onFieldChange('steps');
     const grow = () => {
       const ta = this.host.nativeElement.querySelector(
         '[data-test="step-content"]',
@@ -571,10 +570,11 @@ export default class RecipeDetail {
   async onStepRemove(index: number): Promise<void> {
     if (!this.isOwner() || this.editingStepIndex() !== null) return;
     if (this.savingPart() === 'steps') return; // buttons are disabled in flight; defense in depth
+    const id = this.id();
     if (!(await this.closeOtherPartEditor())) return;
+    if (this.id() !== id) return;
     this.ensureFreshStepModel();
     if (this.editModel().steps.length <= 1 || index >= this.editModel().steps.length) return;
-    const id = this.id();
     this.editModel.update((m) => ({ ...m, steps: m.steps.filter((_, i) => i !== index) }));
     // Discrete action: PATCH now. The ✕/↑/↓ buttons are disabled while a steps
     // save is in flight (view indices are stale vs the live draft), so rapid
@@ -600,7 +600,9 @@ export default class RecipeDetail {
     if (!this.isOwner() || this.editingStepIndex() !== null) return;
     if (index <= 0) return;
     if (this.savingPart() === 'steps') return;
+    const id = this.id();
     if (!(await this.closeOtherPartEditor())) return;
+    if (this.id() !== id) return;
     this.ensureFreshStepModel();
     if (index >= this.editModel().steps.length) return;
     this.editModel.update((m) => {
@@ -614,7 +616,9 @@ export default class RecipeDetail {
   async onStepMoveDown(index: number): Promise<void> {
     if (!this.isOwner() || this.editingStepIndex() !== null) return;
     if (this.savingPart() === 'steps') return;
+    const id = this.id();
     if (!(await this.closeOtherPartEditor())) return;
+    if (this.id() !== id) return;
     this.ensureFreshStepModel();
     if (index >= this.editModel().steps.length - 1) return;
     this.editModel.update((m) => {
