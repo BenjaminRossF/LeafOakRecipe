@@ -51,7 +51,7 @@ vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => 
 
 const checkAuthResult = (overrides = {}) => ({
   isAuthenticated: true,
-  userData: { sub: 'user-123' },
+  userData: { sub: 'user-123', email: 'person@example.com' },
   accessToken: 'access-token',
   idToken: 'id-token',
   ...overrides,
@@ -115,6 +115,7 @@ describe('AuthService', () => {
     expect(oidcMock.checkAuth).toHaveBeenCalledOnce();
     expect(service.isAuthenticated()).toBe(true);
     expect(service.userId()).toBe('user-123');
+    expect(service.userEmail()).toBe('person@example.com');
     expect(service.isLoading()).toBe(false);
     expect(service.getCachedToken()).toBe('id-token');
   });
@@ -151,35 +152,70 @@ describe('AuthService', () => {
     const service = TestBed.inject(AuthService);
     expect(service.isAuthenticated()).toBe(false);
     expect(service.userId()).toBeNull();
+    expect(service.userEmail()).toBeNull();
     expect(service.isLoading()).toBe(false);
     expect(service.getCachedToken()).toBeNull();
   });
 
   it('does not mark the user authenticated when checkAuth reports authenticated without tokens', () => {
+    const checkAuth$ = new Subject<ReturnType<typeof checkAuthResult>>();
     configure({
-      checkAuth: vi.fn(() =>
-        of(
-          checkAuthResult({
-            isAuthenticated: true,
-            userData: { sub: 'user-123' },
-            accessToken: null,
-            idToken: null,
-          }),
-        ),
-      ),
+      checkAuth: vi.fn(() => checkAuth$),
     });
     const service = TestBed.inject(AuthService);
+    checkAuth$.next(checkAuthResult());
+    expect(service.userEmail()).toBe('person@example.com');
+    checkAuth$.next(
+      checkAuthResult({
+        isAuthenticated: true,
+        userData: { sub: 'user-123' },
+        accessToken: null,
+        idToken: null,
+      }),
+    );
     expect(service.isAuthenticated()).toBe(false);
     expect(service.getCachedToken()).toBeNull();
     expect(service.userId()).toBeNull(); // round-2: userId must not survive a token-less result
+    expect(service.userEmail()).toBeNull();
   });
 
   it('clears state and stops loading when checkAuth fails', () => {
-    configure({ checkAuth: vi.fn(() => throwError(() => new Error('token exchange failed'))) });
+    const checkAuth$ = new Subject<ReturnType<typeof checkAuthResult>>();
+    configure({
+      checkAuth: vi.fn(() => checkAuth$),
+    });
     const service = TestBed.inject(AuthService);
+    checkAuth$.next(checkAuthResult());
+    expect(service.userEmail()).toBe('person@example.com');
+    checkAuth$.error(new Error('token exchange failed'));
     expect(service.isAuthenticated()).toBe(false);
     expect(service.userId()).toBeNull();
+    expect(service.userEmail()).toBeNull();
     expect(service.isLoading()).toBe(false);
+    expect(console.error).toHaveBeenCalledWith('[AuthService] OIDC check failed');
+  });
+
+  it.each([undefined, null, '', '   ', 42, {}, ['person@example.com']])(
+    'does not expose an invalid email claim (%s)',
+    (email) => {
+      configure({
+        checkAuth: vi.fn(() => of(checkAuthResult({ userData: { sub: 'user-123', email } }))),
+      });
+      const service = TestBed.inject(AuthService);
+
+      expect(service.userEmail()).toBeNull();
+      expect(service.userId()).toBe('user-123');
+    },
+  );
+
+  it('never falls back to an email claim for userId', () => {
+    configure({
+      checkAuth: vi.fn(() => of(checkAuthResult({ userData: { email: 'person@example.com' } }))),
+    });
+    const service = TestBed.inject(AuthService);
+
+    expect(service.userEmail()).toBe('person@example.com');
+    expect(service.userId()).toBeNull();
   });
 
   it('navigates to the stored return path after successful auth', () => {
@@ -222,10 +258,12 @@ describe('AuthService', () => {
     configure();
     const service = TestBed.inject(AuthService);
     expect(service.isAuthenticated()).toBe(true);
+    expect(service.userEmail()).toBe('person@example.com');
     service.logout();
     expect(oidcMock.logoff).toHaveBeenCalledOnce();
     expect(service.isAuthenticated()).toBe(false);
     expect(service.userId()).toBeNull();
+    expect(service.userEmail()).toBeNull();
     expect(service.getCachedToken()).toBeNull();
   });
 
@@ -249,6 +287,7 @@ describe('AuthService', () => {
     expect(service.getCachedToken()).toBe('new-id-token');
     expect(service.isAuthenticated()).toBe(true);
     expect(service.userId()).toBe('user-123'); // unchanged — the sub never changes on refresh
+    expect(service.userEmail()).toBe('person@example.com');
     expect(oidcMock.forceRefreshSession).toHaveBeenCalledOnce();
   });
 
@@ -256,10 +295,12 @@ describe('AuthService', () => {
     configure({ forceRefreshSession: vi.fn(() => throwError(() => new Error('refresh failed'))) });
     const service = TestBed.inject(AuthService);
     expect(service.getCachedToken()).toBe('id-token'); // primed by the default checkAuth mock
+    expect(service.userEmail()).toBe('person@example.com');
     await expect(service.refreshToken()).resolves.toBe(false);
     expect(service.getCachedToken()).toBeNull();
     expect(service.isAuthenticated()).toBe(false);
     expect(service.userId()).toBeNull();
+    expect(service.userEmail()).toBeNull();
   });
 
   it('catches a renewed token that lands during the poll window', async () => {
@@ -382,6 +423,7 @@ describe('AuthService', () => {
       expect(oidcMock.checkAuth).not.toHaveBeenCalled();
       expect(service.isLoading()).toBe(false);
       expect(service.isAuthenticated()).toBe(false);
+      expect(service.userEmail()).toBeNull();
     } finally {
       (environment as { cognito?: unknown }).cognito = originalCognito;
     }

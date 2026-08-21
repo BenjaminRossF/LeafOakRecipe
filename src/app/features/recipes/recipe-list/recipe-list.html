@@ -1,115 +1,181 @@
 <section aria-labelledby="recipes-heading">
-  <header class="mb-8 flex flex-wrap items-end justify-between gap-4 max-w-2xl">
-    <div>
-      <h1
-        id="recipes-heading"
-        class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+  <header class="mb-8 flex w-full flex-wrap items-end justify-between gap-4">
+    <h1
+      id="recipes-heading"
+      class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+    >
+      Recipes
+    </h1>
+    @if (!auth.isLoading() && auth.isAuthenticated()) {
+      <a
+        routerLink="/recipes/new"
+        title="New recipe"
+        aria-label="New recipe"
+        class="group relative inline-flex h-11 w-11 items-center overflow-hidden rounded-lg bg-moss px-3 text-sm font-semibold text-cream delay-150 transition-[width] duration-200 ease-out hover:w-[8.5rem] hover:bg-moss-deep hover:delay-0 focus-visible:w-[8.5rem] focus-visible:delay-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf [@media(pointer:coarse)]:w-[8.5rem] [@media(pointer:coarse)]:delay-0"
       >
-        Recipes
-      </h1>
-      <p class="mt-2 text-base text-ink-muted">
-        Dishes for the home table — what they cost and what goes in the pot.
-      </p>
-    </div>
+        <svg
+          lucidePlus
+          aria-hidden="true"
+          class="absolute left-1/2 h-5 w-5 -translate-x-1/2 delay-150 transition-[left,transform] duration-200 ease-out group-hover:left-3 group-hover:delay-0 group-hover:translate-x-0 group-focus-visible:left-3 group-focus-visible:delay-0 group-focus-visible:translate-x-0 [@media(pointer:coarse)]:left-3 [@media(pointer:coarse)]:delay-0 [@media(pointer:coarse)]:translate-x-0"
+        ></svg>
+        <span
+          class="absolute left-10 whitespace-nowrap opacity-0 transition-opacity delay-0 duration-150 group-hover:opacity-100 group-hover:delay-150 group-focus-visible:opacity-100 group-focus-visible:delay-150 [@media(pointer:coarse)]:opacity-100"
+          >New recipe</span
+        >
+      </a>
+    }
   </header>
 
-  @if (createError(); as message) {
-    <div
-      role="alert"
-      class="mb-6 rounded-xl border border-danger/30 bg-surface p-4 flex items-center justify-between"
-    >
-      <p class="text-sm text-danger">{{ message }}</p>
-      <button type="button" (click)="dismissCreateError()" class="text-sm font-semibold text-moss">
-        Dismiss
+  @if (auth.isLoading()) {
+    <div class="min-h-40" role="status" aria-label="Checking account"></div>
+  } @else if (!auth.isAuthenticated()) {
+    <div class="max-w-md rounded-2xl border border-sage/40 bg-surface p-6">
+      <h2 class="font-display text-lg text-ink">Your private recipe shelf</h2>
+      <p class="mt-2 text-sm text-ink-muted">Log in to browse and manage your recipes.</p>
+      <button
+        type="button"
+        (click)="auth.login()"
+        aria-label="Log in"
+        class="mt-5 inline-flex min-h-11 items-center gap-2 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf"
+      >
+        <svg lucideLogIn aria-hidden="true" class="h-4 w-4"></svg>
+        <span>Log in</span>
       </button>
     </div>
-  }
-
-  <div role="search" class="mb-6 flex flex-col gap-3 sm:max-w-sm">
-    <label for="recipe-search" class="text-sm font-semibold text-ink">Search recipes</label>
-    <div class="relative">
-      <input
-        id="recipe-search"
-        type="search"
-        autocomplete="off"
-        [value]="search()"
-        (input)="onSearchInput($event)"
-        class="w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
-        placeholder="Try pasta, stew, bread…"
-      />
-      @if (search().trim()) {
+  } @else {
+    @if (createError(); as message) {
+      <div
+        role="alert"
+        class="mb-6 flex items-center justify-between rounded-xl border border-danger/30 bg-surface p-4"
+      >
+        <p class="text-sm text-danger">{{ message }}</p>
         <button
           type="button"
-          (click)="clearSearch()"
-          class="absolute right-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 text-sm font-semibold text-moss hover:text-moss-deep"
+          (click)="dismissCreateError()"
+          title="Dismiss"
+          aria-label="Dismiss"
+          class="inline-flex min-h-11 min-w-11 items-center justify-center text-sm font-semibold text-moss focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf/50"
         >
-          Clear
-        </button>
-      }
-    </div>
-  </div>
-
-  <div
-    aria-live="polite"
-    [attr.aria-busy]="isLoadingMore() && allRecipes().length === 0"
-    class="min-h-40"
-  >
-    @if (isLoadingMore() && allRecipes().length === 0) {
-      <p class="sr-only">Loading recipes…</p>
-      <ul class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6" aria-hidden="true">
-        @for (i of [1, 2, 3, 4, 5, 6]; track i) {
-          <li class="h-40 animate-pulse rounded-2xl bg-cream-deep"></li>
-        }
-      </ul>
-    } @else if (allRecipes().length === 0 && !isLoadingMore()) {
-      <div class="rounded-2xl border border-sage/40 bg-surface p-6">
-        <p class="font-display text-lg text-ink">No recipes on the shelf yet.</p>
-      </div>
-    } @else if (allRecipes().length > 0 && filteredRecipes().length === 0) {
-      <div class="rounded-2xl border border-sage/40 bg-surface p-6">
-        <p class="font-display text-lg text-ink">Nothing matches "{{ search().trim() }}".</p>
-        <button
-          type="button"
-          (click)="clearSearch()"
-          class="mt-4 min-h-11 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep"
-        >
-          Clear search
+          <svg lucideX aria-hidden="true" class="h-4 w-4"></svg>
         </button>
       </div>
-    } @else {
-      <span aria-live="polite" class="sr-only">{{ resultCountLabel() }}</span>
-      <p class="mb-4 text-sm font-semibold text-ink-muted">{{ resultCountLabel() }}</p>
-      <ul class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
-        @for (recipe of filteredRecipes(); track recipe.id) {
-          <li><app-recipe-card [recipe]="recipe" /></li>
-        }
-      </ul>
+    }
 
-      @if (hasMore()) {
-        <div class="mt-8 text-center">
+    <div role="search" class="mb-6 flex flex-col gap-3 sm:max-w-sm">
+      <label for="recipe-search" class="sr-only">Search recipes</label>
+      <div class="relative">
+        <input
+          id="recipe-search"
+          type="search"
+          autocomplete="off"
+          [value]="search()"
+          (input)="onSearchInput($event)"
+          class="w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+          placeholder="Search recipes"
+        />
+        @if (search().trim()) {
           <button
             type="button"
-            (click)="loadMore()"
-            [disabled]="isLoadingMore()"
-            class="min-h-11 rounded-lg border border-sage/60 px-6 text-sm font-semibold text-moss hover:bg-cream-deep disabled:opacity-50"
+            (click)="clearSearch()"
+            title="Clear search"
+            aria-label="Clear search"
+            class="absolute right-2 top-1/2 inline-flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center text-sm font-semibold text-moss hover:text-moss-deep focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf/50"
           >
-            {{ isLoadingMore() ? 'Loading…' : 'Load more recipes' }}
+            <svg lucideX aria-hidden="true" class="h-4 w-4"></svg>
           </button>
-        </div>
-      }
+        }
+      </div>
+    </div>
 
-      @if (!hasMore() && allRecipes().length > 0) {
-        <p class="mt-6 text-center text-sm text-ink-muted">That's all your recipes.</p>
-      }
-
-      @if (pageError()) {
-        <div class="mt-4 rounded-xl border border-danger/30 bg-surface p-4" role="alert">
+    <div
+      aria-live="polite"
+      [attr.aria-busy]="isLoadingMore() && allRecipes().length === 0"
+      class="min-h-40"
+    >
+      @if (isLoadingMore() && allRecipes().length === 0) {
+        <p class="sr-only">Loading recipes</p>
+        <ul
+          class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6"
+          aria-hidden="true"
+        >
+          @for (i of [1, 2, 3, 4, 5, 6]; track i) {
+            <li class="h-40 animate-pulse rounded-2xl bg-cream-deep"></li>
+          }
+        </ul>
+      } @else if (pageError() && allRecipes().length === 0) {
+        <div class="rounded-2xl border border-danger/30 bg-surface p-6" role="alert">
           <p class="text-sm text-danger">{{ pageError() }}</p>
-          <button type="button" (click)="loadMore()" class="mt-2 text-sm font-semibold text-moss">
-            Try again
+          <button
+            type="button"
+            title="Retry"
+            (click)="retry()"
+            class="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf"
+          >
+            <svg lucideRotateCcw aria-hidden="true" class="h-4 w-4"></svg>
+            Retry
           </button>
         </div>
+      } @else if (allRecipes().length === 0 && !isLoadingMore()) {
+        <div class="rounded-2xl border border-sage/40 bg-surface p-6">
+          <p class="font-display text-lg text-ink">No recipes on the shelf yet.</p>
+        </div>
+      } @else if (allRecipes().length > 0 && filteredRecipes().length === 0) {
+        <div class="rounded-2xl border border-sage/40 bg-surface p-6">
+          <p class="font-display text-lg text-ink">Nothing matches "{{ search().trim() }}".</p>
+          <button
+            type="button"
+            (click)="clearSearch()"
+            title="Clear search"
+            aria-label="Clear search"
+            class="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf"
+          >
+            <svg lucideX aria-hidden="true" class="h-4 w-4"></svg>
+            Clear search
+          </button>
+        </div>
+      } @else {
+        <span class="sr-only">{{ resultCountLabel() }}</span>
+        <p class="mb-4 text-sm font-semibold text-ink-muted">{{ resultCountLabel() }}</p>
+        <ul class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
+          @for (recipe of filteredRecipes(); track recipe.id) {
+            <li><app-recipe-card [recipe]="recipe" /></li>
+          }
+        </ul>
+        @if (hasMore()) {
+          <div class="mt-8 text-center">
+            <button
+              type="button"
+              (click)="loadMore()"
+              [disabled]="isLoadingMore()"
+              class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-sage/60 px-6 text-sm font-semibold text-moss hover:bg-cream-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf disabled:opacity-50"
+            >
+              @if (isLoadingMore()) {
+                <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>
+                Loading...
+              } @else {
+                <svg lucideRotateCcw aria-hidden="true" class="h-4 w-4"></svg>
+                Load more recipes
+              }
+            </button>
+          </div>
+        }
+        @if (!hasMore() && allRecipes().length > 0) {
+          <p class="mt-6 text-center text-sm text-ink-muted">That's all your recipes.</p>
+        }
+        @if (pageError() && allRecipes().length > 0) {
+          <div class="mt-4 rounded-xl border border-danger/30 bg-surface p-4" role="alert">
+            <p class="text-sm text-danger">{{ pageError() }}</p>
+            <button
+              type="button"
+              (click)="loadMore()"
+              class="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-moss focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf/50"
+            >
+              <svg lucideRotateCcw aria-hidden="true" class="h-4 w-4"></svg>
+              Try again
+            </button>
+          </div>
+        }
       }
-    }
-  </div>
+    </div>
+  }
 </section>

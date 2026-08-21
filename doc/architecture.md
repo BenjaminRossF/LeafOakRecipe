@@ -5,15 +5,14 @@
 ```
 <App>
   <a#skip-link />                  Skip to main content
-  <app-header />                   Sticky brand + nav + auth
-  │   ├── RouterLink "LeafOak"
-  │   ├── RouterLink "Recipes"
-   │   ├── @if(auth) RouterLink "New recipe"
-   │   └── <app-auth-controls />    Log in / out (OIDC redirect)
+  <app-header />                   Sticky Oak Recipe brand + account controls
+  │   ├── RouterLink "Oak Recipe"
+  │   └── <app-auth-controls />    Login or account disclosure (email/logout)
    <main#main-content>
      <router-outlet />
      ├── <app-recipe-list />        /recipes             (lazy)
-     │     ├── search input + clear
+      │     ├── search input + clear (placeholder: "Search recipes")
+      │     ├── authenticated list-level "New recipe" action
      │     ├── @for <app-recipe-card />  (× N)           (presentational, input() recipe)
      │     └── "Load more" button (cursor-based)
      ├── <app-recipe-detail />      /recipes/:id         (lazy)
@@ -32,6 +31,11 @@
   <footer />                       "LeafOak · recipes for the home table"
 </App>
 ```
+
+The account disclosure owns the authenticated email display and logout action;
+the Header delegates those controls and does not inject `AuthService` itself.
+`AuthService.userEmail` is a display-only signal; it is not an identity or API
+authorization source.
 
 ## Dependency graph
 
@@ -52,8 +56,8 @@
 │  App.ts    │ │  Header   │ │      Feature pages (lazy)   │
 │  Router    │ │ (layout)  │ │                             │
 │  Outlet    │ │           │ │  RecipeList                 │
-│            │ │ inject(   │ │    inject(RECIPE_API)       │
-│            │ │  AuthSvc) │ │    signal(allRecipes,       │
+│            │ │           │ │    inject(RECIPE_API)       │
+│            │ │           │ │    signal(allRecipes,       │
 │            │ │           │ │      cursor, search)        │
 │            │ │ imports   │ │    computed(filteredRecipes)│
 │            │ │  AuthCtrls│ │    cursor-based "Load more" │
@@ -106,10 +110,10 @@
 
 ## Data flows
 
-### Recipe list (`/recipes`) — cursor-based pagination
+### Recipe list (`/recipes`) — guarded imperative cursor pagination
 
 ```
-Component init ──► api.getRecipes(20, cursor) ──► allRecipes.append(page.recipes)
+Auth ready + authenticated ──► loadPage() ──► api.getRecipes(20, cursor)
                                                            │
                                     cursor.set(page.cursor)│
                                                    │       │
@@ -135,7 +139,7 @@ Component init ──► api.getRecipes(20, cursor) ──► allRecipes.append(
                                     └──────────────────────────────┘
 ```
 
-States: **Loading more** — disabled "Loading…" button; **Page error** — "Couldn't load more recipes."; **Create error** — banner from sessionStorage; **Search empty** — result count + clear.
+The list intentionally remains the current guarded imperative `loadPage()` flow for this scope rather than using `resource()`. It waits for auth readiness, skips all API calls while anonymous, captures an auth generation for each request, and discards stale results after logout or destruction. The states are **checking** — account-readiness placeholder; **anonymous portal** — private-shelf message and Log in action; **authenticated loading** — six card skeletons; **authenticated error** — retry message; **empty** — no recipes message; **no-match** — search-specific message and Clear search; and **success** — result count, recipe cards, cursor Load more, and the end-of-list message. The search input uses the placeholder `Search recipes`, and the authenticated list owns the list-level New recipe action. Recipe cards use a rounded clipped moss left rail without clipping the card link's visible keyboard focus.
 
 ### Recipe detail (`/recipes/:id`) — per-part click-to-edit with debounced per-part PATCH
 
@@ -295,9 +299,9 @@ interface UserApi {
 | Core / Models | `core/models/`      | `Recipe`, `Ingredient`, `Unit`, `User`                                                                                                           | Nothing                                                                        |
 | Core / API    | `core/api/`         | `RecipeApi`, `UserApi`, `PaginatedRecipes`, `PatchRecipe`, `HttpRecipeApi`, `HttpUserApi`, `ApiErrorResponse`, tokens (`RECIPE_API`, `USER_API`) | `@angular/common/http`, `@angular/core`, `AuthService` (for 401 retry), models |
 | Core / Auth   | `core/auth/`        | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `userResolver`                                                              | `angular-auth-oidc-client`, `environment`, `sessionStorage`                    |
-| Layout        | `layout/header/`    | Header: brand, nav, conditionally "New recipe"                                                                                                   | `@angular/router`, `AuthService`, `AuthControls`                               |
+| Layout        | `layout/header/`    | Header: Oak Recipe brand and account controls                                                                                                    | `@angular/router`, `AuthControls`                                              |
 | Shared UI     | `shared/ui/`        | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge`                                                                                       | `@angular/router` (RecipeCard, AuthControls); `User` model (UserBadge)         |
-| Features      | `features/recipes/` | List page (pagination + search), detail page (per-row click-to-edit and immediate remove/reorder saves)                                          | `RECIPE_API`, `USER_API`, `AuthService`, shared UI components                  |
+| Features      | `features/recipes/` | List page (guarded imperative pagination + search + New recipe), detail page (per-row click-to-edit and immediate remove/reorder saves)          | `RECIPE_API`, `USER_API`, `AuthService`, shared UI components                  |
 | Features      | `features/auth/`    | Signup page                                                                                                                                      | `USER_API`, `AuthService`                                                      |
 | Shell         | `app.ts`            | Skip link, header, `<router-outlet>`, footer                                                                                                     | `layout/`, `@angular/router`                                                   |
 
@@ -306,12 +310,9 @@ interface UserApi {
 ```ts
 { path: '',          pathMatch: 'full', redirectTo: 'recipes' },
 { path: 'recipes',   loadComponent: () => import('...recipe-list') },
-{ path: 'recipes/new', canActivate: [ () => {                   // guard: POST /recipes, redirect to new recipe
-    const api = inject(RECIPE_API);
-    const router = inject(Router);
-    return api.createRecipe().then(r => { router.navigate(['/recipes', r.id], { state: { isNew: true } }); return false; })
-      .catch(() => router.parseUrl('/recipes'));
-  }]},
+{ path: 'recipes/new',
+  loadComponent: () => import('./features/recipes/recipe-new/recipe-new'),
+  canActivate: [requireAuthenticated, createRecipeAndRedirect] },
 { path: 'recipes/:id', loadComponent: () => import('...recipe-detail') },
 { path: 'signup',    loadComponent: () => import('...signup') },
 { path: '**',        redirectTo: 'recipes' },
@@ -320,7 +321,7 @@ interface UserApi {
 > **Auth routes:** There is no `/login` or `/callback` route. Authentication is triggered inline via `AuthService.login()` which redirects to Cognito Hosted UI. The OIDC library (`angular-auth-oidc-client`) handles the callback transparently on return to any page. The `signup` page gates its form behind auth state — unauthenticated users see a "Log in to continue" prompt that triggers the OIDC flow.
 
 - `withComponentInputBinding()` binds `:id` to `input.required<string>()` (UUID v4)
-- `canActivate` fires server-side `POST /recipes` to create a blank recipe, then redirects to the detail page with `state: { isNew: true }` to auto-open the title editor once
+- `canActivate` runs the named `requireAuthenticated` guard first. It waits for auth readiness and redirects anonymous or pending navigation to `/recipes` without calling the API. Only after it returns `true` does `createRecipeAndRedirect` issue the server-side `POST /recipes`, then redirect to the detail page with `state: { isNew: true }` to auto-open the title editor once
 - **Known limitation (new-recipe flow):** the auto-open reads `router.currentNavigation()` once at construction, so navigating from one recipe detail to a freshly created recipe (same component instance) does not re-trigger it — the flow is first-instance only (pre-existing behavior, preserved)
 - Lazy pages use **default export** — clean `loadComponent: () => import('...')`
 

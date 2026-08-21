@@ -3,23 +3,9 @@
     <a
       routerLink="/recipes"
       class="font-display text-lg font-semibold tracking-tight text-moss no-underline hover:text-moss-deep"
-      >LeafOak</a
+      >Oak Recipe</a
     >
     <nav aria-label="Primary" class="flex items-center gap-3">
-      <a
-        routerLink="/recipes"
-        routerLinkActive="text-moss-deep underline decoration-leaf underline-offset-4"
-        [routerLinkActiveOptions]="{ exact: true }"
-        class="min-h-11 inline-flex items-center px-2 text-sm font-semibold text-moss hover:text-moss-deep"
-        >Recipes</a
-      >
-      @if (auth.isAuthenticated()) {
-        <a
-          routerLink="/recipes/new"
-          class="inline-flex min-h-11 items-center rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep"
-          >New recipe</a
-        >
-      }
       <app-auth-controls />
     </nav>
   </div>

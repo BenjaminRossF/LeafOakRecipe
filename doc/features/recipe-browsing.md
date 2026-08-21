@@ -4,19 +4,28 @@
 
 ### Recipe list (`/recipes`)
 
-**Layout:** responsive grid — 1 column (mobile), 2 (`sm`), 3 (`lg`).
+**Layout:** responsive grid — 1 column (mobile), 2 (`sm`), 3 (`lg`). The list
+header owns the authenticated **New recipe** action; it is not a header nav link.
 
 **States (all first-class in the template):**
 
-| State         | User sees                                       |
-| ------------- | ----------------------------------------------- |
-| Loading       | 6 card-shaped skeletons with `aria-busy="true"` |
-| Error         | "Couldn't load recipes." + refresh suggestion   |
-| Catalog empty | "No recipes on the shelf yet."                  |
-| No match      | "Nothing matches “X.”" + Clear search button    |
-| Success       | Result count + card grid                        |
+| State                 | User sees                                       |
+| --------------------- | ----------------------------------------------- |
+| Checking              | Account-readiness placeholder                   |
+| Anonymous portal      | Private-shelf prompt + Log in action            |
+| Authenticated loading | 6 card-shaped skeletons with `aria-busy="true"` |
+| Authenticated error   | "Couldn't load more recipes." + retry           |
+| Empty                 | "No recipes on the shelf yet."                  |
+| No match              | "Nothing matches `X`." + Clear search button    |
+| Success               | Result count + card grid + cursor actions       |
 
-**Search:** client-side, no debounce (computed() is sync). Labeled input with clear button. Results region is `aria-live="polite"`.
+**Search:** client-side, no debounce (`computed()` is sync). The labeled input
+uses the placeholder `Search recipes` and has a clear button. Results region is
+`aria-live="polite"`. Anonymous users do not trigger a recipe API request.
+
+Recipe cards retain the rounded geometry while clipping the moss left rail to
+the card corners; the link's visible keyboard focus remains outside the clipped
+rail treatment.
 
 ### Recipe detail (`/recipes/:id`)
 
@@ -28,7 +37,12 @@ the bordered ingredients ledger is a sticky panel on the right.
 
 **Editing model:** per-part inline click-to-edit. Owners click the title itself or the servings count to edit it (a pencil appears on hover/focus). Each ingredient row is also a click-to-edit trigger with the shared pencil affordance; one row swaps to a three-field editor for name, quantity, and unit. Ingredient typing uses an 800 ms debounce and PATCHes the complete ingredients array. Enter saves and closes the row; Esc cancels only the pending debounce and restores the server-confirmed values; an in-flight PATCH still lands. Add only appends and opens an empty row; valid content in that row saves through the 800 ms debounce or Enter. Remove and reorder are icon-only row actions that PATCH immediately; removal stops at one remaining row. The bordered ingredient box remains the visual ledger container, not a border around each field. Steps are **per-step click-to-edit**: each step's text is the trigger, with a pencil on hover/focus; the editor is an auto-grow borderless textarea; **Enter** saves and closes, **Shift+Enter** inserts a newline, and **Esc** cancels. The ingredient and step structural rails use the shared icon interaction model. The "+ Add step"/"Add your first step" buttons are quiet, directly visible view-mode actions that append an empty row and open its editor. Remove/reorder PATCH immediately, while non-empty content edits, including added rows, commit through the 800 ms debounce or Enter; there are no ingredient or steps block **Edit**/**Done** buttons. The servings meta line is split: "N servings" sits below the title, and "N ingredients · N steps" sits below the steps section. Exactly one row or part is editable at a time; while an ingredient or step row is open, sibling triggers and structural rails stay mounted but inert (no re-flow). Non-owners see a fully read-only page with no edit affordances.
 
-**Create flow:** "New recipe" in the header POSTs a blank recipe via the `recipes/new` guard and redirects to `/recipes/:id` with `state: { isNew: true }` — the title editor is already open and focused.
+**Create flow:** the authenticated list-level "New recipe" action enters
+`/recipes/new`. The route's `requireAuthenticated` guard waits for auth
+readiness and redirects anonymous or pending direct navigation to `/recipes`
+without calling the API. The following `createRecipeAndRedirect` guard POSTs a
+blank recipe and redirects to `/recipes/:id` with `state: { isNew: true }` — the
+title editor is already open and focused.
 
 **States:**
 
@@ -85,7 +99,8 @@ Ingredients render as definition rows:
 
 - Skip link targets `main#main-content`
 - One `h1` per route; card titles are `h2`
-- Search input has visible `<label>`
+- Search input has an `sr-only` `<label>` and the visible prompt is its
+  `Search recipes` placeholder
 - Results region: `aria-live="polite"` + `aria-busy`
 - Focus rings on all interactive elements (leaf color, 2px + offset)
 - Touch targets ≥ 44px (nav, back, clear)

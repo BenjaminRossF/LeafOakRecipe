@@ -254,7 +254,7 @@ src/app/
 
 Key technical choices:
 
-- **Signals + `resource()`** for async state — loading, error, empty, and success are first-class states
+- **Signals + `resource()`** for most async state — the recipe list intentionally retains guarded imperative `loadPage()` cursor pagination; loading, error, empty, and success remain first-class states
 - **`angular-auth-oidc-client`** — OIDC/OAuth2 with Cognito, token refresh, silent renew
 - **`RECIPE_API` / `USER_API` injection tokens** — API layer wired through providers
 - **Lazy `loadComponent`** routes — list, detail, new recipe, and signup are separate chunks

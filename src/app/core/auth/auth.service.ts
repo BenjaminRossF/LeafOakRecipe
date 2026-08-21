@@ -15,6 +15,7 @@ export class AuthService {
   private readonly publicEvents = inject(PublicEventsService);
   private readonly router = inject(Router);
   readonly userId = signal<string | null>(null);
+  readonly userEmail = signal<string | null>(null);
   readonly isAuthenticated = signal(false);
   readonly isLoading = signal(true);
 
@@ -54,12 +55,6 @@ export class AuthService {
 
     this.oidcSecurityService.checkAuth().subscribe({
       next: ({ isAuthenticated, userData, accessToken, idToken }) => {
-        console.log('[AuthService] OIDC CheckAuth result:', {
-          isAuthenticated,
-          userData,
-          accessToken,
-          idToken,
-        });
         this.cachedToken = idToken || accessToken || null;
         // Gate on token presence — "authenticated" with no token would send every
         // request without a Bearer header and 401-loop in refreshToken(). The
@@ -70,6 +65,11 @@ export class AuthService {
 
         if (isAuthedWithToken && userData) {
           this.userId.set(userData.sub ?? null);
+          this.userEmail.set(
+            typeof userData.email === 'string' && userData.email.trim() !== ''
+              ? userData.email
+              : null,
+          );
 
           const returnPath = sessionStorage.getItem('authReturnPath');
           if (returnPath) {
@@ -78,15 +78,17 @@ export class AuthService {
           }
         } else {
           this.userId.set(null);
+          this.userEmail.set(null);
         }
 
         this.isLoading.set(false);
         this.resolveReady();
       },
-      error: (err) => {
-        console.error('[AuthService] OIDC CheckAuth failed:', err);
+      error: () => {
+        console.error('[AuthService] OIDC check failed');
         this.isAuthenticated.set(false);
         this.userId.set(null);
+        this.userEmail.set(null);
         this.isLoading.set(false);
         this.resolveReady();
       },
@@ -101,7 +103,6 @@ export class AuthService {
   login(): void {
     if (!environment.cognito) return;
     if (!sessionStorage.getItem('authReturnPath')) {
-      console.log('[AuthService] Storing return path for post-login redirect:', this.router.url);
       sessionStorage.setItem('authReturnPath', this.router.url);
     }
     this.oidcSecurityService.authorize();
@@ -109,6 +110,7 @@ export class AuthService {
 
   logout(): void {
     this.userId.set(null);
+    this.userEmail.set(null);
     this.isAuthenticated.set(false);
     this.cachedToken = null;
     sessionStorage.removeItem('authReturnPath');
@@ -176,6 +178,7 @@ export class AuthService {
     this.cachedToken = null;
     this.isAuthenticated.set(false);
     this.userId.set(null);
+    this.userEmail.set(null);
     return false;
   }
 

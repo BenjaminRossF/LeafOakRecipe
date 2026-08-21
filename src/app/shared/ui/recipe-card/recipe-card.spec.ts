@@ -23,17 +23,25 @@ describe('RecipeCard', () => {
     }).compileComponents();
   });
 
-  it('renders title, ingredients count, servings, and links to detail', async () => {
+  it('renders the rounded clipped card rail, content, detail link, and focus ring', async () => {
     const fixture = TestBed.createComponent(RecipeCard);
     fixture.componentRef.setInput('recipe', sample);
     await fixture.whenStable();
 
     const el = fixture.nativeElement as HTMLElement;
+    const article = el.querySelector('article');
+    const link = el.querySelector('a');
+
+    expect(article?.classList.contains('rounded-2xl')).toBe(true);
+    expect(article?.classList.contains('overflow-hidden')).toBe(true);
+    expect(link?.classList.contains('border-l-[3px]')).toBe(true);
+    expect(link?.classList.contains('outline-2')).toBe(true);
+    expect(link?.classList.contains('outline-offset-[-2px]')).toBe(true);
+    expect(link?.classList.contains('focus-visible:outline-leaf/50')).toBe(true);
     expect(el.textContent).toContain('Test Stew');
     expect(el.textContent).toContain('2 ingredients');
     expect(el.textContent).toContain('4 servings');
 
-    const link = el.querySelector('a');
     expect(link?.getAttribute('href')).toBe('/recipes/abc-123');
   });
 });

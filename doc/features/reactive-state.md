@@ -2,11 +2,11 @@
 
 ## Approach
 
-All async state (loading, data, error) is managed through Angular 22's `resource()` primitive. Client-side filtering uses `signal()` + `computed()`. `effect()` is reserved for side effects - document title updates, route-param reset, and the 401-to-login redirect - never for data fetching or autosave.
+Most async state uses Angular 22's `resource()` primitive. The recipe list is an intentional exception: its existing guarded imperative cursor pagination is retained for this scope. It awaits `AuthService.waitForReady()` once, captures an auth generation per request, and discards results after logout or destruction. Initial errors render before empty state and can be retried; no request is started while anonymous. Client-side filtering uses `signal()` + `computed()`. `effect()` is reserved for side effects, including clearing list state on logout, and never starts data fetching or autosave.
 
 ## State model (every feature component)
 
-Each component that loads data follows the same shape:
+Resource-backed components follow this shape:
 
 ```
 component
@@ -17,23 +17,44 @@ component
 └── effect()                   // side effects only (title, route-param reset, 401→login)
 ```
 
+The recipe list is the deliberate exception. Its state is `allRecipes`, `cursor`,
+`search`, `isLoadingMore`, and error signals, with `initialize()` awaiting
+`auth.waitForReady()` before the first guarded `loadPage()`. `loadPage()` is the
+single imperative path for the initial page, retry, and cursor pagination.
+
 ## Recipe list state
 
 ```ts
 readonly search = signal('');
 
-readonly recipesResource = resource({
-  loader: ({ abortSignal }) => this.api.getAll(abortSignal),
-});
+readonly allRecipes = signal<Recipe[]>([]);
+readonly cursor = signal<string | undefined>(undefined);
+readonly isLoadingMore = signal(false);
 
 readonly filteredRecipes = computed(() => {
-  const list = this.recipesResource.value() ?? [];
+  const list = this.allRecipes();
   const q = this.search().trim().toLowerCase();
-  return q ? list.filter((r) => r.name.toLowerCase().includes(q)) : list;
+  return q ? list.filter((r) => r.title.toLowerCase().includes(q)) : list;
 });
 ```
 
-**Why not `effect()` for filtering?** Because search is triggered by user input, not by side effects. `computed()` is purely declarative: when `search` or `recipesResource.value()` changes, `filteredRecipes` recomputes automatically.
+The real loading path is intentionally imperative:
+
+```ts
+private async initialize(): Promise<void> {
+  await this.auth.waitForReady();
+  if (this.destroyed || this.loadStarted || !this.auth.isAuthenticated()) return;
+  this.loadStarted = true;
+  await this.loadPage();
+}
+```
+
+Auth readiness gating belongs in initialization and the `loadPage()` guards,
+not in a data-fetching `effect()`. The logout effect only clears list state and
+increments the request generation; it does not start a request. This preserves
+the anonymous portal and guarantees no anonymous recipe API call.
+
+**Why not `effect()` for filtering?** Because search is triggered by user input, not by side effects. `computed()` is purely declarative: when `search` or `allRecipes()` changes, `filteredRecipes` recomputes automatically.
 
 ## Recipe detail state
 

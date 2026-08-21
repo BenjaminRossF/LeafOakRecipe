@@ -2,22 +2,52 @@
   @if (auth.isLoading()) {
     <span class="sr-only" role="status">Checking account…</span>
   } @else if (auth.isAuthenticated()) {
-    <span class="text-xs text-ink-muted font-mono tabular-nums">{{
-      auth.userId()?.slice(0, 8) ?? 'Account'
-    }}</span>
-    <button
-      type="button"
-      (click)="auth.logout()"
-      class="min-h-11 inline-flex items-center px-2 text-sm font-semibold text-moss hover:text-moss-deep"
-    >
-      Log out
-    </button>
+    <div class="relative">
+      <button
+        #accountTrigger
+        type="button"
+        (click)="toggleAccount()"
+        (keydown.escape)="closeAccount($event)"
+        aria-label="Open account details"
+        aria-controls="account-disclosure-panel"
+        [attr.aria-expanded]="accountOpen()"
+        class="min-h-11 inline-flex items-center gap-2 rounded-lg px-3 text-sm font-semibold text-moss outline-offset-2 hover:bg-sage/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf"
+      >
+        <svg lucideUser aria-hidden="true" class="h-4 w-4"></svg>
+        <span>Account</span>
+        <svg lucideChevronDown aria-hidden="true" class="h-4 w-4"></svg>
+      </button>
+      @if (accountOpen()) {
+        <div
+          #accountPanel
+          id="account-disclosure-panel"
+          tabindex="-1"
+          (keydown.escape)="closeAccount($event)"
+          class="absolute right-0 top-full z-50 mt-2 w-[min(18rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-sage/60 bg-cream p-3 shadow-lg outline-none"
+        >
+          <p class="break-words px-2 py-1 text-sm text-ink">
+            <span class="font-semibold text-ink-muted">Email:</span>
+            {{ auth.userEmail() ?? 'Account email unavailable' }}
+          </p>
+          <button
+            type="button"
+            (click)="auth.logout()"
+            class="mt-2 min-h-11 inline-flex w-full items-center gap-2 rounded-lg px-2 text-left text-sm font-semibold text-moss outline-offset-2 hover:bg-sage/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf"
+          >
+            <svg lucideLogOut aria-hidden="true" class="h-4 w-4"></svg>
+            <span>Log out</span>
+          </button>
+        </div>
+      }
+    </div>
   } @else {
     <button
       type="button"
       (click)="auth.login()"
-      class="min-h-11 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep"
+      aria-label="Log in"
+      class="min-h-11 inline-flex items-center gap-2 rounded-lg bg-moss px-4 text-sm font-semibold text-cream outline-offset-2 hover:bg-moss-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf"
     >
+      <svg lucideLogIn aria-hidden="true" class="h-4 w-4"></svg>
       Log in
     </button>
   }

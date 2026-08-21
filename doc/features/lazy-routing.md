@@ -13,11 +13,7 @@ export const routes: Routes = [
   {
     path: 'recipes/new',
     loadComponent: () => import('./features/recipes/recipe-new/recipe-new'),
-    canActivate: [
-      () => {
-        /* POST /recipes, redirect to detail */
-      },
-    ],
+    canActivate: [requireAuthenticated, createRecipeAndRedirect],
   },
   {
     path: 'recipes/:id',
@@ -34,6 +30,14 @@ export const routes: Routes = [
 > **Auth note:** There is no `/login` or `/callback` route. Authentication uses the `angular-auth-oidc-client` library which triggers a redirect to Cognito Hosted UI from any page and handles the callback transparently. The `signup` page gates its form behind auth state internally.
 
 **Critical rule:** never statically import feature components in `app.routes.ts`. All feature imports must be dynamic `import()` calls. A single static import collapses code splitting entirely.
+
+The create route composes the named `requireAuthenticated` guard before
+`createRecipeAndRedirect`. `requireAuthenticated` awaits the one-shot OIDC
+readiness contract and redirects anonymous or pending direct navigation to
+`/recipes` without logging in, writing a return path, or touching the API. Only
+after that guard succeeds does `createRecipeAndRedirect` call `POST /recipes`,
+navigate to the new detail route with `state: { isNew: true }`, or store the
+create error and return to `/recipes`.
 
 ## Default exports
 
@@ -61,7 +65,7 @@ loadComponent: () => import('./features/recipes/recipe-list/recipe-list');
 provideRouter(routes, withComponentInputBinding())
 
 // recipe-detail.ts
-readonly id = input.required<number, string>({ transform: numberAttribute });
+readonly id = input.required<string>();
 ```
 
 `withComponentInputBinding()` reads `:id` from the URL and feeds it directly into the component's `input()`. No `ActivatedRoute` injection, no manual subscription.

@@ -25,7 +25,7 @@ export const authConfig: OpenIdConfiguration = {
   responseType: 'code',
   silentRenew: true,
   useRefreshToken: true,
-  logLevel: environment.production ? LogLevel.None : LogLevel.Debug,
+  logLevel: LogLevel.None,
   customParamsEndSessionRequest: {
     client_id: environment.cognito.clientId,
     logout_uri: environment.cognito.redirectSignOut[0],

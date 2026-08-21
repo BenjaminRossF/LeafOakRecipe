@@ -90,7 +90,7 @@ src/app/
 │   ├── api/                  RecipeApi, UserApi, tokens, HTTP implementations, error types
 │   └── auth/                 AuthService (angular-auth-oidc-client wrapper), interceptors, resolver
 ├── layout/                   Eager shell chrome
-│   └── header/
+│   └── header/                 Oak Recipe brand + account controls only
 ├── shared/ui/                Presentational multi-feature components
 │   ├── recipe-card/
 │   ├── auth-controls/
@@ -98,7 +98,7 @@ src/app/
 │   └── user-badge/
 ├── features/                 Lazy route pages
 │   ├── recipes/
-│   │   ├── recipe-list/      Browse + search (default export)
+│   │   ├── recipe-list/      Guarded imperative browse + search + New recipe (default export)
 │   │   ├── recipe-new/       Create stub + redirect (default export)
 │   │   └── recipe-detail/    Per-part click-to-edit + debounced per-part PATCH (default export)
 │   └── auth/
@@ -113,6 +113,7 @@ src/app/
 - Features never import `mock-recipes.ts` or `MockRecipeApi` — only `RECIPE_API`
 - No feature-level barrel `index.ts` re-exporting pages + mocks
 - `app.config.ts` references `MockRecipeApi` **class** only via `useClass`; seed data stays in the mock service
+- The header owns the `Oak Recipe` brand and account controls; it has no Recipes or New recipe links. The authenticated recipe list owns the list-level New recipe action.
 
 ### Backend swap (when API exists)
 
@@ -126,7 +127,7 @@ src/app/
 
 Auth uses **`angular-auth-oidc-client`** with Cognito Hosted UI. There is no dedicated `/login` or `/callback` page — the OIDC library triggers a redirect to Cognito from any page and handles the callback transparently.
 
-- `AuthService` wraps `OidcSecurityService` (signals: `isAuthenticated`, `isLoading`, `userId`)
+- `AuthService` wraps `OidcSecurityService` (signals: `isAuthenticated`, `isLoading`, `userId`, and display-only `userEmail`)
 - `authInterceptor` attaches `Authorization: Bearer <token>` to API requests
 - `app.config.ts` configures via `provideAuth()` with Cognito authority, client ID, scopes
 - Deep-link restoration uses `authReturnPath` in `sessionStorage`
@@ -138,12 +139,19 @@ Auth uses **`angular-auth-oidc-client`** with Cognito Hosted UI. There is no ded
 
 ### Reactive state
 
-- `resource()` for async data from `RecipeApi` (list + detail)
+- `resource()` for async detail data from `RecipeApi`; the recipe list is the documented guarded imperative `loadPage()` exception
 - `computed()` for client-side search filtering
 - `input.required()` for route param binding (recipe `id` is a UUID string — no `numberAttribute` transform)
 - `@for (...; track item.id)` everywhere
 - **Forbid** data-fetching `effect()` — only side effects (document title updates, route-param reset, 401→login redirect)
-- `AuthService` exposes signals: `isAuthenticated`, `isLoading`, `userId`
+- `AuthService` exposes signals: `isAuthenticated`, `isLoading`, `userId`, and display-only `userEmail`
+- Recipe-list initialization awaits `AuthService.waitForReady()` and calls `loadPage()` only after authentication is confirmed; no anonymous recipe API call is allowed. Auth readiness gating and list loading do not use a data-fetching `effect()`.
+
+### Auth-gated create route
+
+- `/recipes/new` is lazy-loaded and uses `canActivate: [requireAuthenticated, createRecipeAndRedirect]`.
+- `requireAuthenticated` awaits OIDC readiness and redirects anonymous or pending navigation to `/recipes` without calling the recipe API.
+- `createRecipeAndRedirect` runs only after authentication succeeds, creates the blank recipe, and redirects to its detail route.
 
 ### Design language
 

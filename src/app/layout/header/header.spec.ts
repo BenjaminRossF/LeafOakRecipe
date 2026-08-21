@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
+import { vi } from 'vitest';
 import { Header } from './header';
 import { AuthService } from '@app/core/auth/auth.service';
 
@@ -20,8 +21,9 @@ describe('Header', () => {
             isAuthenticated,
             isLoading: signal(false),
             userId: signal<string | null>(null),
-            login: () => Promise.resolve(),
-            logout: () => Promise.resolve(),
+            userEmail: signal<string | null>(null),
+            login: vi.fn(),
+            logout: vi.fn(),
             getCachedToken: () => null,
           },
         },
@@ -32,20 +34,18 @@ describe('Header', () => {
   });
 
   it('renders brand', () => {
-    expect(fixture.nativeElement.textContent).toContain('LeafOak');
+    expect(fixture.nativeElement.textContent).toContain('Oak Recipe');
+    expect(fixture.nativeElement.textContent).not.toContain('LeafOak');
   });
 
-  it('does not show New recipe when unauthenticated', () => {
-    expect(fixture.nativeElement.textContent).not.toContain('New recipe');
-  });
-
-  it('shows New recipe linking to /recipes/new when authenticated', () => {
+  it('only exposes the brand link and account controls', () => {
     isAuthenticated.set(true);
     fixture.detectChanges();
-    const link = (fixture.nativeElement as HTMLElement).querySelector(
-      'a[href="/recipes/new"]',
-    ) as HTMLAnchorElement | null;
-    expect(link).not.toBeNull();
-    expect(link?.textContent).toContain('New recipe');
+    const links = (fixture.nativeElement as HTMLElement).querySelectorAll('a');
+    expect(links).toHaveLength(1);
+    expect(links[0].textContent).toContain('Oak Recipe');
+    expect(fixture.nativeElement.textContent).not.toContain('Recipes');
+    expect(fixture.nativeElement.textContent).not.toContain('New recipe');
+    expect(fixture.nativeElement.textContent).not.toContain('abc12345');
   });
 });

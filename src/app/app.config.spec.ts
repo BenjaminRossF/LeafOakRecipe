@@ -1,5 +1,6 @@
 import { authConfig } from './app.config';
 import { environment } from '@environments/environment';
+import { LogLevel } from 'angular-auth-oidc-client';
 
 describe('authConfig', () => {
   it('passes the Cognito logout endpoint its required params', () => {
@@ -14,6 +15,11 @@ describe('authConfig', () => {
       `https://cognito-idp.${environment.cognito.region}.amazonaws.com/${environment.cognito.userPoolId}`,
     );
     expect(authConfig.clientId).toBe(environment.cognito.clientId);
+  });
+
+  it('requests the email claim without enabling OIDC diagnostics', () => {
+    expect(authConfig.scope).toBe('openid email profile');
+    expect(authConfig.logLevel).toBe(LogLevel.None);
   });
 
   it('sends the sign-out redirect matching the registered post-logout URL', () => {

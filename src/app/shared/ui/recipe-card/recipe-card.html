@@ -1,9 +1,9 @@
 <article
-  class="group h-full rounded-2xl border border-sage/40 bg-surface shadow-[var(--shadow-card)] transition duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-[var(--shadow-card-hover)]"
+  class="group h-full overflow-hidden rounded-2xl border border-sage/40 bg-surface shadow-[var(--shadow-card)] transition duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-[var(--shadow-card-hover)]"
 >
   <a
     [routerLink]="['/recipes', recipe().id]"
-    class="flex h-full flex-col gap-2 border-l-[3px] border-l-moss p-5 text-inherit no-underline"
+    class="flex h-full flex-col gap-2 border-l-[3px] border-l-moss p-5 text-inherit no-underline outline-2 outline-offset-[-2px] outline-transparent transition duration-200 focus-visible:outline-leaf/50"
   >
     <div
       class="flex items-baseline justify-between gap-3 text-xs font-semibold tracking-wide text-ink-muted"
