@@ -19,6 +19,10 @@ export class AuthService {
   readonly isLoading = signal(true);
 
   private cachedToken: string | null = null;
+  private resolveReady!: () => void;
+  private readonly readyPromise = new Promise<void>((resolve) => {
+    this.resolveReady = resolve;
+  });
 
   /** True while the library's periodic silent renew is in flight (public events). */
   private renewInFlight = false;
@@ -44,6 +48,7 @@ export class AuthService {
   private checkSession(): void {
     if (!environment.cognito) {
       this.isLoading.set(false);
+      this.resolveReady();
       return;
     }
 
@@ -76,14 +81,21 @@ export class AuthService {
         }
 
         this.isLoading.set(false);
+        this.resolveReady();
       },
       error: (err) => {
         console.error('[AuthService] OIDC CheckAuth failed:', err);
         this.isAuthenticated.set(false);
         this.userId.set(null);
         this.isLoading.set(false);
+        this.resolveReady();
       },
     });
+  }
+
+  /** Resolves after the initial OIDC session check has finished. */
+  waitForReady(): Promise<void> {
+    return this.readyPromise;
   }
 
   login(): void {

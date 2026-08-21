@@ -29,6 +29,8 @@ export class HttpUserApi implements UserApi {
     body: unknown,
     signal?: AbortSignal,
   ): Promise<T> {
+    await this.auth.waitForReady();
+
     return new Promise<T>((resolve, reject) => {
       const sub = this.http
         .request<T>(method, url, {

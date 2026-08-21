@@ -119,6 +119,22 @@ describe('AuthService', () => {
     expect(service.getCachedToken()).toBe('id-token');
   });
 
+  it('waits for the initial session check before allowing API requests', async () => {
+    const checkAuth$ = new Subject<ReturnType<typeof checkAuthResult>>();
+    configure({ checkAuth: vi.fn(() => checkAuth$) });
+
+    const service = TestBed.inject(AuthService);
+    let ready = false;
+    const readyPromise = service.waitForReady().then(() => (ready = true));
+
+    await Promise.resolve();
+    expect(ready).toBe(false);
+
+    checkAuth$.next(checkAuthResult());
+    await readyPromise;
+    expect(ready).toBe(true);
+  });
+
   it('clears state when checkAuth reports unauthenticated', () => {
     configure({
       checkAuth: vi.fn(() =>

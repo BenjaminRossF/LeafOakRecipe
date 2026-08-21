@@ -43,6 +43,11 @@ export class HttpRecipeApi implements RecipeApi {
     body: unknown,
     signal?: AbortSignal,
   ): Promise<T> {
+    // Do not let the first page request race AuthService.checkAuth() after the
+    // OIDC redirect. Otherwise the request is sent without a token, receives a
+    // 401, and the list briefly renders its empty state until a reload.
+    await this.auth.waitForReady();
+
     return new Promise<T>((resolve, reject) => {
       const sub = this.http
         .request<T>(method, url, {
