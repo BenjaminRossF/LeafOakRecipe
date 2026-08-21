@@ -28,11 +28,11 @@
       "temperature": 0.3,
       "prompt": "{file:./prompts/context-plan.md}",
       "tools": {
-        "bash": true,
+        "bash": false,
         "edit": true,
         "skill": true,
       },
-      "permissions": {
+      "permission": {
         "edit": {
           "*": "deny",
           "doc/plan.md": "allow",
