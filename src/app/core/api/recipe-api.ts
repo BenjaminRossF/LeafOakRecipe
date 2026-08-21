@@ -1,5 +1,5 @@
 import { InjectionToken } from '@angular/core';
-import { Recipe } from '@app/core/models/recipe';
+import { Ingredient, Recipe } from '@app/core/models/recipe';
 
 export interface PaginatedRecipes {
   recipes: Recipe[];
@@ -9,7 +9,7 @@ export interface PaginatedRecipes {
 export interface PatchRecipe {
   title?: string;
   portion_number?: number;
-  ingredients?: { name: string; quantity: number; unit: string }[];
+  ingredients?: Ingredient[];
   steps?: string[];
 }
 

@@ -759,6 +759,20 @@ describe('RecipeDetail', () => {
     ).toBe('true');
   });
 
+  it('offers every backend-supported ingredient unit', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-ingredient"]') as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(
+      Array.from(el.querySelectorAll('[data-test="ingredient-unit"] option')).map(
+        (option) => (option as HTMLOptionElement).value,
+      ),
+    ).toEqual(['g', 'kg', 'mg', 'cup', 'tsp', 'tbsp', 'u', 'l', 'ml']);
+  });
+
   it('appends an ingredient and saves all three new-row fields after debounce', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
@@ -774,7 +788,7 @@ describe('RecipeDetail', () => {
     name.dispatchEvent(new Event('input'));
     quantity.value = '3';
     quantity.dispatchEvent(new Event('input'));
-    unit.value = 'spoon';
+    unit.value = 'tbsp';
     unit.dispatchEvent(new Event('change', { bubbles: true }));
     unit.dispatchEvent(new Event('input', { bubbles: true }));
     fixture.detectChanges();
@@ -784,7 +798,7 @@ describe('RecipeDetail', () => {
     expect(plainIngredients(api.updateRecipe.mock.calls[0][1])).toEqual([
       { name: 'Mushrooms', quantity: 200, unit: 'g' },
       { name: 'Bread', quantity: 2, unit: 'cup' },
-      { name: 'Porcini', quantity: 3, unit: 'spoon' },
+      { name: 'Porcini', quantity: 3, unit: 'tbsp' },
     ]);
   });
 
@@ -809,7 +823,7 @@ describe('RecipeDetail', () => {
         ingredients: [
           { name: 'Mushrooms', quantity: 200, unit: 'g' },
           { name: 'Bread', quantity: 2, unit: 'cup' },
-          { name: 'Oil', quantity: 1, unit: 'spoon' },
+          { name: 'Oil', quantity: 1, unit: 'tbsp' },
         ],
       }),
     );
@@ -945,7 +959,7 @@ describe('RecipeDetail', () => {
         ingredients: [
           { name: 'Mushrooms', quantity: 200, unit: 'g' },
           { name: 'Bread', quantity: 2, unit: 'cup' },
-          { name: 'Oil', quantity: 1, unit: 'spoon' },
+          { name: 'Oil', quantity: 1, unit: 'tbsp' },
         ],
       }),
     );
@@ -985,7 +999,7 @@ describe('RecipeDetail', () => {
         ingredients: [
           { name: 'Mushrooms', quantity: 200, unit: 'g' },
           { name: 'Bread', quantity: 2, unit: 'cup' },
-          { name: 'Oil', quantity: 1, unit: 'spoon' },
+          { name: 'Oil', quantity: 1, unit: 'tbsp' },
         ],
       }),
     );
@@ -1011,13 +1025,13 @@ describe('RecipeDetail', () => {
     expect(component.backendErrorPart()).toBe('ingredients');
     expect(plainIngredients(api.updateRecipe.mock.calls[1][1])).toEqual([
       { name: 'Mushrooms', quantity: 200, unit: 'g' },
-      { name: 'Oil', quantity: 1, unit: 'spoon' },
+      { name: 'Oil', quantity: 1, unit: 'tbsp' },
     ]);
     resolveSecond(
       baseRecipe({
         ingredients: [
           { name: 'Mushrooms', quantity: 200, unit: 'g' },
-          { name: 'Oil', quantity: 1, unit: 'spoon' },
+          { name: 'Oil', quantity: 1, unit: 'tbsp' },
         ],
       }),
     );

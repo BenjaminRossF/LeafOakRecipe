@@ -1,5 +1,5 @@
-/** Unit enum matching backend validation: g | kg | mg | cup | spoon | l | ml */
-export type Unit = 'g' | 'kg' | 'mg' | 'cup' | 'spoon' | 'l' | 'ml';
+/** Unit enum matching backend validation. */
+export type Unit = 'g' | 'kg' | 'mg' | 'cup' | 'tsp' | 'tbsp' | 'u' | 'l' | 'ml';
 
 export interface Ingredient {
   name: string;

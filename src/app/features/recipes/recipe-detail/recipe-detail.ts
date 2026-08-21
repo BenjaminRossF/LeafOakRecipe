@@ -35,7 +35,7 @@ const INGREDIENT_NAME_MAX = 60;
 const INGREDIENT_NAME_MESSAGE = 'Enter an ingredient name.';
 const MIN_QUANTITY = 0.0001;
 const AUTO_SAVE_MS = 800;
-const UNITS: Unit[] = ['g', 'kg', 'mg', 'cup', 'spoon', 'l', 'ml'];
+const UNITS: Unit[] = ['g', 'kg', 'mg', 'cup', 'tsp', 'tbsp', 'u', 'l', 'ml'];
 
 export type EditPart = 'title' | 'portion' | 'ingredients' | 'steps';
 
