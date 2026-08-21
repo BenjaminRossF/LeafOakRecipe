@@ -1609,6 +1609,23 @@ describe('RecipeDetail', () => {
     );
   });
 
+  it('renders the saved title when the PATCH response omits the title', async () => {
+    api.updateRecipe.mockResolvedValueOnce({} as Recipe);
+    const harness = await render();
+    const el = harness.fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();
+    harness.fixture.detectChanges();
+    const titleInput = document.getElementById('recipe-title') as HTMLInputElement;
+    titleInput.value = 'Sourdough Forest Toast';
+    titleInput.dispatchEvent(new Event('input'));
+    await wait(900);
+    await harness.fixture.whenStable();
+
+    expect(el.textContent).toContain('Sourdough Forest Toast');
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    expect(component.recipeResource.value()?.title).toBe('Sourdough Forest Toast');
+  });
+
   it('renders gracefully when the loaded recipe lacks steps and ingredients arrays', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     // Pins the html:245,397,399,549 optional-chaining guards: an API body

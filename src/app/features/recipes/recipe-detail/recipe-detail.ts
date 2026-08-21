@@ -1072,6 +1072,15 @@ export default class RecipeDetail {
           if (part === 'steps' && !saved.steps) {
             merged.steps = patch.steps ?? current?.steps ?? [];
           }
+          // Scalar PATCH responses may omit the changed field (or echo the
+          // pre-update value). The successful request is the source of truth
+          // for the local view until the next GET.
+          if (part === 'title' && patch.title !== undefined) {
+            merged.title = patch.title;
+          }
+          if (part === 'portion' && patch.portion_number !== undefined) {
+            merged.portion_number = patch.portion_number;
+          }
           return merged;
         });
         // Latest save outcome wins: a success after a failed structural save
