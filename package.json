@@ -3,8 +3,10 @@
   "version": "0.0.0",
   "scripts": {
     "ng": "ng",
+    "cdk": "pnpm --dir infra exec cdk",
     "start": "ng serve",
     "build": "ng build",
+    "deploy:frontend": "bash scripts/deploy-frontend.sh",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "generate": "ng generate",

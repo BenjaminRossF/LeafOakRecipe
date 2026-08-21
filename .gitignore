@@ -52,3 +52,8 @@ doc/plan.md
 # Credential files
 .env
 .env.local
+
+# CDK infrastructure artifacts
+/infra/cdk.out
+/infra/node_modules
+/infra/cdk.context.json

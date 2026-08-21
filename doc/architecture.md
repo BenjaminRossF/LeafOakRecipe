@@ -324,25 +324,59 @@ interface UserApi {
 - **Known limitation (new-recipe flow):** the auto-open reads `router.currentNavigation()` once at construction, so navigating from one recipe detail to a freshly created recipe (same component instance) does not re-trigger it — the flow is first-instance only (pre-existing behavior, preserved)
 - Lazy pages use **default export** — clean `loadComponent: () => import('...')`
 
-## CloudFront SPA configuration
+## AWS frontend topology
 
-The app is served from S3 via CloudFront as a single-page application.
+The CDK-owned `infra/` application defines `LeafOakRecipeFrontendStack`. It
+creates one generated-name, private, encrypted S3 bucket with `RETAIN` removal
+policy and one CloudFront distribution. The bucket is not a website endpoint and
+is readable only through the distribution's CloudFront Origin Access Control
+(OAC). The bucket policy grants `s3:GetObject` to the CloudFront service and
+scopes the grant with the distribution's `AWS:SourceArn`.
 
-### S3 Origin Access Control (OAC)
+```
+Operator ──manual build/upload──► retained S3 bucket
+                                      ▲
+Browser ──HTTPS──► CloudFront ─────────┘
+    │                 │
+    │                 └──403/404──► /index.html (200) ──► Angular Router
+    │
+    ├──OIDC redirect──► Cognito Hosted UI
+    │
+    └──direct HTTPS API calls──► API Gateway ──► Lambda ──► DynamoDB
+                                  (not a CloudFront origin)
+```
 
-- S3 bucket is **not public** — access is via CloudFront OAC only
-- CloudFront distribution has an origin access control identity with `s3:GetObject` permissions on the bucket
+CloudFront is global; the S3 bucket is created in the CDK stack's selected AWS
+region. The distribution uses its default `cloudfront.net` hostname because no
+custom domain or certificate is defined. Stack outputs are:
 
-### Error pages (SPA routing)
+- `BucketName` — generated retained S3 bucket name
+- `DistributionId` — CloudFront distribution ID
+- `CloudFrontUrl` — default public CloudFront URL
+- `Region` — stack region containing the bucket
+
+The CDK stack stops at infrastructure provisioning. Build artifacts cross the
+manual upload boundary through the S3 commands in the [production deployment
+runbook](../README.md#aws-frontend-deployment); CDK does not upload application
+files.
+
+### CloudFront SPA configuration
+
+The app is served from the private S3 origin as a single-page application. Error
+responses preserve Angular Router deep links:
 
 ```
 403 → /index.html (200)
 404 → /index.html (200)
 ```
 
-All non-file requests return `index.html` so Angular's router can handle them client-side.
+This is required for client-side routes, but it also means a missing static asset
+can receive the HTML shell instead of a distinct 404. Clients and operators must
+check asset content types when diagnosing a missing or stale file.
 
 ### Security headers
+
+One custom CloudFront response headers policy is attached to every cache behavior:
 
 ```yaml
 Strict-Transport-Security: max-age=31536000; includeSubDomains
@@ -351,12 +385,22 @@ X-Frame-Options: DENY
 Referrer-Policy: strict-origin-when-cross-origin
 ```
 
-Set via a CloudFront response headers policy attached to the default cache behavior.
+### Cache tiers and invalidation
 
-### Cache invalidation
+- Default behavior, including `index.html` and extensionless routes: CloudFront caching disabled; `index.html` is uploaded with `no-cache,max-age=0,must-revalidate`.
+- `*.js` and `*.css`: CloudFront optimized caching; production uploads set `public,max-age=31536000,immutable` because Angular emits content-hashed filenames.
+- `assets/*`: CloudFront optimized caching; the manual upload gives assets one-hour origin metadata with `public,max-age=3600`.
+- Fonts, images, JSON, and the favicon outside `assets/*`: retain the one-hour upload metadata but use the default behavior unless matched by another explicit path.
+- Direct API Gateway calls: outside this CloudFront origin and not cached by this distribution. There is no `/api/*` CloudFront behavior.
 
-- `index.html`: **no-cache** (max-age=0, must-revalidate) — always fetch latest on deploy
-- JS/CSS bundles (content-hashed): **1 year** (max-age=31536000, immutable) — fingerprinted filenames guarantee cache-busting
-- API calls (`/api/*`): **not cached** by CloudFront (forward all headers, disable caching)
+After a release, target the shell and known non-hashed entry paths rather than
+purging hashed bundles:
 
-On deploy, run `aws cloudfront create-invalidation --distribution-id $DISTRIBUTION_ID --paths "/*"` to purge `index.html` and any stale asset references.
+```bash
+aws cloudfront create-invalidation \
+  --distribution-id "$DISTRIBUTION_ID" \
+  --paths '/' '/index.html' '/assets/*' '/favicon.ico'
+```
+
+Use `--paths '/*'` only when a deliberate full purge is approved. See the README
+for the complete build, upload, metadata, verification, and teardown procedure.
