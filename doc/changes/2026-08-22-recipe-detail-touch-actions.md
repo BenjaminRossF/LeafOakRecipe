@@ -37,6 +37,24 @@ accessibility, and the existing owner-only mutation boundary.
   keep 44 px targets and normal Tab navigation. Reduced motion removes the
   transitions without changing geometry or focus behavior.
 
+## Follow-up iPad Interaction Refinement
+
+The first touch pass still exposed two desktop-oriented visual affordances on
+iPad Safari: pencil icons could remain visible after Safari synthesized hover,
+and hover colors could remain visually dominant while a control was being
+pressed. The follow-up refinement makes touch intent explicit without changing
+the desktop interaction model.
+
+- Added the `recipe-edit-pencil` capability class. Pencil icons remain visible
+  for fine-pointer hover/focus-visible interactions and stay hidden for
+  `(hover: none) and (pointer: coarse)` devices.
+- Added coarse-touch `:active` feedback for links and enabled buttons. Pressed
+  controls receive a darker filtered appearance and a subtle one-pixel press
+  offset, including recipe cards, text actions, filled buttons, and icon-only
+  controls.
+- Kept the feedback CSS capability-scoped, so desktop hover states and the
+  editorial visual language remain unchanged.
+
 ## Boundary
 
 `RecipeDetail` still uses the existing `RECIPE_API` port, ownership checks,
@@ -49,17 +67,25 @@ interceptor, CORS, backend, or AWS/frontend-topology behavior changed.
   switching, focus restoration, accessibility attributes, invalidation, owner
   scoping, capability classes, 44 px targets, Escape, outside activation, and
   stale structural-save behavior.
+- Final verification after the iPad refinement: 177 focused recipe-detail tests
+  passed, 255 tests passed across the full suite, production build passed with
+  a 490.79 kB initial bundle, and changed-file Prettier checks passed.
+- Live authenticated iPad Safari verification remains unavailable because no
+  Cognito test session was available in the execution environment.
 - Markdown formatting/checks were run for the changed documentation files.
 
 ## Files Changed
 
-| File                                                    | Change                                                                                                       |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `doc/features/reactive-state.md`                        | Documented transient disclosure state, reset/invalidation, positioning, focus, and stale-index protection.   |
-| `doc/features/discreet-editor-design.md`                | Added the touch disclosure, desktop capability, layout, keyboard, target-size, and reduced-motion contracts. |
-| `doc/features/iconography.md`                           | Added the Lucide ellipsis, contextual label, ARIA, labelled-group, and Tab-navigation contract.              |
-| `doc/architecture.md`                                   | Added row-action architecture and recorded the unchanged API/auth/backend/AWS boundary.                      |
-| `doc/changes/2026-08-22-recipe-detail-touch-actions.md` | Added this dated change note.                                                                                |
+| File                                                           | Change                                                                                                       |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `doc/features/reactive-state.md`                               | Documented transient disclosure state, reset/invalidation, positioning, focus, and stale-index protection.   |
+| `doc/features/discreet-editor-design.md`                       | Added the touch disclosure, desktop capability, layout, keyboard, target-size, and reduced-motion contracts. |
+| `doc/features/iconography.md`                                  | Added the Lucide ellipsis, contextual label, ARIA, labelled-group, and Tab-navigation contract.              |
+| `doc/architecture.md`                                          | Added row-action architecture and recorded the unchanged API/auth/backend/AWS boundary.                      |
+| `doc/changes/2026-08-22-recipe-detail-touch-actions.md`        | Added this dated change note.                                                                                |
+| `src/app/features/recipes/recipe-detail/recipe-detail.html`    | Hid pencil affordances on coarse touch and retained explicit touch action controls.                          |
+| `src/app/features/recipes/recipe-detail/recipe-detail.spec.ts` | Updated pencil capability assertions and retained interaction regression coverage.                           |
+| `src/styles.css`                                               | Added touch-only pencil visibility and pressed-state feedback for links/buttons.                             |
 
-No application code, tests, API implementation, auth configuration, backend,
-AWS infrastructure, or plan file was changed by this documentation task.
+No API implementation, auth configuration, backend, AWS infrastructure, or plan
+file was changed by this documentation update.
