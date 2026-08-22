@@ -156,6 +156,18 @@ rolling out the discreet style:
 - **The focus ring rolls out with the pattern:** apply the same
   `outline-transparent transition duration-200 focus-visible:outline-leaf/50`
   recipe (or tune the alpha) to each discreet editor for a consistent ring.
+- **Row actions — resolved for touch (2026-08-22):** ingredient and step
+  structural actions keep the fine-pointer desktop rail discreetly hidden until
+  row hover/focus, while `(hover: none) and (pointer: coarse)` exposes one
+  ellipsis trigger per owner row. The trigger opens one fixed, viewport-clamped
+  action panel at a time; it does not change row layout. Escape, outside
+  activation dismisses it and returns focus to its trigger. Scrolling dismisses
+  it intentionally without stealing focus, so an offscreen trigger is never
+  focused. The
+  panel is transient UI state, not edit/save state, and is cleared on editing,
+  route, ownership, or structural-save changes so an index cannot become stale.
+  Every action remains a 44 px keyboard target, and reduced motion collapses the
+  transitions without changing the layout contract.
 
 ### Pattern status
 

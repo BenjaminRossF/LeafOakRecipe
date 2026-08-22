@@ -3,6 +3,8 @@ import { provideRouter, Router, withComponentInputBinding } from '@angular/route
 import { provideHttpClient } from '@angular/common/http';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { signal } from '@angular/core';
+// @ts-expect-error Vitest runs this spec in Node; the application tsconfig omits Node typings.
+import { readFileSync } from 'node:fs';
 import { vi } from 'vitest';
 import { RECIPE_API } from '@app/core/api/recipe-api';
 import { USER_API } from '@app/core/api/user-api';
@@ -16,6 +18,13 @@ const OTHER_ID = 'u2';
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function settleDisclosureFocus(): Promise<void> {
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+  await wait(0);
 }
 
 function baseRecipe(overrides: Partial<Recipe> = {}): Recipe {
@@ -111,6 +120,174 @@ describe('RecipeDetail', () => {
     expect(el.textContent).toContain('Forest Toast');
     expect(el.textContent).toContain('Mushrooms');
     expect(el.textContent).toContain('Toast the bread.');
+  });
+
+  it('starts with no open touch actions target', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+
+    expect(component.touchActionsTarget()).toBeNull();
+  });
+
+  it('opens, switches, toggles, and explicitly closes touch actions', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const ingredient = { part: 'ingredient' as const, index: 0 };
+    const step = { part: 'step' as const, index: 1 };
+
+    component.toggleTouchActions(ingredient);
+    expect(component.touchActionsTarget()).toEqual(ingredient);
+
+    component.toggleTouchActions(step);
+    expect(component.touchActionsTarget()).toEqual(step);
+
+    component.toggleTouchActions(step);
+    expect(component.touchActionsTarget()).toBeNull();
+
+    component.toggleTouchActions(ingredient);
+    component.closeTouchActions({ restoreFocus: false });
+    expect(component.touchActionsTarget()).toBeNull();
+  });
+
+  it('restores disclosure focus after the rendered trigger settles', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const host = harness.routeDebugElement?.nativeElement as HTMLElement;
+    const trigger = host.querySelector(
+      '[data-test="ingredient-touch-actions"]',
+    ) as HTMLButtonElement;
+
+    component.toggleTouchActions({ part: 'ingredient', index: 0 });
+    component.closeTouchActions();
+
+    expect(document.activeElement).not.toBe(trigger);
+    await wait(50);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('renders accessible mounted touch disclosures for every owner row', async () => {
+    const harness = await render();
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const ingredientRows = el.querySelectorAll('ul > li');
+    const stepRows = el.querySelectorAll('ol > li');
+
+    expect(ingredientRows).toHaveLength(2);
+    expect(stepRows).toHaveLength(2);
+
+    for (const [index, row] of [...ingredientRows].entries()) {
+      const trigger = row.querySelector('[data-test="ingredient-touch-actions"]');
+      const panel = row.querySelector('[data-test="ingredient-touch-panel"]');
+      expect(row.querySelectorAll('[data-test="ingredient-touch-actions"]')).toHaveLength(1);
+      expect(row.querySelectorAll('[data-test="ingredient-touch-panel"]')).toHaveLength(1);
+      expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+      expect(trigger?.getAttribute('aria-controls')).toBe(`ingredient-touch-panel-${index}`);
+      expect(trigger?.getAttribute('aria-label')).toBe(`Actions for ingredient ${index + 1}`);
+      expect(trigger?.getAttribute('title')).toBe(`Actions for ingredient ${index + 1}`);
+      expect(panel?.getAttribute('role')).toBe('group');
+      expect(panel?.getAttribute('aria-label')).toBe(`Actions for ingredient ${index + 1}`);
+      expect(panel?.hasAttribute('hidden')).toBe(true);
+      expect(panel?.hasAttribute('inert')).toBe(true);
+    }
+
+    for (const [index, row] of [...stepRows].entries()) {
+      const trigger = row.querySelector('[data-test="step-touch-actions"]');
+      const panel = row.querySelector('[data-test="step-touch-panel"]');
+      expect(row.querySelectorAll('[data-test="step-touch-actions"]')).toHaveLength(1);
+      expect(row.querySelectorAll('[data-test="step-touch-panel"]')).toHaveLength(1);
+      expect(trigger?.getAttribute('aria-expanded')).toBe('false');
+      expect(trigger?.getAttribute('aria-controls')).toBe(`step-touch-panel-${index}`);
+      expect(trigger?.getAttribute('aria-label')).toBe(`Actions for step ${index + 1}`);
+      expect(trigger?.getAttribute('title')).toBe(`Actions for step ${index + 1}`);
+      expect(panel?.getAttribute('role')).toBe('group');
+      expect(panel?.getAttribute('aria-label')).toBe(`Actions for step ${index + 1}`);
+      expect(panel?.hasAttribute('hidden')).toBe(true);
+      expect(panel?.hasAttribute('inert')).toBe(true);
+    }
+
+    const trigger = el.querySelector('[data-test="ingredient-touch-actions"]') as HTMLButtonElement;
+    const panel = el.querySelector('[data-test="ingredient-touch-panel"]') as HTMLElement;
+    trigger.click();
+    await harness.fixture.whenStable();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.hasAttribute('hidden')).toBe(false);
+    expect(panel.hasAttribute('inert')).toBe(false);
+    expect(panel.style.top).not.toBe('');
+    expect(panel.style.left).not.toBe('');
+  });
+
+  it('clears disclosure state when the route or ownership changes', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+
+    component.toggleTouchActions({ part: 'step', index: 0 });
+    await harness.navigateByUrl('/recipes/8', RecipeDetail);
+    await harness.fixture.whenStable();
+    expect(component.touchActionsTarget()).toBeNull();
+
+    component.toggleTouchActions({ part: 'ingredient', index: 0 });
+    userId.set(OTHER_ID);
+    await harness.fixture.whenStable();
+    expect(component.touchActionsTarget()).toBeNull();
+  });
+
+  it('does not restore move focus after ownership is lost during the save', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const sentinel = document.createElement('button');
+    (harness.routeDebugElement?.nativeElement as HTMLElement).append(sentinel);
+
+    void component.onIngredientMoveUp(1);
+    await wait(50);
+    userId.set(OTHER_ID);
+    await harness.fixture.whenStable();
+    sentinel.focus();
+    resolveSave(baseRecipe({ ingredients: baseRecipe().ingredients?.slice().reverse() }));
+    await wait(50);
+
+    expect(document.activeElement).toBe(sentinel);
+  });
+
+  it('returns focus to a surviving trigger after a rejected reorder', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new Error('reorder failed'));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+
+    await component.onIngredientMoveUp(1);
+    await wait(50);
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
+    await wait(50);
+
+    expect(document.activeElement).toBe(
+      el.querySelectorAll('[data-test="ingredient-touch-actions"]')[1],
+    );
+  });
+
+  it('returns focus to a surviving trigger when an add action cannot flush another editor', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new Error('flush failed'));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+
+    await component.startEditing('title');
+    await harness.fixture.whenStable();
+    component.editModel.update((model) => ({ ...model, title: 'Unsaved title' }));
+    component.onFieldChange('title');
+    await component.onIngredientAdd();
+    await wait(50);
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
+    await wait(50);
+
+    expect(component.editingPart()).toBe('title');
+    expect(document.activeElement).toBe(
+      el.querySelectorAll('[data-test="ingredient-touch-actions"]')[1],
+    );
   });
 
   it('shows not-found for unknown id', async () => {
@@ -621,7 +798,8 @@ describe('RecipeDetail', () => {
     await wait(400);
     name.value = 'Porcini';
     name.dispatchEvent(new Event('input'));
-    await wait(900);
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(50);
     await fixture.whenStable();
 
     expect(api.updateRecipe).toHaveBeenCalledTimes(1);
@@ -843,7 +1021,9 @@ describe('RecipeDetail', () => {
         { name: 'Bread', quantity: 2, unit: 'cup' },
       ],
     });
-    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-ingredient"]')[1]);
+    expect(document.activeElement).toBe(
+      el.querySelectorAll('[data-test="ingredient-touch-actions"]')[1],
+    );
 
     (el.querySelectorAll('[data-test="remove-ingredient"]')[1] as HTMLElement).click();
     await wait(50);
@@ -2051,16 +2231,13 @@ describe('RecipeDetail', () => {
     const icon = el.querySelector('[data-test="step-edit-icon"]');
     expect(icon).not.toBeNull();
     expect(icon?.getAttribute('aria-hidden')).toBe('true');
-    // The pencil follows the title/servings icon language: 150 ms fade on
-    // hover/focus, 90% on coarse pointers.
+    // The pencil follows the title/servings icon language on fine pointers and
+    // stays hidden on coarse touch pointers, where it would look like a sticky hover.
     // jsdom returns an SVGAnimatedString object for SVG className (not a plain
     // string), so read the class attribute directly — the assertion is about the
     // classes the template assigns, not the DOM object shape.
     const iconClass = icon?.getAttribute('class') ?? '';
-    expect(iconClass).toContain('opacity-0');
-    expect(iconClass).toContain('group-hover:opacity-100');
-    expect(iconClass).toContain('group-focus-visible:opacity-100');
-    expect(iconClass).toContain('pointer-coarse:opacity-90');
+    expect(iconClass).toContain('recipe-edit-pencil');
     expect(iconClass).toContain('transition-opacity');
     expect(iconClass).toContain('duration-150');
   });
@@ -2476,7 +2653,7 @@ describe('RecipeDetail', () => {
     await wait(50);
     // The optimistic view removes the row immediately, so focus lands on the
     // surviving trigger at that index (or the Add step fallback).
-    const interimTriggers = el.querySelectorAll('[data-test="edit-step"]');
+    const interimTriggers = el.querySelectorAll('[data-test="step-touch-actions"]');
     const interimAddStep = el.querySelector('[data-test="add-step"]');
     expect(
       Array.from(interimTriggers).includes(document.activeElement as Element) ||
@@ -2494,7 +2671,7 @@ describe('RecipeDetail', () => {
     await wait(50);
     fixture.detectChanges();
     expect(document.activeElement).not.toBe(document.body);
-    const triggers = el.querySelectorAll('[data-test="edit-step"]');
+    const triggers = el.querySelectorAll('[data-test="step-touch-actions"]');
     const addStep = el.querySelector('[data-test="add-step"]');
     expect(
       Array.from(triggers).includes(document.activeElement as Element) ||
@@ -2694,7 +2871,7 @@ describe('RecipeDetail', () => {
     // The removed row's ✕ is gone with its row; focus lands on the trigger at
     // the same index (the row that slid up) — never <body> (WCAG 2.4.3). The
     // double-rAF focus helper re-queries AFTER the re-render.
-    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-step"]')[1]);
+    expect(document.activeElement).toBe(el.querySelectorAll('[data-test="step-touch-actions"]')[1]);
   });
 
   it('removes two steps in sequence — each PATCHes the full current array', async () => {
@@ -2927,5 +3104,679 @@ describe('RecipeDetail', () => {
     // when a structural save starts (recipe-detail.html:212-216 @if gate).
     const { fixture } = await render();
     expect(fixture.nativeElement.querySelector('app-save-indicator')).toBeNull();
+  });
+
+  it('keeps disclosure ownership and action access scoped to each row', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const ingredientRows = el.querySelectorAll('ul > li');
+    const stepRows = el.querySelectorAll('[data-test="step-row"]');
+
+    expect(el.querySelectorAll('[data-test="ingredient-touch-actions"]')).toHaveLength(2);
+    expect(el.querySelectorAll('[data-test="step-touch-actions"]')).toHaveLength(2);
+    for (const row of [...ingredientRows, ...stepRows]) {
+      expect(row.querySelectorAll('[data-test$="touch-actions"]')).toHaveLength(1);
+      expect(row.querySelectorAll('[data-test$="touch-panel"]')).toHaveLength(1);
+    }
+
+    userId.set(OTHER_ID);
+    await fixture.whenStable();
+    expect(el.querySelectorAll('[data-test="ingredient-touch-actions"]')).toHaveLength(0);
+    expect(el.querySelectorAll('[data-test="step-touch-actions"]')).toHaveLength(0);
+    expect(el.querySelectorAll('[data-test="ingredient-move-up"]')).toHaveLength(0);
+    expect(el.querySelectorAll('[data-test="step-move-up"]')).toHaveLength(0);
+    expect(el.querySelectorAll('[data-test="remove-ingredient"]')).toHaveLength(0);
+    expect(el.querySelectorAll('[data-test="remove-step"]')).toHaveLength(0);
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+  });
+
+  for (const kind of ['ingredient', 'step'] as const) {
+    it(`opens, switches, toggles, and closes every ${kind} disclosure accessibly`, async () => {
+      const { fixture } = await render();
+      const el = fixture.nativeElement as HTMLElement;
+      const triggerSelector = `[data-test="${kind}-touch-actions"]`;
+      const panelSelector = `[data-test="${kind}-touch-panel"]`;
+      const triggers = el.querySelectorAll(triggerSelector);
+      const panels = el.querySelectorAll(panelSelector);
+
+      expect(triggers).toHaveLength(2);
+      expect(panels).toHaveLength(2);
+      triggers.forEach((trigger, index) => {
+        expect(trigger.getAttribute('aria-expanded')).toBe('false');
+        expect(trigger.getAttribute('aria-controls')).toBe(`${kind}-touch-panel-${index}`);
+        expect(el.querySelector(`#${kind}-touch-panel-${index}`)).toBe(panels[index]);
+      });
+
+      (triggers[0] as HTMLButtonElement).click();
+      await fixture.whenStable();
+      expect(triggers[0].getAttribute('aria-expanded')).toBe('true');
+      expect(panels[0].hasAttribute('hidden')).toBe(false);
+      expect(panels[0].hasAttribute('inert')).toBe(false);
+      expect(panels[1].hasAttribute('hidden')).toBe(true);
+      expect(panels[1].hasAttribute('inert')).toBe(true);
+
+      (triggers[1] as HTMLButtonElement).click();
+      await fixture.whenStable();
+      expect(triggers[0].getAttribute('aria-expanded')).toBe('false');
+      expect(triggers[1].getAttribute('aria-expanded')).toBe('true');
+      expect([...panels].filter((panel) => !panel.hasAttribute('hidden'))).toHaveLength(1);
+
+      (triggers[1] as HTMLButtonElement).click();
+      await fixture.whenStable();
+      expect(triggers[1].getAttribute('aria-expanded')).toBe('false');
+      panels.forEach((panel) => {
+        expect(panel.hasAttribute('hidden')).toBe(true);
+        expect(panel.hasAttribute('inert')).toBe(true);
+      });
+    });
+  }
+
+  it('dismisses an open disclosure on Escape and restores the originating focus', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const trigger = el.querySelector('[data-test="ingredient-touch-actions"]') as HTMLButtonElement;
+    const panel = el.querySelector('[data-test="ingredient-touch-panel"]') as HTMLElement;
+    trigger.focus();
+    trigger.click();
+    await fixture.whenStable();
+    panel.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    await fixture.whenStable();
+    await settleDisclosureFocus();
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    expect(el.querySelectorAll('[data-test="ingredient-touch-panel"]')).toHaveLength(2);
+    el.querySelectorAll('[data-test="ingredient-touch-panel"]').forEach((closed) => {
+      expect(closed.hasAttribute('hidden')).toBe(true);
+      expect(closed.hasAttribute('inert')).toBe(true);
+    });
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('dismisses an open disclosure on outside activation and restores focus without saving', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const trigger = el.querySelector('[data-test="step-touch-actions"]') as HTMLButtonElement;
+    trigger.focus();
+    trigger.click();
+    await fixture.whenStable();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await fixture.whenStable();
+    await settleDisclosureFocus();
+
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    outside.remove();
+  });
+
+  it('dismisses on scroll without stealing focus from the current page target', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const sentinel = document.createElement('button');
+    document.body.append(sentinel);
+    sentinel.focus();
+
+    const trigger = el.querySelector('[data-test="ingredient-touch-actions"]') as HTMLButtonElement;
+    trigger.click();
+    await harness.fixture.whenStable();
+    component.onTouchActionsScroll();
+    await harness.fixture.whenStable();
+    await wait(50);
+
+    expect(component.touchActionsTarget()).toBeNull();
+    expect(document.activeElement).toBe(sentinel);
+    expectAllDisclosuresClosed(el);
+    sentinel.remove();
+  });
+
+  it('invalidates disclosures when editing, routing, ownership, or a structural save begins', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const trigger = () =>
+      el.querySelector('[data-test="ingredient-touch-actions"]') as HTMLButtonElement;
+
+    trigger().click();
+    await harness.fixture.whenStable();
+    await component.startEditingStep(0);
+    await harness.fixture.whenStable();
+    expect(component.touchActionsTarget()).toBeNull();
+    expectAllDisclosuresClosed(el);
+
+    const stepEditor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    stepEditor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await harness.fixture.whenStable();
+    trigger().click();
+    await harness.navigateByUrl('/recipes/999', RecipeDetail);
+    await harness.fixture.whenStable();
+    expect(component.touchActionsTarget()).toBeNull();
+    expectAllDisclosuresClosed(el);
+
+    await harness.navigateByUrl('/recipes/7', RecipeDetail);
+    await harness.fixture.whenStable();
+    trigger().click();
+    userId.set(OTHER_ID);
+    await harness.fixture.whenStable();
+    expect(component.touchActionsTarget()).toBeNull();
+    expectAllDisclosuresClosed(el);
+
+    userId.set(OWNER_ID);
+    await harness.fixture.whenStable();
+    trigger().click();
+    (
+      el
+        .querySelectorAll('[data-test="ingredient-touch-panel"]')[0]
+        .querySelector('button[aria-label*="down"]') as HTMLButtonElement
+    ).click();
+    await harness.fixture.whenStable();
+    expect(component.touchActionsTarget()).toBeNull();
+    expectAllDisclosuresClosed(el);
+  });
+
+  for (const action of [
+    {
+      kind: 'ingredient' as const,
+      row: 1,
+      label: 'Move ingredient 2 up',
+      method: 'onIngredientMoveUp' as const,
+      payload: {
+        ingredients: [
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+        ],
+      },
+    },
+    {
+      kind: 'ingredient' as const,
+      row: 0,
+      label: 'Move ingredient 1 down',
+      method: 'onIngredientMoveDown' as const,
+      payload: {
+        ingredients: [
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+        ],
+      },
+    },
+    {
+      kind: 'ingredient' as const,
+      row: 1,
+      label: 'Remove ingredient 2',
+      method: 'onIngredientRemove' as const,
+      payload: { ingredients: [{ name: 'Mushrooms', quantity: 200, unit: 'g' }] },
+    },
+    {
+      kind: 'step' as const,
+      row: 1,
+      label: 'Move step 2 up',
+      method: 'onStepMoveUp' as const,
+      payload: { steps: ['Add mushrooms.', 'Toast the bread.'] },
+    },
+    {
+      kind: 'step' as const,
+      row: 0,
+      label: 'Move step 1 down',
+      method: 'onStepMoveDown' as const,
+      payload: { steps: ['Add mushrooms.', 'Toast the bread.'] },
+    },
+    {
+      kind: 'step' as const,
+      row: 1,
+      label: 'Remove step 2',
+      method: 'onStepRemove' as const,
+      payload: { steps: ['Toast the bread.'] },
+    },
+  ]) {
+    it(`invokes the touch ${action.label} handler once with the exact PATCH`, async () => {
+      const harness = await render();
+      const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+      const handler = vi.spyOn(component, action.method);
+      const { fixture } = harness;
+      const el = fixture.nativeElement as HTMLElement;
+      const rowSelector = action.kind === 'ingredient' ? 'ul > li' : '[data-test="step-row"]';
+      const row = el.querySelectorAll(rowSelector)[action.row] as HTMLElement;
+      (
+        row.querySelector(`[data-test="${action.kind}-touch-actions"]`) as HTMLButtonElement
+      ).click();
+      await fixture.whenStable();
+      const button = el.querySelector(
+        `[data-test="${action.kind}-touch-panel"] button[aria-label="${action.label}"]`,
+      ) as HTMLButtonElement;
+      expect(button.disabled).toBe(false);
+      button.click();
+      await wait(50);
+      await fixture.whenStable();
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith(action.row);
+      expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+      expect(api.updateRecipe).toHaveBeenCalledWith('7', action.payload);
+    });
+  }
+
+  it('does not invoke disabled touch actions or create duplicate PATCHes', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const trigger = el.querySelector('[data-test="ingredient-touch-actions"]') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    const disabled = el.querySelector(
+      '[data-test="ingredient-touch-panel"] button[aria-label="Move ingredient 1 up"]',
+    ) as HTMLButtonElement;
+    expect(disabled.disabled).toBe(true);
+    disabled.click();
+    await fixture.whenStable();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+
+    const stepTrigger = el.querySelector('[data-test="step-touch-actions"]') as HTMLButtonElement;
+    stepTrigger.click();
+    await fixture.whenStable();
+    const stepDisabled = el.querySelector(
+      '[data-test="step-touch-panel"] button[aria-label="Move step 1 up"]',
+    ) as HTMLButtonElement;
+    stepDisabled.click();
+    await fixture.whenStable();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('preserves the desktop rail capability contract and 44px action targets', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    for (const row of [
+      ...el.querySelectorAll('ul > li'),
+      ...el.querySelectorAll('[data-test="step-row"]'),
+    ]) {
+      const desktop = row.querySelector('.recipe-desktop-actions') as HTMLElement;
+      const touch = row.querySelector('.recipe-touch-actions-trigger') as HTMLElement;
+      expect(desktop.className).toContain('recipe-desktop-actions');
+      expect(touch.className).toContain('recipe-touch-actions-trigger');
+      expect(desktop.className).not.toContain('pointer-coarse');
+      expect(touch.className).not.toContain('pointer-coarse');
+      desktop.querySelectorAll('button').forEach((button) => {
+        expect(button.className).toContain('min-h-11');
+        expect(button.className).toContain('min-w-11');
+      });
+      const panel = row.querySelector('.recipe-touch-actions-panel') as HTMLElement;
+      panel.querySelectorAll('button').forEach((button) => {
+        expect(button.className).toContain('min-h-11');
+        expect(button.className).toContain('min-w-11');
+      });
+    }
+    expect(el.querySelector('ul > li .recipe-desktop-actions')?.className).toContain(
+      'lg:col-start-2',
+    );
+    expect(el.querySelector('[data-test="step-row"] .recipe-desktop-actions')?.className).toContain(
+      'sm:col-start-3',
+    );
+  });
+
+  function expectAllDisclosuresClosed(el: HTMLElement): void {
+    el.querySelectorAll(
+      '[data-test="ingredient-touch-actions"], [data-test="step-touch-actions"]',
+    ).forEach((trigger) => expect(trigger.getAttribute('aria-expanded')).toBe('false'));
+    el.querySelectorAll(
+      '[data-test="ingredient-touch-panel"], [data-test="step-touch-panel"]',
+    ).forEach((panel) => {
+      expect(panel.hasAttribute('hidden')).toBe(true);
+      expect(panel.hasAttribute('inert')).toBe(true);
+      expect(panel.contains(document.activeElement)).toBe(false);
+    });
+    expect(document.activeElement?.closest('[data-test$="touch-panel"]')).toBeNull();
+  }
+
+  for (const action of [
+    {
+      kind: 'ingredient' as const,
+      row: 1,
+      label: 'Move ingredient 2 up',
+      focusIndex: 1,
+      payload: {
+        ingredients: [
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+        ],
+      },
+    },
+    {
+      kind: 'ingredient' as const,
+      row: 1,
+      label: 'Remove ingredient 2',
+      focusIndex: 0,
+      payload: { ingredients: [{ name: 'Mushrooms', quantity: 200, unit: 'g' }] },
+    },
+    {
+      kind: 'step' as const,
+      row: 1,
+      label: 'Move step 2 up',
+      focusIndex: 1,
+      payload: { steps: ['Add mushrooms.', 'Toast the bread.'] },
+    },
+    {
+      kind: 'step' as const,
+      row: 1,
+      label: 'Remove step 2',
+      focusIndex: 0,
+      payload: { steps: ['Toast the bread.'] },
+    },
+  ]) {
+    it(`focuses the correct surviving ${action.kind} trigger after touch ${action.label}`, async () => {
+      const { fixture } = await render();
+      const el = fixture.nativeElement as HTMLElement;
+      const rows = el.querySelectorAll(
+        action.kind === 'ingredient' ? 'ul > li' : '[data-test="step-row"]',
+      );
+      const row = rows[action.row] as HTMLElement;
+      const trigger = row.querySelector(
+        `[data-test="${action.kind}-touch-actions"]`,
+      ) as HTMLButtonElement;
+      trigger.focus();
+      trigger.click();
+      await fixture.whenStable();
+      const actionButton = row.querySelector(
+        `[data-test="${action.kind}-touch-panel"] button[aria-label="${action.label}"]`,
+      ) as HTMLButtonElement;
+      actionButton.click();
+      await wait(50);
+      await fixture.whenStable();
+      await settleDisclosureFocus();
+
+      expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+      expect(api.updateRecipe).toHaveBeenCalledWith('7', action.payload);
+      const triggers = el.querySelectorAll(`[data-test="${action.kind}-touch-actions"]`);
+      expect(document.activeElement).toBe(
+        triggers[action.focusIndex] ?? triggers[triggers.length - 1],
+      );
+      expectAllDisclosuresClosed(el);
+    });
+  }
+
+  it('focuses the same-index ingredient trigger after a touch add is saved', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="add-ingredient"]') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    const row = el.querySelector('[data-test="ingredient-row"]') as HTMLElement;
+    const name = row.querySelector('[data-test="ingredient-name"]') as HTMLInputElement;
+    name.value = 'Porcini';
+    name.dispatchEvent(new Event('input'));
+    name.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wait(50);
+    await fixture.whenStable();
+    await settleDisclosureFocus();
+
+    expect(plainIngredients(api.updateRecipe.mock.calls[0][1])).toEqual([
+      { name: 'Mushrooms', quantity: 200, unit: 'g' },
+      { name: 'Bread', quantity: 2, unit: 'cup' },
+      { name: 'Porcini', quantity: 1, unit: 'g' },
+    ]);
+    expect(document.activeElement).toBe(
+      el.querySelectorAll('[data-test="ingredient-touch-actions"]')[2],
+    );
+    expectAllDisclosuresClosed(el);
+  });
+
+  it('focuses the Add button when a saved step removal leaves no trigger', async () => {
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ steps: ['Only step.'] }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="edit-step"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    await wait(50);
+    await fixture.whenStable();
+    const editor = el.querySelector('[data-test="step-content"]') as HTMLTextAreaElement;
+    editor.value = '';
+    editor.dispatchEvent(new Event('input'));
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    await Promise.resolve();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await wait(50);
+    await settleDisclosureFocus();
+    expect(api.updateRecipe).toHaveBeenCalledWith('7', { steps: [] });
+    expect(document.activeElement).toBe(el.querySelector('[data-test="add-step"]'));
+    expectAllDisclosuresClosed(el);
+  });
+
+  it('observes a rejected touch remove and restores focus while preserving the failure state', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new Error('touch remove failed'));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const removeSpy = vi.spyOn(component, 'onIngredientRemove');
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const row = el.querySelectorAll('ul > li')[1] as HTMLElement;
+    const trigger = row.querySelector(
+      '[data-test="ingredient-touch-actions"]',
+    ) as HTMLButtonElement;
+    trigger.focus();
+    trigger.click();
+    await harness.fixture.whenStable();
+    (
+      row.querySelector(
+        '[data-test="ingredient-touch-panel"] button[aria-label="Remove ingredient 2"]',
+      ) as HTMLButtonElement
+    ).click();
+    await wait(50);
+    await harness.fixture.whenStable();
+    await settleDisclosureFocus();
+
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    expect(removeSpy).toHaveBeenCalledWith(1);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    expect(component.backendErrorPart()).toBe('ingredients');
+    expect(el.textContent).toContain('Save failed');
+    expect(document.activeElement).toBe(
+      el.querySelectorAll('[data-test="ingredient-touch-actions"]')[0],
+    );
+    expectAllDisclosuresClosed(el);
+  });
+
+  it('proves Escape and outside dismissal never invoke touch mutation handlers', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const moveUpSpy = vi.spyOn(component, 'onIngredientMoveUp');
+    const removeSpy = vi.spyOn(component, 'onIngredientRemove');
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const trigger = el.querySelector('[data-test="ingredient-touch-actions"]') as HTMLButtonElement;
+    trigger.focus();
+    trigger.click();
+    await harness.fixture.whenStable();
+    (el.querySelector('[data-test="ingredient-touch-panel"]') as HTMLElement).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    await harness.fixture.whenStable();
+    await settleDisclosureFocus();
+    expect(moveUpSpy).not.toHaveBeenCalled();
+    expect(removeSpy).not.toHaveBeenCalled();
+
+    trigger.click();
+    await harness.fixture.whenStable();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await harness.fixture.whenStable();
+    await settleDisclosureFocus();
+    expect(moveUpSpy).not.toHaveBeenCalled();
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    outside.remove();
+  });
+
+  for (const order of [
+    ['ingredient-touch-actions', 'step-touch-actions'],
+    ['step-touch-actions', 'ingredient-touch-actions'],
+  ] as const) {
+    it(`keeps ingredient and step disclosures mutually exclusive (${order[0]} then ${order[1]})`, async () => {
+      const { fixture } = await render();
+      const el = fixture.nativeElement as HTMLElement;
+      const first = el.querySelector(`[data-test="${order[0]}"]`) as HTMLButtonElement;
+      const second = el.querySelector(`[data-test="${order[1]}"]`) as HTMLButtonElement;
+      first.click();
+      await fixture.whenStable();
+      second.click();
+      await fixture.whenStable();
+      expect(second.getAttribute('aria-expanded')).toBe('true');
+      const openPanel = el.querySelector(
+        `[data-test="${order[1].replace('actions', 'panel')}"]`,
+      ) as HTMLElement;
+      expect(openPanel.hasAttribute('hidden')).toBe(false);
+      expect(openPanel.hasAttribute('inert')).toBe(false);
+      expect(first.getAttribute('aria-expanded')).toBe('false');
+      const closedPanel = el.querySelector(
+        `[data-test="${order[0].replace('actions', 'panel')}"]`,
+      ) as HTMLElement;
+      expect(closedPanel.hasAttribute('hidden')).toBe(true);
+      expect(closedPanel.hasAttribute('inert')).toBe(true);
+      second.click();
+      await fixture.whenStable();
+      expectAllDisclosuresClosed(el);
+    });
+  }
+
+  it('blocks boundary touch remove and move actions without handler calls or PATCHes', async () => {
+    api.getRecipeById.mockResolvedValueOnce(
+      baseRecipe({ ingredients: [{ name: 'Only', quantity: 1, unit: 'g' }] }),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const moveUpSpy = vi.spyOn(component, 'onIngredientMoveUp');
+    const moveDownSpy = vi.spyOn(component, 'onIngredientMoveDown');
+    const removeSpy = vi.spyOn(component, 'onIngredientRemove');
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const trigger = el.querySelector('[data-test="ingredient-touch-actions"]') as HTMLButtonElement;
+    trigger.click();
+    await harness.fixture.whenStable();
+    const panel = el.querySelector('[data-test="ingredient-touch-panel"]') as HTMLElement;
+    panel.querySelectorAll('button').forEach((button) => (button as HTMLButtonElement).click());
+    await harness.fixture.whenStable();
+    expect(moveUpSpy).toHaveBeenCalledTimes(0);
+    expect(moveDownSpy).toHaveBeenCalledTimes(0);
+    expect(removeSpy).toHaveBeenCalledTimes(0);
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('blocks step boundary touch remove and move actions without handler calls or PATCHes', async () => {
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ steps: ['Only step.'] }));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const moveUpSpy = vi.spyOn(component, 'onStepMoveUp');
+    const moveDownSpy = vi.spyOn(component, 'onStepMoveDown');
+    const removeSpy = vi.spyOn(component, 'onStepRemove');
+    const el = harness.fixture.nativeElement as HTMLElement;
+    (el.querySelector('[data-test="step-touch-actions"]') as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
+    const panel = el.querySelector('[data-test="step-touch-panel"]') as HTMLElement;
+    panel.querySelectorAll('button').forEach((button) => (button as HTMLButtonElement).click());
+    await harness.fixture.whenStable();
+    expect(moveUpSpy).not.toHaveBeenCalled();
+    expect(moveDownSpy).not.toHaveBeenCalled();
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('blocks duplicate desktop and touch clicks while a structural save is in flight', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const moveDownSpy = vi.spyOn(component, 'onIngredientMoveDown');
+    const removeSpy = vi.spyOn(component, 'onIngredientRemove');
+    const el = harness.fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="ingredient-move-up"]')[1] as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    const down = el.querySelectorAll('[data-test="ingredient-move-down"]')[0] as HTMLButtonElement;
+    const remove = el.querySelectorAll('[data-test="remove-ingredient"]')[1] as HTMLButtonElement;
+    expect(down.disabled).toBe(true);
+    expect(remove.disabled).toBe(true);
+    down.click();
+    down.click();
+    remove.click();
+    remove.click();
+    await harness.fixture.whenStable();
+    expect(moveDownSpy).toHaveBeenCalledTimes(0);
+    expect(removeSpy).toHaveBeenCalledTimes(0);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    const touchTrigger = el.querySelector(
+      '[data-test="ingredient-touch-actions"]',
+    ) as HTMLButtonElement;
+    touchTrigger.click();
+    await harness.fixture.whenStable();
+    const touchPanel = el.querySelector('[data-test="ingredient-touch-panel"]') as HTMLElement;
+    touchPanel.querySelectorAll('button').forEach((button) => {
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      (button as HTMLButtonElement).click();
+      (button as HTMLButtonElement).click();
+    });
+    await harness.fixture.whenStable();
+    expect(moveDownSpy).toHaveBeenCalledTimes(0);
+    expect(removeSpy).toHaveBeenCalledTimes(0);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    resolveSave(
+      baseRecipe({
+        ingredients: [
+          { name: 'Bread', quantity: 2, unit: 'cup' },
+          { name: 'Mushrooms', quantity: 200, unit: 'g' },
+        ],
+      }),
+    );
+    await wait(50);
+    await harness.fixture.whenStable();
+  });
+
+  it('disables every step touch-panel action during an in-flight structural save', async () => {
+    let resolveSave!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveSave = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const moveUpSpy = vi.spyOn(component, 'onStepMoveUp');
+    const moveDownSpy = vi.spyOn(component, 'onStepMoveDown');
+    const removeSpy = vi.spyOn(component, 'onStepRemove');
+    const el = harness.fixture.nativeElement as HTMLElement;
+    (el.querySelectorAll('[data-test="step-move-up"]')[1] as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
+    expect(moveUpSpy).toHaveBeenCalledTimes(1);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    (el.querySelector('[data-test="step-touch-actions"]') as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
+    const panel = el.querySelector('[data-test="step-touch-panel"]') as HTMLElement;
+    panel.querySelectorAll('button').forEach((button) => {
+      expect((button as HTMLButtonElement).disabled).toBe(true);
+      (button as HTMLButtonElement).click();
+      (button as HTMLButtonElement).click();
+    });
+    await harness.fixture.whenStable();
+    expect(moveUpSpy).toHaveBeenCalledTimes(1);
+    expect(moveDownSpy).not.toHaveBeenCalled();
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+    resolveSave(baseRecipe({ steps: ['Add mushrooms.', 'Toast the bread.'] }));
+    await wait(50);
+    await harness.fixture.whenStable();
+  });
+
+  it('pins desktop rail hover and focus-within selectors for both row kinds', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    for (const selector of [
+      'ul > li .recipe-desktop-actions',
+      '[data-test="step-row"] .recipe-desktop-actions',
+    ]) {
+      const rail = el.querySelector(selector) as HTMLElement;
+      expect(rail).not.toBeNull();
+      expect(rail.className).toContain('recipe-desktop-actions');
+    }
+    const styles = readFileSync('src/styles.css', 'utf8');
+    expect(styles).toContain('.group:hover .recipe-desktop-actions');
+    expect(styles).toContain('.group:focus-within .recipe-desktop-actions');
   });
 });

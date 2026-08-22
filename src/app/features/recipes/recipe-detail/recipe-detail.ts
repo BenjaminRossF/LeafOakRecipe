@@ -8,9 +8,17 @@ import {
   input,
   resource,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
-import { LucideArrowDown, LucideArrowUp, LucidePencil, LucidePlus, LucideX } from '@lucide/angular';
+import {
+  LucideArrowDown,
+  LucideArrowUp,
+  LucideEllipsis,
+  LucidePencil,
+  LucidePlus,
+  LucideX,
+} from '@lucide/angular';
 import { RouterLink, Router } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import {
@@ -35,14 +43,28 @@ const INGREDIENT_NAME_MAX = 60;
 const INGREDIENT_NAME_MESSAGE = 'Enter an ingredient name.';
 const MIN_QUANTITY = 0.0001;
 const AUTO_SAVE_MS = 800;
+const TOUCH_ACTIONS_VIEWPORT_MARGIN = 8;
+const TOUCH_ACTIONS_PANEL_WIDTH = 160;
+const TOUCH_ACTIONS_PANEL_HEIGHT = 140;
 const UNITS: Unit[] = ['g', 'kg', 'mg', 'cup', 'tsp', 'tbsp', 'u', 'l', 'ml'];
 
 export type EditPart = 'title' | 'portion' | 'ingredients' | 'steps';
+
+export type TouchActionsTarget =
+  { part: 'ingredient'; index: number } | { part: 'step'; index: number } | null;
 
 interface PendingSave {
   part: EditPart;
   timer: ReturnType<typeof setTimeout>;
 }
+
+interface TouchActionsPosition {
+  top: number;
+  left: number;
+}
+
+type TouchActionsAnchor =
+  HTMLElement | EventTarget | Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'>;
 
 @Component({
   selector: 'app-recipe-detail',
@@ -53,11 +75,17 @@ interface PendingSave {
     UserBadge,
     LucideArrowDown,
     LucideArrowUp,
+    LucideEllipsis,
     LucidePencil,
     LucidePlus,
     LucideX,
   ],
   templateUrl: './recipe-detail.html',
+  host: {
+    '(document:keydown.escape)': 'onDocumentEscape($event)',
+    '(document:pointerdown)': 'onDocumentPointerDown($event)',
+    '(window:scroll)': 'onTouchActionsScroll()',
+  },
 })
 export default class RecipeDetail {
   private readonly api = inject(RECIPE_API);
@@ -101,6 +129,8 @@ export default class RecipeDetail {
   /** Part with an in-flight PATCH — drives per-part "Saving…" text and disables controls. */
   readonly savingPart = signal<EditPart | null>(null);
   readonly backendError = signal<string | null>(null);
+  readonly touchActionsTarget = signal<TouchActionsTarget>(null);
+  readonly touchActionsPosition = signal<TouchActionsPosition | null>(null);
 
   /** 404 = missing recipe OR cross-user access — backend never distinguishes (doc/api-reference.md GET /recipes/{id}). */
   isNotFoundError(err: unknown): boolean {
@@ -111,6 +141,7 @@ export default class RecipeDetail {
   private pendingSave: PendingSave | null = null;
   private savedTimeout: ReturnType<typeof setTimeout> | null = null;
   private saveGeneration = 0;
+  private focusTouchAfterEditorClose: Exclude<TouchActionsTarget, null> | null = null;
 
   readonly editModel = signal<Recipe>(this.emptyRecipe());
 
@@ -233,6 +264,7 @@ export default class RecipeDetail {
       this.editingPart.set(null);
       this.editingStepIndex.set(null);
       this.editingIngredientIndex.set(null);
+      this.closeTouchActions({ restoreFocus: false });
       this.backendErrorPart.set(null);
       this.savingPart.set(null);
       this.saveStatus.set('idle');
@@ -243,6 +275,9 @@ export default class RecipeDetail {
     // draft and pending debounce immediately so the next render is read-only.
     effect(() => {
       if (this.isOwner()) return;
+      if (this.touchActionsTarget() !== null) {
+        this.closeTouchActions({ restoreFocus: false });
+      }
       if (
         this.editingIngredientIndex() === null &&
         this.editingPart() !== 'ingredients' &&
@@ -259,7 +294,69 @@ export default class RecipeDetail {
     });
   }
 
+  toggleTouchActions(
+    target: Exclude<TouchActionsTarget, null>,
+    anchor?: TouchActionsAnchor | null,
+  ): void {
+    if (
+      this.touchActionsTarget()?.part === target.part &&
+      this.touchActionsTarget()?.index === target.index
+    ) {
+      this.closeTouchActions({ restoreFocus: false });
+      return;
+    }
+    this.touchActionsTarget.set(target);
+    this.touchActionsPosition.set(anchor ? this.getTouchActionsPosition(anchor) : null);
+  }
+
+  closeTouchActions(options: { restoreFocus?: boolean } = {}): void {
+    const target = untracked(() => this.touchActionsTarget());
+    this.touchActionsTarget.set(null);
+    this.touchActionsPosition.set(null);
+    if (target && options.restoreFocus !== false) this.focusTouchActionsTrigger(target);
+  }
+
+  onTouchActionsScroll(): void {
+    if (this.touchActionsTarget() !== null) this.closeTouchActions({ restoreFocus: false });
+  }
+
+  onDocumentEscape(event: Event): void {
+    if (this.touchActionsTarget() === null) return;
+    event.preventDefault();
+    this.closeTouchActions();
+  }
+
+  onDocumentPointerDown(event: PointerEvent): void {
+    const target = event.target;
+    if (this.touchActionsTarget() === null || !(target instanceof Node)) return;
+    if (this.host.nativeElement.contains(target)) return;
+    this.closeTouchActions();
+  }
+
+  private getTouchActionsPosition(anchor: TouchActionsAnchor): TouchActionsPosition {
+    const rect =
+      anchor instanceof HTMLElement
+        ? anchor.getBoundingClientRect()
+        : (anchor as Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left'>);
+    const viewportWidth = typeof window === 'undefined' ? 0 : window.innerWidth;
+    const viewportHeight = typeof window === 'undefined' ? 0 : window.innerHeight;
+    const margin = TOUCH_ACTIONS_VIEWPORT_MARGIN;
+    const panelWidth = Math.min(TOUCH_ACTIONS_PANEL_WIDTH, Math.max(0, viewportWidth - margin * 2));
+    const panelHeight = Math.min(
+      TOUCH_ACTIONS_PANEL_HEIGHT,
+      Math.max(0, viewportHeight - margin * 2),
+    );
+    const maxLeft = Math.max(margin, viewportWidth - panelWidth - margin);
+    const maxTop = Math.max(margin, viewportHeight - panelHeight - margin);
+    const belowTop = rect.bottom + margin;
+    const aboveTop = rect.top - panelHeight - margin;
+    const top = Math.min(Math.max(belowTop <= maxTop ? belowTop : aboveTop, margin), maxTop);
+    const left = Math.min(Math.max(rect.right - panelWidth, margin), maxLeft);
+    return { top, left };
+  }
+
   private clearIngredientEditorAfterOwnershipLoss(): void {
+    this.closeTouchActions({ restoreFocus: false });
     if (this.pendingSave?.part === 'ingredients') {
       clearTimeout(this.pendingSave.timer);
       this.pendingSave = null;
@@ -279,6 +376,7 @@ export default class RecipeDetail {
     if (!this.isOwner()) return;
     const recipe = this.recipeResource.value();
     if (!recipe) return;
+    this.closeTouchActions({ restoreFocus: false });
     const id = this.id();
     if (this.activeEditorPart() !== null) {
       if (!(await this.closeAnyOtherEditor(part))) return;
@@ -299,6 +397,7 @@ export default class RecipeDetail {
     if (!this.isOwner()) return;
     const recipe = this.recipeResource.value();
     if (!recipe) return;
+    this.closeTouchActions({ restoreFocus: false });
     const id = this.id();
     // One step editor at a time; while one is open the other rows' triggers and
     // the structural rail stay mounted but inert (invisible/aria-hidden/
@@ -347,6 +446,7 @@ export default class RecipeDetail {
     if (this.savingPart() === 'ingredients') return;
     const recipe = this.recipeResource.value();
     if (!recipe) return;
+    this.closeTouchActions({ restoreFocus: false });
     const id = this.id();
     if (!(await this.closeAnyOtherEditor('ingredients'))) return;
     if (
@@ -637,7 +737,15 @@ export default class RecipeDetail {
   private focusIngredientField(index: number): void {
     const focus = () => {
       const rows = this.host.nativeElement.querySelectorAll('[data-test="ingredient-row"]');
-      (rows[index]?.querySelector('[data-test="ingredient-name"]') as HTMLElement | null)?.focus();
+      const field = rows[index]?.querySelector(
+        '[data-test="ingredient-name"]',
+      ) as HTMLElement | null;
+      (
+        field ??
+        (this.host.nativeElement.querySelector(
+          '[data-test="add-ingredient"]',
+        ) as HTMLElement | null)
+      )?.focus();
     };
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => requestAnimationFrame(focus));
@@ -669,10 +777,53 @@ export default class RecipeDetail {
     }
   }
 
+  private focusTouchActionsTrigger(target: Exclude<TouchActionsTarget, null>): void {
+    const focus = () => {
+      const trigger = this.host.nativeElement.querySelector(
+        `[data-test="touch-actions-trigger"][data-part="${target.part}"][data-index="${target.index}"], ` +
+          `[data-test="${target.part}-touch-actions"][data-part="${target.part}"][data-index="${target.index}"]`,
+      ) as HTMLElement | null;
+      trigger?.focus();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(focus));
+    } else {
+      setTimeout(focus, 0);
+    }
+  }
+
+  /** Focuses the same-index surviving touch disclosure, then the last one or Add. */
+  private focusTouchActionTarget(part: 'ingredient' | 'step', index?: number): void {
+    const focus = () => {
+      const triggers = this.host.nativeElement.querySelectorAll(
+        `[data-test="${part}-touch-actions"]`,
+      );
+      const target =
+        index !== undefined && index < triggers.length
+          ? (triggers[index] as HTMLElement)
+          : (triggers[triggers.length - 1] as HTMLElement | undefined);
+      if (target) {
+        target.focus();
+        return;
+      }
+      (
+        this.host.nativeElement.querySelector(`[data-test="add-${part}"]`) as HTMLElement | null
+      )?.focus();
+    };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => requestAnimationFrame(focus));
+    } else {
+      setTimeout(focus, 0);
+    }
+  }
+
   private closeIngredientEditor(): void {
     const index = this.editingIngredientIndex();
+    const touchTarget = this.focusTouchAfterEditorClose;
+    this.focusTouchAfterEditorClose = null;
     this.editingIngredientIndex.set(null);
-    this.focusIngredientTrigger(index ?? undefined);
+    if (touchTarget) this.focusTouchActionTarget(touchTarget.part, touchTarget.index);
+    else this.focusIngredientTrigger(index ?? undefined);
   }
 
   private closePartEditor(part: EditPart): void {
@@ -686,10 +837,14 @@ export default class RecipeDetail {
     if (!this.isOwner() || this.editingIngredientIndex() !== null || this.savingPart() !== null) {
       return;
     }
+    this.closeTouchActions({ restoreFocus: false });
     const recipe = this.recipeResource.value();
     if (!recipe) return;
     const id = this.id();
-    if (!(await this.closeAnyOtherEditor('ingredients'))) return;
+    if (!(await this.closeAnyOtherEditor('ingredients'))) {
+      if (this.id() === id && this.isOwner()) this.focusTouchActionTarget('ingredient');
+      return;
+    }
     if (
       this.id() !== id ||
       !this.isOwner() ||
@@ -707,6 +862,7 @@ export default class RecipeDetail {
     this.editingPart.set(null);
     this.editingStepIndex.set(null);
     this.editingIngredientIndex.set(index);
+    this.focusTouchAfterEditorClose = { part: 'ingredient', index };
     this.saveStatus.set('idle');
     this.focusIngredientField(index);
   }
@@ -773,6 +929,7 @@ export default class RecipeDetail {
     if (!this.isOwner() || this.editingIngredientIndex() !== null || this.savingPart() !== null) {
       return;
     }
+    this.closeTouchActions({ restoreFocus: false });
     const ingredients = this.currentIngredients();
     if (index < 0 || index >= ingredients.length || ingredients.length <= 1) return;
     const id = this.id();
@@ -793,7 +950,7 @@ export default class RecipeDetail {
       ingredients: m.ingredients.filter((_, i) => i !== index),
     }));
     const save = this.doSave('ingredients', this.buildPatch('ingredients'));
-    this.focusIngredientTrigger(index);
+    this.focusTouchActionTarget('ingredient', index);
     await save;
     if (
       this.id() !== id ||
@@ -803,13 +960,14 @@ export default class RecipeDetail {
     ) {
       return;
     }
-    this.focusIngredientTrigger(index);
+    this.focusTouchActionTarget('ingredient', index);
   }
 
   async onIngredientMoveUp(index: number): Promise<void> {
     if (!this.isOwner() || this.editingIngredientIndex() !== null || this.savingPart() !== null) {
       return;
     }
+    this.closeTouchActions({ restoreFocus: false });
     const ingredients = this.currentIngredients();
     if (index <= 0 || index >= ingredients.length) return;
     const id = this.id();
@@ -830,13 +988,17 @@ export default class RecipeDetail {
       [next[index - 1], next[index]] = [next[index], next[index - 1]];
       return { ...m, ingredients: next };
     });
-    void this.doSave('ingredients', this.buildPatch('ingredients'));
+    void this.doSave('ingredients', this.buildPatch('ingredients')).then(() => {
+      if (this.id() !== id || !this.isOwner()) return;
+      this.focusTouchActionTarget('ingredient', index);
+    });
   }
 
   async onIngredientMoveDown(index: number): Promise<void> {
     if (!this.isOwner() || this.editingIngredientIndex() !== null || this.savingPart() !== null) {
       return;
     }
+    this.closeTouchActions({ restoreFocus: false });
     const ingredients = this.currentIngredients();
     if (index < 0 || index >= ingredients.length - 1) return;
     const id = this.id();
@@ -857,16 +1019,23 @@ export default class RecipeDetail {
       [next[index], next[index + 1]] = [next[index + 1], next[index]];
       return { ...m, ingredients: next };
     });
-    void this.doSave('ingredients', this.buildPatch('ingredients'));
+    void this.doSave('ingredients', this.buildPatch('ingredients')).then(() => {
+      if (this.id() !== id || !this.isOwner()) return;
+      this.focusTouchActionTarget('ingredient', index);
+    });
   }
 
   async onStepAdd(): Promise<void> {
     if (!this.isOwner()) return;
     const recipe = this.recipeResource.value();
     if (!recipe) return;
+    this.closeTouchActions({ restoreFocus: false });
     const id = this.id();
     if (this.editingStepIndex() !== null) return; // hidden while editing; defense in depth
-    if (!(await this.closeOtherPartEditor())) return; // flush failed — keep the other part's editor
+    if (!(await this.closeOtherPartEditor())) {
+      if (this.id() === id && this.isOwner()) this.focusTouchActionTarget('step');
+      return;
+    }
     // Route may have changed while the flushed save was in flight — never clone
     // the old recipe into the new route's editModel (a stale-draft PATCH with the
     // new id would corrupt the new recipe).
@@ -876,6 +1045,10 @@ export default class RecipeDetail {
     }
     this.editModel.update((m) => ({ ...m, steps: [...(m.steps ?? []), ''] }));
     this.editingStepIndex.set(this.editModel().steps.length - 1);
+    this.focusTouchAfterEditorClose = {
+      part: 'step',
+      index: this.editModel().steps.length - 1,
+    };
     this.backendError.set(null);
     this.backendErrorPart.set(null);
     this.saveStatus.set('idle');
@@ -885,8 +1058,14 @@ export default class RecipeDetail {
       const ta = this.host.nativeElement.querySelector(
         '[data-test="step-content"]',
       ) as HTMLTextAreaElement | null;
-      ta?.focus();
-      if (ta) this.autoGrowTextarea(ta);
+      if (ta) {
+        ta.focus();
+        this.autoGrowTextarea(ta);
+      } else {
+        (
+          this.host.nativeElement.querySelector('[data-test="add-step"]') as HTMLElement | null
+        )?.focus();
+      }
     };
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => requestAnimationFrame(grow));
@@ -898,6 +1077,7 @@ export default class RecipeDetail {
   async onStepRemove(index: number): Promise<void> {
     if (!this.isOwner() || this.editingStepIndex() !== null) return;
     if (this.savingPart() === 'steps') return; // buttons are disabled in flight; defense in depth
+    this.closeTouchActions({ restoreFocus: false });
     const id = this.id();
     if (!(await this.closeOtherPartEditor())) return;
     if (this.id() !== id) return;
@@ -911,7 +1091,7 @@ export default class RecipeDetail {
     // Interim focus: the removed row's ✕ button is about to be destroyed —
     // move focus to the trigger at the same index (or the last trigger /
     // "+ Add step") so keyboard focus never lands on <body> (WCAG 2.4.3).
-    this.focusStepTrigger(index);
+    this.focusTouchActionTarget('step', index);
     // The view-mode list renders recipe.steps (the SERVER value), so the
     // removed row is still in the DOM until the PATCH merge re-renders it out.
     // Under real network latency the interim double-rAF focus above can land on
@@ -921,13 +1101,14 @@ export default class RecipeDetail {
     // replaced the removed one (or the fallback last trigger / "+ Add step").
     await save;
     if (this.id() !== id) return; // route changed mid-flight — the new recipe owns focus
-    this.focusStepTrigger(index);
+    this.focusTouchActionTarget('step', index);
   }
 
   async onStepMoveUp(index: number): Promise<void> {
     if (!this.isOwner() || this.editingStepIndex() !== null) return;
     if (index <= 0) return;
     if (this.savingPart() === 'steps') return;
+    this.closeTouchActions({ restoreFocus: false });
     const id = this.id();
     if (!(await this.closeOtherPartEditor())) return;
     if (this.id() !== id) return;
@@ -938,12 +1119,16 @@ export default class RecipeDetail {
       [s[index - 1], s[index]] = [s[index], s[index - 1]];
       return { ...m, steps: s };
     });
-    void this.doSave('steps', this.buildPatch('steps'));
+    void this.doSave('steps', this.buildPatch('steps')).then(() => {
+      if (this.id() !== id || !this.isOwner()) return;
+      this.focusTouchActionTarget('step', index);
+    });
   }
 
   async onStepMoveDown(index: number): Promise<void> {
     if (!this.isOwner() || this.editingStepIndex() !== null) return;
     if (this.savingPart() === 'steps') return;
+    this.closeTouchActions({ restoreFocus: false });
     const id = this.id();
     if (!(await this.closeOtherPartEditor())) return;
     if (this.id() !== id) return;
@@ -954,7 +1139,10 @@ export default class RecipeDetail {
       [s[index], s[index + 1]] = [s[index + 1], s[index]];
       return { ...m, steps: s };
     });
-    void this.doSave('steps', this.buildPatch('steps'));
+    void this.doSave('steps', this.buildPatch('steps')).then(() => {
+      if (this.id() !== id || !this.isOwner()) return;
+      this.focusTouchActionTarget('step', index);
+    });
   }
 
   canRemoveIngredient(): boolean {
@@ -1028,6 +1216,9 @@ export default class RecipeDetail {
     // this instance across /recipes/:id navigations, so reading this.id() at
     // execution time could target a different recipe with the old draft.
     const id = this.id();
+    if (part === 'ingredients' || part === 'steps') {
+      this.closeTouchActions({ restoreFocus: false });
+    }
     // Save-generation counter: a second same-part save queued behind an
     // in-flight one must not have its savingPart cleared by the first chain's
     // .finally — the disabled-window and indicator conditions would under-report.
@@ -1043,6 +1234,9 @@ export default class RecipeDetail {
         return this.api.updateRecipe(id, patch);
       })
       .then((saved) => {
+        if (part === 'ingredients' || part === 'steps') {
+          this.closeTouchActions({ restoreFocus: false });
+        }
         if (!saved) return;
         if (part === 'ingredients' && !this.isOwner()) return;
         // Stale-save guard: if the route param changed while this PATCH was in
@@ -1095,6 +1289,9 @@ export default class RecipeDetail {
         if (opts.closeOnSuccess) this.closePartEditor(part);
       })
       .catch((err) => {
+        if (part === 'ingredients' || part === 'steps') {
+          this.closeTouchActions({ restoreFocus: false });
+        }
         if (this.id() !== id) return; // stale failure — do not banner/navigate the new recipe
         if (part === 'ingredients' && !this.isOwner()) {
           this.clearIngredientEditorAfterOwnershipLoss();

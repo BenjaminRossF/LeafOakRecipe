@@ -52,6 +52,61 @@
   border-width: 0;
 }
 
+/* Recipe row actions use capability detection rather than viewport width so hybrid
+   trackpads keep the desktop rail while coarse touch pointers get a disclosure. */
+.recipe-touch-actions-trigger {
+  display: none;
+}
+
+.recipe-edit-pencil {
+  opacity: 0;
+}
+
+.recipe-desktop-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .group:hover .recipe-edit-pencil,
+  .group:focus .recipe-edit-pencil,
+  .recipe-edit-pencil {
+    opacity: 0;
+  }
+
+  .recipe-touch-actions-trigger {
+    display: inline-flex;
+  }
+
+  .recipe-desktop-actions {
+    display: none;
+  }
+
+  button:not(:disabled):active,
+  a:active {
+    filter: brightness(0.9);
+    transform: translateY(1px);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .recipe-edit-pencil,
+  .group:focus-visible .recipe-edit-pencil {
+    opacity: 1;
+  }
+
+  .group:hover .recipe-desktop-actions,
+  .group:focus-within .recipe-desktop-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .recipe-touch-actions-trigger {
+    display: none;
+  }
+}
+
 /* Tailwind v4 @utility — emitted on demand (tree-shaken) when the class is used,
    unlike the @layer utilities pattern above; hides native number-input arrows so
    the discreet editor reads as plain text. */

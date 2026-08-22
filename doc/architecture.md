@@ -21,7 +21,7 @@
      │           ├── Title           (max 80 chars)
      │           ├── Portion         (min 1)
        │           ├── Ingredients     (per-row click-to-edit; name/quantity/unit, add/remove/reorder icon rail)
-       │           └── Steps           (per-row click-to-edit; visible add actions, hover-revealed up/down/remove rail)
+       │           └── Steps           (per-row click-to-edit; visible add actions, hover-revealed up/down/remove rail, touch disclosure)
        │         each part: <app-save-indicator /> + backend-error banner; title/servings/ingredient rows close via Enter/Esc,
        │         step rows close via Enter/Esc (Shift+Enter newline); ingredient Add opens an editor, remove/reorder save immediately
      └── <app-signup />             /signup              (lazy)
@@ -193,6 +193,30 @@ Route :id ──► withComponentInputBinding() ──► input.required<string>
 States: **Loading** — skeleton; **Not found** — "That recipe isn't in the pantry." + back; **Load error** — "Couldn't load this recipe." + back; **View mode** — read-only per-part cards, the title and the servings count are click-to-edit for the owner (a pencil appears on hover/focus), each ingredient row and step text are per-row click-to-edit triggers, the ingredient and step icon rails are hover-revealed, and the quiet add actions are directly visible; the meta line is split (servings above, ingredient/step counts below the steps), and neither ingredients nor steps has a block **Edit**/**Done** button; **Per-part edit mode** — exactly one title/portion part, ingredient row, or step row is open at a time. Ingredient name/quantity/unit edits use Enter/Esc and debounce a full ingredients array; Add appends an empty row and opens its editor, with valid content committed by debounce or Enter; only ingredient remove/reorder actions PATCH immediately, and the last ingredient cannot be removed. Step rows use Enter/Esc (Shift+Enter newline), typed content is debounced, remove/reorder PATCH immediately, and Add appends an empty row whose non-empty content commits by debounce or Enter; live-draft guards keep rapid actions from re-cloning stale server state, while structural controls are disabled during the corresponding save and editor-open continuations re-check the route id; **Save status** — idle / saving / saved (3 s) / error.
 
 The per-part edit state machine lives in `recipe-detail.ts`: `editingPart: signal<EditPart | null>` covers title and portion sessions, `editingIngredientIndex: signal<number | null>` marks the one open ingredient row, and `editingStepIndex: signal<number | null>` marks the one open step row; these editor signals are mutually exclusive. `editModel` is the live draft, `displayedIngredients` selects the live ingredient draft while a row/save/error is active, `saveStatus` reports idle / saving / saved / error, `savingPart` drives per-part "Saving…" text and disabled controls, and `backendErrorPart` scopes the error chrome. Ingredient row edits use Enter/Esc through `scheduleSave('ingredients') → doSave('ingredients', buildPatch('ingredients'))`, which PATCHes the full ingredients array after validation and an 800 ms debounce; Esc cancels only the pending debounce, and an in-flight PATCH still merges. Add only appends an empty row and opens its editor, with valid content committed by debounce or Enter. Ingredient remove/reorder actions mutate the current server-confirmed array and are the only ingredient structural actions that PATCH immediately; the last row cannot be removed. Sibling ingredient triggers and rails remain mounted but inert during row editing. A 400 from row text preserves its open draft and editor; a 400 or other error from editor-less remove/reorder preserves no open editor, and the next structural action re-clones server-confirmed state before applying a new mutation. Step text edits use the same debounced `scheduleSave('steps') → doSave('steps', buildPatch('steps'))` pipeline, which PATCHes the full steps array. Remove/reorder are view-mode buttons guarded by the live draft and PATCH immediately; the directly visible "+ Add step"/"Add your first step" actions append an empty row, set `editingStepIndex`, focus the new textarea, and schedule the non-empty content through the debounce or Enter. The ingredient and step rails are disabled while their part save is in flight because view indices are stale. Switching from a live draft to another part or row session flushes and awaits the merge, then re-checks the route id so a mid-await navigation cannot open an editor on or merge a PATCH into the new recipe; Add is the append-safe exception for the corresponding live draft. A serialized `saveQueue` prevents concurrent PATCHes from interleaving within one browser, but complete-array saves remain last-write-wins across clients. Each save sends only the edited part's fields as a `PatchRecipe` body; for ingredients and steps that field is the complete array. The 200 response is merged into the client resource value, with the submitted ingredient/steps patch as a fallback when a partial response omits the changed array, so a partial echo can never blank out fields the template reads.
+
+### Recipe-detail row actions
+
+Ingredient and step structural actions are owner-only. Fine-pointer devices use
+the existing desktop rail on row hover or focus; the explicit touch affordance
+is selected by `(hover: none) and (pointer: coarse)`, not by viewport width, so
+hybrid trackpads keep the desktop behavior. Each owner row has a Lucide
+ellipsis trigger with contextual labelling and `aria-expanded`/`aria-controls`;
+its labelled `role="group"` panel contains the same 44 px Move up, Move down,
+and Remove buttons in normal Tab order. `RecipeDetail` keeps the disclosure as
+transient typed `{ part, index }` state, separate from edit and save state. Only
+one panel opens at a time. The panel is fixed, clamped to the viewport, and
+does not shift layout. Escape and outside pointer activation close it and return
+focus to the originating trigger. Scrolling dismisses it intentionally without
+stealing focus, so an offscreen trigger is never focused. Route changes, ownership loss,
+editing, and structural saves clear the target so stale indices cannot act on a
+new row or recipe. Reduced motion removes transition duration while preserving
+the same geometry and focus behavior.
+
+This is a component-layer interaction change only. `RecipeDetail` still uses
+the existing `RECIPE_API` port, ownership checks, serialized `saveQueue`, and
+the existing per-part PATCH payloads. No API, save protocol, authentication,
+backend, CORS, or AWS/frontend-topology boundary changes are part of this
+feature.
 
 ### OIDC Auth Flow (`AuthService` via `angular-auth-oidc-client`)
 
