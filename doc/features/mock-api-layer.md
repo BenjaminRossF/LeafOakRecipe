@@ -1,128 +1,57 @@
-# Mock API Layer
+# Mock API Layer (Historical)
 
-## Why
+> This document describes the former development mock. It is retained as
+> migration history, not as current application wiring. The current provider
+> is `HttpRecipeApi`; the repository has no mock provider in `app.config.ts`.
 
-The backend does not exist yet. The frontend needs to ship with realistic data and loading behavior that feels like a real network call. When the API arrives, the swap must be a one-line provider change.
+## Former design
 
-## Design
+The former `MockRecipeApi` implemented the `RECIPE_API` token over seed data,
+delayed responses, cloned returned values, and accepted `AbortSignal`. Its old
+contract used `getAll()`/`getById(id: number)` and numeric seed IDs. That
+contract is obsolete: recipe IDs are UUID strings and the current port also
+contains create, PATCH, DELETE, and Undo operations.
 
-```
-RECIPE_API token (InjectionToken<RecipeApi>)
-       │
-       │  provide: RECIPE_API, useClass: MockRecipeApi
-       │
-       ▼
-MockRecipeApi                           (later → HttpRecipeApi)
-  implements RecipeApi
-  delay(300ms, abortSignal)            // simulates network latency
-  reads MOCK_RECIPES (seed data)
-  returns structuredClone()             // prevents mutation
-```
+## Current wiring
 
-## API contract
+`src/app/app.config.ts` provides the production implementation directly:
 
 ```ts
-// src/app/core/api/recipe-api.ts
-export interface RecipeApi {
-  getAll(abortSignal?: AbortSignal): Promise<Recipe[]>;
-  getById(id: number, abortSignal?: AbortSignal): Promise<Recipe | undefined>;
-}
-
-export const RECIPE_API = new InjectionToken<RecipeApi>('RECIPE_API');
+{ provide: RECIPE_API, useClass: HttpRecipeApi },
+{ provide: USER_API, useClass: HttpUserApi },
 ```
 
-Only two methods for MVP: list all and get by id. Both accept an optional `AbortSignal` so stale requests can be cancelled during fast navigation.
+`HttpRecipeApi` builds URLs from `environment.apiUrl`, waits for auth
+readiness, passes abort signals through its request boundary, applies the
+Bearer token through `authInterceptor`, and retries one 401 after
+`AuthService.refreshToken()`. It implements `getRecipes`, `getRecipeById`,
+`createRecipe`, `updateRecipe`, `deleteRecipe`, and `undoDeleteRecipe`.
+There is no `vite.config.*`, Angular proxy, or standalone Vite command in this
+workspace.
 
-## Mock implementation
+Features still depend only on `RECIPE_API`; they do not import an implementation
+or seed data. This keeps the component boundary suitable for a future backend
+implementation without pretending that a local mock is the deployed service.
+
+## Test fakes
+
+Feature tests provide a direct fake at the token boundary:
 
 ```ts
-@Service({ autoProvided: false })
-export class MockRecipeApi implements RecipeApi {
-  async getAll(abortSignal?: AbortSignal): Promise<Recipe[]> {
-    await delay(300, abortSignal);
-    return MOCK_RECIPES.map((r) => structuredClone(r));
-  }
-
-  async getById(id: number, abortSignal?: AbortSignal): Promise<Recipe | undefined> {
-    await delay(300, abortSignal);
-    const found = MOCK_RECIPES.find((r) => r.id === id);
-    return found ? structuredClone(found) : undefined;
-  }
-}
+{ provide: RECIPE_API, useValue: fakeApi }
 ```
 
-Key decisions:
+The fake should use string UUID IDs and implement only the methods needed by
+the test. Tests for `HttpRecipeApi` should use Angular HTTP testing around the
+real class; they should not revive the historical mock provider. If a focused
+unit test needs the old mock implementation, construct it directly rather
+than adding it to application providers.
 
-- **`autoProvided: false`** — the mock is never root-injectable. It only exists through the `RECIPE_API` token binding in `app.config.ts`. This prevents accidental `inject(MockRecipeApi)` in components (they should only depend on `RECIPE_API`).
-- **300ms delay** — enough to trigger loading skeletons and `aria-busy` in the UI, fast enough to feel snappy.
-- **`structuredClone()`** — returns fresh copies so tests and components can't accidentally mutate seed data.
-- **`delay()` supports `AbortSignal`** — when the user navigates quickly, the previous resource loader cancels its inflight request via the signal passed from `resource()`.
+## Backend boundary
 
-## Seed data
-
-8 home-cook recipes in `src/app/core/api/mock-recipes.ts`:
-
-```ts
-export const MOCK_RECIPES: readonly Recipe[] = [
-  { id: 1, name: 'Herb Garden Frittata', price: 8.50, ... },
-  { id: 2, name: 'Roasted Root Medley',   price: 11.00, ... },
-  // ...
-] as const;
-```
-
-**Ownership rule:** `MOCK_RECIPES` is imported **only** from `mock-recipe-api.ts`. Never from `main.ts`, `app.ts`, `app.config.ts`, or feature components. This keeps mock data on the service chunk (lazy/async), not the initial bundle.
-
-## Provider wiring
-
-```ts
-// src/app/app.config.ts
-providers: [
-  provideRouter(routes, withComponentInputBinding()),
-  { provide: RECIPE_API, useClass: MockRecipeApi },
-];
-```
-
-## Features consuming the API
-
-```ts
-// RecipeList
-private readonly api = inject(RECIPE_API);
-readonly recipesResource = resource({
-  loader: ({ abortSignal }) => this.api.getAll(abortSignal),
-});
-
-// RecipeDetail
-readonly id = input.required<number, string>({ transform: numberAttribute });
-readonly recipeResource = resource({
-  params: () => this.id(),
-  loader: ({ params, abortSignal }) => this.api.getById(params, abortSignal),
-});
-```
-
-Features never import `MockRecipeApi` or `MOCK_RECIPES`. They only consume `RECIPE_API`.
-
-## Testing
-
-Mock API tests use **direct construction** (never `TestBed.inject()` because `autoProvided: false`):
-
-```ts
-beforeEach(() => {
-  api = new MockRecipeApi();
-  vi.useFakeTimers();
-});
-```
-
-Features provide a fake API via the token:
-
-```ts
-{ provide: RECIPE_API, useValue: { getAll: async () => recipes, getById: async (id) => ... } }
-```
-
-## Swap to real backend
-
-When the API exists:
-
-1. `pnpm generate service core/api/http-recipe-api`
-2. Implement `RecipeApi`, mark `@Service({ autoProvided: false })`
-3. `app.config.ts`: add `provideHttpClient()` + change `useClass`
-4. **Component layer is untouched** — same `RECIPE_API` token, same `resource()` contract
+The recipe API implementation, API Gateway configuration, Lambda conditional
+writes, DynamoDB TTL enablement, CORS, and Cognito authorizer are outside this
+frontend repository. Their deployed behavior must be verified against
+[`doc/api-reference.md`](../api-reference.md) before claiming end-to-end
+readiness. In particular, do not use this historical document as evidence that
+DELETE/Undo or pagination behavior works locally or in production.

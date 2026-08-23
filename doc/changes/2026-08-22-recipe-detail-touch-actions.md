@@ -3,7 +3,8 @@
 - **Date:** 2026-08-22
 - **Session type:** Interaction change — explicit touch disclosure for recipe-row actions
 - **Scope:** `src/app/features/recipes/recipe-detail/` and the shared motion/capability CSS; current feature and architecture documentation
-- **Status:** Implemented and verified (see Verification)
+- **Status:** Implemented; the verification figures below are historical for the
+  iPad refinement snapshot documented by this note.
 
 ## Problem
 
@@ -67,9 +68,12 @@ interceptor, CORS, backend, or AWS/frontend-topology behavior changed.
   switching, focus restoration, accessibility attributes, invalidation, owner
   scoping, capability classes, 44 px targets, Escape, outside activation, and
   stale structural-save behavior.
-- Final verification after the iPad refinement: 177 focused recipe-detail tests
+- Historical verification for the iPad refinement snapshot: 177 focused recipe-detail tests
   passed, 255 tests passed across the full suite, production build passed with
-  a 490.79 kB initial bundle, and changed-file Prettier checks passed.
+  a 490.79 kB initial bundle, and changed-file Prettier checks passed. These figures
+  describe that prior snapshot only and are not current branch evidence. For current
+  verification, see the [soft-delete change note](./2026-08-22-recipe-soft-delete.md)
+  and the [final fix report](../../.superpowers/sdd/plan/final-fix-report.md).
 - Live authenticated iPad Safari verification remains unavailable because no
   Cognito test session was available in the execution environment.
 - Markdown formatting/checks were run for the changed documentation files.

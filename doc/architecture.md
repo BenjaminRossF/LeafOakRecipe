@@ -8,8 +8,9 @@
   <app-header />                   Sticky Oak Recipe brand + account controls
   │   ├── RouterLink "Oak Recipe"
   │   └── <app-auth-controls />    Login or account disclosure (email/logout)
+  <app-toast-outlet />              Eager global status/action outlet
    <main#main-content>
-     <router-outlet />
+     <router-outlet />              Lazy route content remains inside the shell
      ├── <app-recipe-list />        /recipes             (lazy)
       │     ├── search input + clear (placeholder: "Search recipes")
       │     ├── authenticated list-level "New recipe" action
@@ -36,6 +37,17 @@ The account disclosure owns the authenticated email display and logout action;
 the Header delegates those controls and does not inject `AuthService` itself.
 `AuthService.userEmail` is a display-only signal; it is not an identity or API
 authorization source.
+
+`ToastOutlet` is intentionally outside both the router outlet and
+`main#main-content`; `App` mounts it eagerly in the shell. `ToastService` owns
+only transient presentation state. `RecipeDeletionCoordinator` owns delete and
+Undo request identity, per-ID duplicate suppression, authentication-generation
+invalidation on logout, and restoration events. Feature callers guard their
+own route/component continuations for route changes and destruction, then
+reconcile returned server recipes; they do not implement a second undo timer or
+reach into the outlet. The outlet owns `role="status"`/`role="alert"` semantics
+and restores focus after an action or dismissal when its action button had
+focus.
 
 ## Dependency graph
 
@@ -89,6 +101,7 @@ authorization source.
 │    │                    │   │                        │
 │    └────────────────────┘   │  HttpRecipeApi          │
 │                             │    GET/POST/PATCH       │
+│                             │    DELETE + POST undo   │
 │                             │    401 → token refresh  │
 │                             │    AbortSignal support  │
 │                             │                        │
@@ -139,7 +152,7 @@ Auth ready + authenticated ──► loadPage() ──► api.getRecipes(20, cur
                                     └──────────────────────────────┘
 ```
 
-The list intentionally remains the current guarded imperative `loadPage()` flow for this scope rather than using `resource()`. It waits for auth readiness, skips all API calls while anonymous, captures an auth generation for each request, and discards stale results after logout or destruction. The states are **checking** — account-readiness placeholder; **anonymous portal** — private-shelf message and Log in action; **authenticated loading** — six card skeletons; **authenticated error** — retry message; **empty** — no recipes message; **no-match** — search-specific message and Clear search; and **success** — result count, recipe cards, cursor Load more, and the end-of-list message. The search input uses the placeholder `Search recipes`, and the authenticated list owns the list-level New recipe action. Recipe cards use a rounded clipped moss left rail without clipping the card link's visible keyboard focus.
+The list intentionally remains the current guarded imperative `loadPage()` flow for this scope rather than using `resource()`. It waits for auth readiness, skips all API calls while anonymous, captures an auth generation and list generation for each request, and discards stale results after logout, refresh, a newer page request, or destruction. Incoming pages are reconciled by recipe ID rather than appended blindly; active records replace an existing ID and tombstoned IDs remain hidden after a delete race. Undo uses the coordinator's operation ID and reloads/reconciles the server-confirmed record. The states are **checking** — account-readiness placeholder; **anonymous portal** — private-shelf message and Log in action; **authenticated loading** — six card skeletons; **authenticated error** — retry message; **empty** — no recipes message; **no-match** — search-specific message and Clear search; and **success** — result count, recipe cards, cursor Load more, and the end-of-list message. The search input uses the placeholder `Search recipes`, and the authenticated list owns the list-level New recipe action. Recipe cards use a rounded clipped moss left rail without clipping the card link's visible keyboard focus.
 
 ### Recipe detail (`/recipes/:id`) — per-part click-to-edit with debounced per-part PATCH
 
@@ -267,7 +280,7 @@ User clicks "Log in" ──► AuthService.login()
 ## Key types
 
 ```ts
-type Unit = 'g' | 'kg' | 'mg' | 'cup' | 'spoon' | 'l' | 'ml';
+type Unit = 'g' | 'kg' | 'mg' | 'cup' | 'tsp' | 'tbsp' | 'u' | 'l' | 'ml';
 
 interface Ingredient {
   name: string;
@@ -282,6 +295,9 @@ interface Recipe {
   portion_number: number;
   ingredients: Ingredient[];
   steps: string[];
+  status: 'ACTIVE' | 'PENDING_DELETE';
+  undoUntil?: number; // Unix epoch seconds; present during the undo window
+  ttl?: number; // Unix epoch seconds; cleanup eligibility, eventual cleanup
 }
 
 interface User {
@@ -299,15 +315,17 @@ interface PaginatedRecipes {
 interface PatchRecipe {
   title?: string;
   portion_number?: number;
-  ingredients?: { name: string; quantity: number; unit: string }[];
+  ingredients?: Ingredient[];
   steps?: string[];
 }
 
 interface RecipeApi {
-  getRecipes(limit?: number, cursor?: string, signal?: AbortSignal): Promise<PaginatedRecipes>;
-  getRecipeById(id: string, signal?: AbortSignal): Promise<Recipe | undefined>;
-  createRecipe(signal?: AbortSignal): Promise<Recipe>;
-  updateRecipe(id: string, patch: PatchRecipe, signal?: AbortSignal): Promise<Recipe>;
+  getRecipes(limit?: number, cursor?: string, abortSignal?: AbortSignal): Promise<PaginatedRecipes>;
+  getRecipeById(id: string, abortSignal?: AbortSignal): Promise<Recipe | undefined>;
+  createRecipe(abortSignal?: AbortSignal): Promise<Recipe>;
+  updateRecipe(id: string, patch: PatchRecipe, abortSignal?: AbortSignal): Promise<Recipe>;
+  deleteRecipe(id: string, abortSignal?: AbortSignal): Promise<Recipe>;
+  undoDeleteRecipe(id: string, abortSignal?: AbortSignal): Promise<Recipe>;
 }
 
 interface UserApi {
@@ -350,6 +368,42 @@ interface UserApi {
 - Lazy pages use **default export** — clean `loadComponent: () => import('...')`
 
 ## AWS frontend topology
+
+### Lifecycle mutation boundary
+
+Recipe deletion is intended to be a server-confirmed `ACTIVE → PENDING_DELETE`
+transition; the backend evidence for that contract is still pending.
+The detail page flushes and awaits any pending PATCH before calling DELETE;
+PATCH-before-DELETE is deterministic because the backend writes complete
+recipe fields. `RecipeDeletionCoordinator` serializes duplicate DELETE calls
+per ID, captures an operation ID and authentication generation, and exposes
+restoration events. Logout invalidates coordinator state. Feature callers,
+not the coordinator, guard stale responses after route change, component
+destruction, or ownership loss so those responses cannot update their UI.
+The list uses tombstones and ID reconciliation to prevent a stale page from
+reintroducing a deleted record. No mutation is retried automatically; 400,
+404, and 409 remain backend-defined outcomes and are not verified here.
+
+The UI keeps lifecycle fields separate from transient UI fields. `status` is
+the server state (`ACTIVE` or `PENDING_DELETE`); `undoUntil` and `ttl` are
+epoch-second values returned by the server during pending deletion. `ttl` is a
+DynamoDB cleanup eligibility timestamp, not a deletion deadline; cleanup is
+asynchronous and best effort. Client
+epochs (`authGeneration`, `listGeneration`, `operationGeneration`, and
+`saveGeneration`) only invalidate stale asynchronous work and are not sent to
+the API. `saveStatus` transitions `idle → saving → saved` (three-second
+display) or `error`; deletion uses its own pending/error state and the toast
+uses visible, pending, success, and error states.
+
+Deletion and undo are coordinated, not globally broadcast. The coordinator
+owns the toast action and its operation identity; the list owns collection
+reconciliation and focus; the detail page owns editor flushing and route
+navigation. After successful removal, focus moves to the next recipe link or
+the list heading/search fallback. After undo, the restored recipe is either
+updated in place or reloaded, and focus returns to the restored link/heading.
+All action buttons preserve reserved geometry, visible keyboard focus, and a
+44 px target; transient disclosures are dismissed without focusing an
+offscreen trigger.
 
 The CDK-owned `infra/` application defines `LeafOakRecipeFrontendStack`. It
 creates one generated-name, private, encrypted S3 bucket with `RETAIN` removal

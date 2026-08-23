@@ -26,7 +26,8 @@ deviate.
 3. **Motion softens state, never shifts layout.** 150 ms pencil fade
    (`recipe-detail.html:121`), 200 ms focus-ring color fade
    (`recipe-detail.html:90`). Geometry stays constant — outline width/offset,
-   the pencil's inline slot — so nothing jumps when state changes.
+   the pencil's inline slot, editor row height, and action rail slot — so
+   pending, saved, delete, and undo states never move neighboring content.
 4. **Invisibility must not cost accessibility.** Everything hidden is preserved
    for assistive tech: sr-only label + char count + keyboard hint wired via
    `aria-describedby`; the 80-char cap stays hard through the `maxLength`
@@ -168,6 +169,12 @@ rolling out the discreet style:
   route, ownership, or structural-save changes so an index cannot become stale.
   Every action remains a 44 px keyboard target, and reduced motion collapses the
   transitions without changing the layout contract.
+- **Lifecycle feedback:** saving is announced by the scoped save indicator;
+  deletion and Undo use the eager global toast boundary. The toast owns
+  status/pending/success/error presentation, while the coordinator owns the
+  mutation and operation identity. Dismiss and Undo keep 44 px targets, clear
+  accessible labels, and focus restoration; a stale operation never restores
+  focus to a removed or offscreen row.
 
 ### Pattern status
 

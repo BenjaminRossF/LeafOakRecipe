@@ -2,7 +2,7 @@
 
 ## Approach
 
-Most async state uses Angular 22's `resource()` primitive. The recipe list is an intentional exception: its existing guarded imperative cursor pagination is retained for this scope. It awaits `AuthService.waitForReady()` once, captures an auth generation per request, and discards results after logout or destruction. Initial errors render before empty state and can be retried; no request is started while anonymous. Client-side filtering uses `signal()` + `computed()`. `effect()` is reserved for side effects, including clearing list state on logout, and never starts data fetching or autosave.
+Most async state uses Angular 22's `resource()` primitive. The recipe list is an intentional exception: its existing guarded imperative cursor pagination is retained for this scope. It awaits `AuthService.waitForReady()` once, captures auth and list generations per request, reconciles pages by ID, and discards results after logout, refresh, a newer request, or destruction. Initial errors render before empty state and can be retried; no request is started while anonymous. Client-side filtering uses `signal()` + `computed()`. `effect()` is reserved for side effects, including clearing list state on logout, and never starts data fetching or autosave.
 
 ## State model (every feature component)
 
@@ -70,6 +70,21 @@ readonly recipeResource = resource({
 - `params` is a reactive function. When `id` changes (new route), the resource re-fires.
 - `abortSignal` is passed through to the API. If the user navigates before the previous load completes, the request is aborted and the resource settles without overwriting the new view.
 
+### Epochs and lifecycle transitions
+
+The list's `authGeneration` invalidates work across authentication changes and
+`listGeneration` invalidates a refresh or superseded page request. Detail uses
+`operationGeneration` for delete/route/logout continuations and
+`saveGeneration` so an older PATCH finalizer cannot clear a newer saving
+indicator. These are client-only epochs, never optimistic versions sent to the
+backend. The server lifecycle is authoritative: the intended contract is that
+`ACTIVE` permits GET/PATCH and owner DELETE; DELETE returns `PENDING_DELETE`
+with `undoUntil` and a numeric epoch-second `ttl`; valid Undo returns `ACTIVE`
+and clears both fields; list queries exclude pending records. `ttl` is only a
+DynamoDB cleanup eligibility timestamp; cleanup is asynchronous and best
+effort, not an exact deletion deadline. A duplicate DELETE is intended to be a
+conflict, but the backend's 409 behavior remains unverified.
+
 ## Recipe detail — per-part edit state machine
 
 Editing is **per part, one at a time** — never a whole-page edit mode:
@@ -113,6 +128,17 @@ For editor-less structural errors, "other" means a non-404 failure: a 404 still 
 **Transient row-action disclosure:** `touchActionsTarget` is a typed `{ part: 'ingredient' | 'step'; index: number } | null` UI signal, separate from editing, save status, and the pending save queue. At most one ingredient or step disclosure is open; opening another switches the target, and activating the same trigger closes it. Its fixed panel is positioned from the trigger and clamped to an 8 px viewport margin. The CSS width is `w-40` (160 px) with `max-w-[calc(100vw-1rem)]`; 140 px is the panel-height bound used for viewport top-coordinate clamping, while current content remains below that bound. It does not add layout height or shift recipe rows. Escape and outside pointer activation dismiss it without saving and return focus to the originating trigger. Window/list scrolling dismisses it intentionally without stealing focus, so an offscreen trigger is never focused. Editing, structural saves, ownership loss, and route changes clear it without restoring focus. Typed part/index targeting plus these invalidation points prevent stale row indices from applying actions to a changed draft or recipe.
 
 **Route-param reset effect:** the lazy `loadComponent` route reuses the same component instance for `/recipes/:id` → `/recipes/:id` (only the `id` input changes). A `this.id()`-tracking effect clears the pending timer, closes the editor and transient disclosure, clears `editingIngredientIndex`/`editingStepIndex`, and resets `saveStatus`/`backendError`/`backendErrorPart`/`editingPart` so a debounce timer or queued save from the previous recipe can never target the new id with the old draft. `doSave` additionally captures the target id at call time and guards stale success/failure continuations against it; a `saveGeneration` check prevents a stale `.finally` callback from clearing a newer `savingPart` state.
+
+**Delete ordering and races:** `flushBeforeDelete()` cancels the pending debounce,
+validates the live draft, queues its PATCH, and awaits `saveQueue` before the
+coordinator sends DELETE. This is PATCH-before-DELETE, not a best-effort race.
+The detail operation captures the route ID and operation epoch; the coordinator
+also captures an auth generation. The detail and list callers guard late PATCH,
+DELETE, or Undo continuations against route changes, component destruction,
+logout, and ownership changes. The coordinator itself does not observe lazy
+component destruction. Mutation failures are surfaced without automatic
+retries, including backend-defined 409 lifecycle conflicts and timeout/network
+failures; a frontend 409 refresh policy is not implemented or verified here.
 
 **One-shot `isNew` effect:** `router.currentNavigation()` is read once at construction; when the new-recipe flow lands (`state: { isNew: true }`), the title editor auto-opens for the owner. Because it is read only at construction, navigating from one detail to a freshly created recipe on the same instance does not re-trigger it.
 

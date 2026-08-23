@@ -54,6 +54,25 @@ title editor is already open and focused.
 | Success (view)    | Title, N servings (click-to-edit), steps, ingredient/step counts below the steps, ingredients ledger; owner sees title/servings triggers, per-row ingredient and step triggers, quiet hover-revealed icon rails, and directly visible add actions; there are no ingredient or steps block **Edit** buttons |
 | Success (editing) | One ingredient row or part replaced by its editor; "Saving…"/"Saved" via the scoped save indicator; Enter saves and closes, Esc cancels, and invalid ingredient drafts stay open without PATCHing                                                                                                          |
 
+### Delete, undo, and reconciliation
+
+The owner-only detail Delete action first flushes and awaits any pending PATCH,
+then requests the server's conditional soft delete. A successful response is
+`PENDING_DELETE`; the detail navigates back to the list and the coordinator
+shows one global Undo toast. The list removes the record locally using a
+tombstone, then ignores stale pagination pages that contain that ID. Undo is
+valid only while the server returns `PENDING_DELETE` with `undoUntil > now`.
+The coordinator's operation ID prevents an older toast action from restoring a
+newer delete, and the list reconciles the returned server recipe by ID or
+reloads the first page. A pending recipe has no edit or delete affordances.
+
+400, 404, and 409 outcomes are not silently retried. A 404 is treated as
+missing or foreign-owner access; a 409 is an intended backend lifecycle
+conflict, but its deployed status and any fresh-read policy are unverified.
+The current frontend surfaces the failure rather than claiming an automatic
+refresh. Timeout and other failures preserve a retryable error. This behavior
+is intentionally separate from the global toast presentation.
+
 ## Recipe card (shared component)
 
 ```html
@@ -105,6 +124,10 @@ Ingredients render as definition rows:
 - Focus rings on all interactive elements (leaf color, 2px + offset)
 - Touch targets ≥ 44px (nav, back, clear)
 - `prefers-reduced-motion` honored globally
+- Editor swaps and row rails reserve their geometry so pending/save/delete
+  states do not move neighboring content. Delete, Undo, and Dismiss announce
+  their state through the eager toast outlet; focus returns to the next card,
+  restored card, heading, or search fallback rather than disappearing.
 - **Action icons:** ingredient and step rails use `@lucide/angular` `Pencil`,
   `Plus`, `ArrowUp`, `ArrowDown`, and `X` with the contracts in
   `doc/features/iconography.md`: icon-only buttons have complete accessible
