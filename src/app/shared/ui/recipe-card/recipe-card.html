@@ -1,10 +1,10 @@
 <article
-  class="group h-full overflow-hidden rounded-2xl border border-sage/40 bg-surface shadow-[var(--shadow-card)] transition duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-[var(--shadow-card-hover)]"
+  class="group relative h-full overflow-hidden rounded-2xl border border-sage/40 bg-surface shadow-[var(--shadow-card)] transition duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-[var(--shadow-card-hover)]"
 >
   <a
     [routerLink]="['/recipes', recipe().id]"
     [attr.data-test]="restored() ? 'restored-recipe-link' : null"
-    class="flex h-full flex-col gap-2 border-l-[3px] border-l-moss p-5 text-inherit no-underline outline-2 outline-offset-[-2px] outline-transparent transition duration-200 focus-visible:outline-leaf/50"
+    class="flex h-full flex-col gap-2 border-l-[3px] border-l-moss p-5 pr-16 text-inherit no-underline outline-2 outline-offset-[-2px] outline-transparent transition duration-200 focus-visible:outline-leaf/50"
   >
     <div
       class="flex items-baseline justify-between gap-3 text-xs font-semibold tracking-wide text-ink-muted"
@@ -26,4 +26,21 @@
       <p class="text-sm italic text-ink-muted">No steps yet</p>
     }
   </a>
+  @if (canDelete()) {
+    <button
+      type="button"
+      [attr.data-test]="'delete-recipe-' + recipe().id"
+      [disabled]="deletePending()"
+      [attr.aria-label]="'Delete “' + recipe().title + '”'"
+      (click)="deleteClicked.emit()"
+      class="absolute right-3 top-3 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-danger transition-colors hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf/50 disabled:cursor-wait disabled:opacity-50"
+    >
+      @if (deletePending()) {
+        <span [attr.data-test]="'delete-pending-' + recipe().id" class="sr-only">Deleting</span>
+        <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>
+      } @else {
+        <svg lucideTrash2 aria-hidden="true" class="h-4 w-4"></svg>
+      }
+    </button>
+  }
 </article>

@@ -147,29 +147,14 @@
         <p class="mb-4 text-sm font-semibold text-ink-muted">{{ resultCountLabel() }}</p>
         <ul class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
           @for (recipe of filteredRecipes(); track recipe.id) {
-            <li class="flex items-stretch gap-2">
-              <div class="min-w-0 flex-1">
-                <app-recipe-card [recipe]="recipe" [restored]="restoredRecipeId() === recipe.id" />
-              </div>
-              @if (isOwner(recipe)) {
-                <button
-                  type="button"
-                  [attr.data-test]="'delete-recipe-' + recipe.id"
-                  [attr.aria-label]="'Delete “' + recipe.title + '”'"
-                  [disabled]="isDeleting(recipe.id)"
-                  (click)="deleteRecipe(recipe)"
-                  class="inline-flex min-h-11 min-w-11 shrink-0 self-start items-center justify-center rounded-lg text-moss hover:bg-sage/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf disabled:opacity-50"
-                >
-                  @if (isDeleting(recipe.id)) {
-                    <span [attr.data-test]="'delete-pending-' + recipe.id" class="sr-only"
-                      >Deleting</span
-                    >
-                    <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>
-                  } @else {
-                    <svg lucideTrash2 aria-hidden="true" class="h-4 w-4"></svg>
-                  }
-                </button>
-              }
+            <li>
+              <app-recipe-card
+                [recipe]="recipe"
+                [restored]="restoredRecipeId() === recipe.id"
+                [canDelete]="isOwner(recipe)"
+                [deletePending]="isDeleting(recipe.id)"
+                (deleteClicked)="deleteRecipe(recipe)"
+              />
             </li>
           }
         </ul>

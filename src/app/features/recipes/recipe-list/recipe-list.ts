@@ -20,7 +20,6 @@ import {
   LucideLogIn,
   LucidePlus,
   LucideRotateCcw,
-  LucideTrash2,
   LucideX,
 } from '@lucide/angular';
 import { ApiErrorResponse } from '@app/core/api/api-error';
@@ -37,7 +36,6 @@ const PAGE_SIZE = 20;
     LucideLogIn,
     LucidePlus,
     LucideRotateCcw,
-    LucideTrash2,
     LucideX,
   ],
   templateUrl: './recipe-list.html',
