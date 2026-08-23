@@ -10,8 +10,10 @@ import { RECIPE_API } from '@app/core/api/recipe-api';
 import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { ApiErrorResponse } from '@app/core/api/api-error';
+import { ToastService } from '@app/core/toast/toast.service';
 import { Recipe, Unit } from '@app/core/models/recipe';
 import RecipeDetail from './recipe-detail';
+import RecipeList from '../recipe-list/recipe-list';
 
 const OWNER_ID = 'u1';
 const OTHER_ID = 'u2';
@@ -38,6 +40,7 @@ function baseRecipe(overrides: Partial<Recipe> = {}): Recipe {
       { name: 'Bread', quantity: 2, unit: 'cup' },
     ],
     steps: ['Toast the bread.', 'Add mushrooms.'],
+    status: 'ACTIVE',
     ...overrides,
   };
 }
@@ -46,8 +49,20 @@ function fakeApi(initial: Recipe) {
   let recipe = initial;
   return {
     getRecipeById: vi.fn(async (id: string) => (id === recipe.id ? recipe : undefined)),
+    getRecipes: vi.fn(async () => ({
+      recipes: recipe.status === 'ACTIVE' ? [recipe] : [],
+      cursor: undefined,
+    })),
     updateRecipe: vi.fn(async (id: string, patch: Record<string, unknown>) => {
       recipe = { ...recipe, ...patch };
+      return recipe;
+    }),
+    deleteRecipe: vi.fn(async () => {
+      recipe = { ...recipe, status: 'PENDING_DELETE' as const };
+      return recipe;
+    }),
+    undoDeleteRecipe: vi.fn(async () => {
+      recipe = { ...recipe, status: 'ACTIVE' as const };
       return recipe;
     }),
   };
@@ -64,14 +79,19 @@ function plainIngredients(patch: Record<string, unknown>): Recipe['ingredients']
 describe('RecipeDetail', () => {
   let api: ReturnType<typeof fakeApi>;
   let userId: ReturnType<typeof signal<string | null>>;
+  let sessionGeneration: ReturnType<typeof signal<number>>;
 
   beforeEach(async () => {
     api = fakeApi(baseRecipe());
     userId = signal(OWNER_ID);
+    sessionGeneration = signal(1);
     await TestBed.configureTestingModule({
       providers: [
         provideRouter(
-          [{ path: 'recipes/:id', component: RecipeDetail }],
+          [
+            { path: 'recipes', component: RecipeList },
+            { path: 'recipes/:id', component: RecipeDetail },
+          ],
           withComponentInputBinding(),
         ),
         provideHttpClient(),
@@ -83,6 +103,8 @@ describe('RecipeDetail', () => {
             isAuthenticated: signal(true),
             isLoading: signal(false),
             userId,
+            sessionGeneration,
+            waitForReady: vi.fn(() => Promise.resolve()),
             login: vi.fn(() => Promise.resolve()),
             logout: () => Promise.resolve(),
             getCachedToken: () => null,
@@ -92,7 +114,13 @@ describe('RecipeDetail', () => {
     }).compileComponents();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    try {
+      TestBed.inject(ToastService).dismiss();
+    } catch {
+      // Keep teardown safe for tests that fail before configuring the injector.
+    }
+    await TestBed.resetTestingModule();
     vi.useRealTimers();
     vi.restoreAllMocks();
     document.title = '';
@@ -120,6 +148,7 @@ describe('RecipeDetail', () => {
     expect(el.textContent).toContain('Forest Toast');
     expect(el.textContent).toContain('Mushrooms');
     expect(el.textContent).toContain('Toast the bread.');
+    expect(el.querySelector('[data-test="recipe-detail-heading"]')).toBe(document.activeElement);
   });
 
   it('starts with no open touch actions target', async () => {
@@ -304,6 +333,303 @@ describe('RecipeDetail', () => {
     // Ingredients and steps use one click-to-edit trigger per row (the block Edit buttons are gone).
     expect(el.querySelectorAll('[data-test="edit-step"]')).toHaveLength(2);
     expect(el.querySelector('[data-test="add-step"]')).not.toBeNull();
+  });
+
+  it('renders the owner-only delete action with reserved geometry and accessible state', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const button = el.querySelector('[data-test="delete-recipe"]') as HTMLButtonElement;
+    expect(button.getAttribute('aria-label')).toBe('Delete “Forest Toast”');
+    expect(button.classList).toContain('min-h-11');
+    expect(button.querySelector('svg[lucideTrash2]')).not.toBeNull();
+
+    userId.set(OTHER_ID);
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="delete-recipe"]')).toBeNull();
+  });
+
+  it('renders a PENDING_DELETE recipe as non-editable and never exposes delete controls', async () => {
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ status: 'PENDING_DELETE' }));
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('This recipe is being removed.');
+    expect(el.querySelector('[data-test="delete-recipe"]')).toBeNull();
+    expect(el.querySelector('[data-test="edit-title"]')).toBeNull();
+    expect(el.querySelector('[data-test="edit-step"]')).toBeNull();
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('flushes the complete PATCH queue before DELETE and keeps Undo after detail destruction', async () => {
+    let resolvePatch!: (recipe: Recipe) => void;
+    const order: string[] = [];
+    api.updateRecipe.mockImplementationOnce(() => {
+      order.push('PATCH');
+      return new Promise<Recipe>((resolve) => (resolvePatch = resolve));
+    });
+    api.deleteRecipe.mockImplementationOnce(async () => {
+      order.push('DELETE');
+      return baseRecipe({ status: 'PENDING_DELETE' });
+    });
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.startEditing('title');
+    component.editModel.update((model) => ({ ...model, title: 'Queued title' }));
+    component.onFieldChange('title');
+    const deletion = component.deleteRecipe();
+    await wait(50);
+    expect(order).toEqual(['PATCH']);
+    expect(api.deleteRecipe).not.toHaveBeenCalled();
+
+    resolvePatch(baseRecipe({ title: 'Queued title' }));
+    await deletion;
+    await harness.fixture.whenStable();
+    expect(order).toEqual(['PATCH', 'DELETE']);
+    expect(harness.routeDebugElement?.componentInstance).toBeInstanceOf(RecipeList);
+
+    const toast = TestBed.inject(ToastService);
+    expect(toast.state()?.kind).toBe('visible');
+    toast.runAction();
+    await vi.waitFor(() => expect(api.undoDeleteRecipe).toHaveBeenCalledWith('7'));
+  });
+
+  it('flushes an active ingredient draft PATCH before DELETE', async () => {
+    const order: string[] = [];
+    api.updateRecipe.mockImplementationOnce(async (id, patch) => {
+      order.push(`PATCH:${JSON.stringify(patch)}`);
+      return baseRecipe({ ingredients: plainIngredients(patch) });
+    });
+    api.deleteRecipe.mockImplementationOnce(async () => {
+      order.push('DELETE');
+      return baseRecipe({ status: 'PENDING_DELETE' });
+    });
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.startEditingIngredient(0);
+    component.editModel.update((model) => ({
+      ...model,
+      ingredients: model.ingredients.map((ingredient, index) =>
+        index === 0 ? { ...ingredient, name: 'Roasted mushrooms' } : ingredient,
+      ),
+    }));
+    component.onIngredientInput();
+    await component.deleteRecipe();
+    expect(order).toEqual([
+      'PATCH:{"ingredients":[{"name":"Roasted mushrooms","quantity":200,"unit":"g"},{"name":"Bread","quantity":2,"unit":"cup"}]}',
+      'DELETE',
+    ]);
+  });
+
+  it('does not DELETE when flushing a pending PATCH fails', async () => {
+    api.updateRecipe.mockRejectedValueOnce(new Error('offline'));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.startEditing('title');
+    component.editModel.update((model) => ({ ...model, title: 'Never deleted' }));
+    component.onFieldChange('title');
+    await component.deleteRecipe();
+    expect(api.deleteRecipe).not.toHaveBeenCalled();
+    expect(component.saveStatus()).toBe('error');
+    expect(component.isDeleting()).toBe(false);
+  });
+
+  it('shows pending state without navigating or showing Undo before DELETE succeeds', async () => {
+    let resolveDelete!: (recipe: Recipe) => void;
+    api.deleteRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveDelete = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const button = harness.fixture.nativeElement.querySelector(
+      '[data-test="delete-recipe"]',
+    ) as HTMLButtonElement;
+
+    const deletion = component.deleteRecipe();
+    await wait(50);
+    harness.fixture.detectChanges();
+    expect(TestBed.inject(Router).url).toBe('/recipes/7');
+    expect(TestBed.inject(ToastService).state()).toBeNull();
+    expect(button.disabled).toBe(true);
+    expect(
+      harness.fixture.nativeElement.querySelector('[data-test="delete-pending"]'),
+    ).not.toBeNull();
+    await component.deleteRecipe();
+    expect(api.deleteRecipe).toHaveBeenCalledTimes(1);
+
+    resolveDelete(baseRecipe({ status: 'PENDING_DELETE' }));
+    await deletion;
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/recipes');
+    expect(TestBed.inject(ToastService).state()?.kind).toBe('visible');
+  });
+
+  it('waits for multiple queued PATCHes and never starts one after DELETE', async () => {
+    let resolveFirst!: (recipe: Recipe) => void;
+    let resolveSecond!: (recipe: Recipe) => void;
+    const order: string[] = [];
+    api.updateRecipe
+      .mockImplementationOnce(
+        () =>
+          new Promise<Recipe>((resolve) => {
+            order.push('PATCH 1');
+            resolveFirst = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Recipe>((resolve) => {
+            order.push('PATCH 2');
+            resolveSecond = resolve;
+          }),
+      );
+    api.deleteRecipe.mockImplementationOnce(async () => {
+      order.push('DELETE');
+      return baseRecipe({ status: 'PENDING_DELETE' });
+    });
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.startEditing('title');
+    component.editModel.update((model) => ({ ...model, title: 'First patch' }));
+    component.onFieldChange('title');
+    await wait(900);
+    component.editModel.update((model) => ({ ...model, title: 'Second patch' }));
+    component.onFieldChange('title');
+    await wait(900);
+    expect(order).toEqual(['PATCH 1']);
+
+    const deletion = component.deleteRecipe();
+    await wait(50);
+    expect(order).toEqual(['PATCH 1']);
+    resolveFirst(baseRecipe({ title: 'First patch' }));
+    await wait(50);
+    expect(order).toEqual(['PATCH 1', 'PATCH 2']);
+    expect(api.deleteRecipe).not.toHaveBeenCalled();
+    resolveSecond(baseRecipe({ title: 'Second patch' }));
+    await deletion;
+    expect(order).toEqual(['PATCH 1', 'PATCH 2', 'DELETE']);
+    expect(order.slice(order.indexOf('DELETE') + 1)).toEqual([]);
+    await harness.fixture.whenStable();
+  });
+
+  it('does not start a queued PATCH after logout', async () => {
+    let resolveFirst!: (recipe: Recipe) => void;
+    api.updateRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveFirst = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+
+    await component.startEditing('title');
+    component.editModel.update((model) => ({ ...model, title: 'First patch' }));
+    component.onFieldChange('title');
+    await wait(900);
+    component.editModel.update((model) => ({ ...model, title: 'Second patch' }));
+    component.onFieldChange('title');
+    await wait(900);
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+
+    userId.set(null);
+    (TestBed.inject(AuthService).isAuthenticated as ReturnType<typeof signal>).set(false);
+    sessionGeneration.set(2);
+    resolveFirst(baseRecipe({ title: 'First patch' }));
+    await wait(50);
+    await harness.fixture.whenStable();
+
+    expect(api.updateRecipe).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an invalid active draft visible and exposes the save error instead of deleting', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.startEditingIngredient(0);
+    component.editModel.update((model) => ({
+      ...model,
+      ingredients: model.ingredients.map((ingredient, index) =>
+        index === 0 ? { ...ingredient, name: '   ' } : ingredient,
+      ),
+    }));
+    component.onIngredientInput();
+    await component.deleteRecipe();
+    harness.fixture.detectChanges();
+
+    expect(api.updateRecipe).not.toHaveBeenCalled();
+    expect(api.deleteRecipe).not.toHaveBeenCalled();
+    expect(component.editingIngredientIndex()).toBe(0);
+    expect(harness.fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+    expect(harness.fixture.nativeElement.textContent).toContain('Enter an ingredient name.');
+  });
+
+  it('treats DELETE 404 as unavailable without registering Undo', async () => {
+    api.deleteRecipe.mockRejectedValueOnce(new ApiErrorResponse(404, { error: 'missing' }));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.deleteRecipe();
+    await harness.fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/recipes');
+    expect(TestBed.inject(ToastService).state()).toBeNull();
+    expect(TestBed.inject(ToastService).runAction()).toBeUndefined();
+  });
+
+  it('re-enables the delete action after a retryable failure and recovers on retry', async () => {
+    api.deleteRecipe.mockRejectedValueOnce(new Error('offline'));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.deleteRecipe();
+    harness.fixture.detectChanges();
+    expect(component.deleteError()).toBe("Couldn't delete the recipe. Try again.");
+    expect(
+      (
+        harness.fixture.nativeElement.querySelector(
+          '[data-test="delete-recipe"]',
+        ) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+    expect(TestBed.inject(ToastService).state()).toBeNull();
+
+    api.deleteRecipe.mockResolvedValueOnce(baseRecipe({ status: 'PENDING_DELETE' }));
+    await component.deleteRecipe();
+    await harness.fixture.whenStable();
+    expect(api.deleteRecipe).toHaveBeenCalledTimes(2);
+    expect(TestBed.inject(Router).url).toBe('/recipes');
+    expect(TestBed.inject(ToastService).state()?.kind).toBe('visible');
+  });
+
+  it('does not continue a delete after logout', async () => {
+    let resolveDelete!: (recipe: Recipe) => void;
+    api.deleteRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveDelete = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const deletion = component.deleteRecipe();
+    await wait(50);
+    userId.set(null);
+    (TestBed.inject(AuthService).isAuthenticated as ReturnType<typeof signal>).set(false);
+    resolveDelete(baseRecipe({ status: 'PENDING_DELETE' }));
+    await deletion;
+    await harness.fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/recipes/7');
+    expect(TestBed.inject(ToastService).state()).toBeNull();
+  });
+
+  it('does not navigate from a stale detail continuation after route replacement', async () => {
+    let resolveDelete!: (recipe: Recipe) => void;
+    api.deleteRecipe.mockImplementationOnce(
+      () => new Promise<Recipe>((resolve) => (resolveDelete = resolve)),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const deletion = component.deleteRecipe();
+    await wait(50);
+    await harness.navigateByUrl('/recipes/999', RecipeDetail);
+    resolveDelete(baseRecipe({ status: 'PENDING_DELETE' }));
+    await deletion;
+    await harness.fixture.whenStable();
+
+    expect(TestBed.inject(Router).url).toBe('/recipes/999');
+    expect(harness.fixture.nativeElement.textContent).toContain("isn't in the pantry");
+    expect(TestBed.inject(ToastService).state()?.kind).toBe('visible');
   });
 
   it('exposes per-row ingredient controls only to the recipe owner', async () => {
@@ -1300,10 +1626,10 @@ describe('RecipeDetail', () => {
   });
 
   for (const [label, response, expected] of [
-    ['empty response', {}, ['Mushrooms']],
-    ['unrelated response', { title: 'Updated elsewhere' }, ['Mushrooms']],
-    ['undefined ingredients response', { ingredients: undefined }, ['Mushrooms']],
-    ['explicit empty ingredients response', { ingredients: [] }, []],
+    ['empty response', { status: 'ACTIVE' }, ['Mushrooms']],
+    ['unrelated response', { title: 'Updated elsewhere', status: 'ACTIVE' }, ['Mushrooms']],
+    ['undefined ingredients response', { ingredients: undefined, status: 'ACTIVE' }, ['Mushrooms']],
+    ['explicit empty ingredients response', { ingredients: [], status: 'ACTIVE' }, []],
   ] as const) {
     it(`preserves remove state with a partial ${label}`, async () => {
       api.updateRecipe.mockResolvedValueOnce(response as unknown as Recipe);
@@ -1322,10 +1648,18 @@ describe('RecipeDetail', () => {
   }
 
   for (const [label, response, expected] of [
-    ['empty response', {}, ['Bread', 'Mushrooms']],
-    ['unrelated response', { title: 'Updated elsewhere' }, ['Bread', 'Mushrooms']],
-    ['undefined ingredients response', { ingredients: undefined }, ['Bread', 'Mushrooms']],
-    ['explicit empty ingredients response', { ingredients: [] }, []],
+    ['empty response', { status: 'ACTIVE' }, ['Bread', 'Mushrooms']],
+    [
+      'unrelated response',
+      { title: 'Updated elsewhere', status: 'ACTIVE' },
+      ['Bread', 'Mushrooms'],
+    ],
+    [
+      'undefined ingredients response',
+      { ingredients: undefined, status: 'ACTIVE' },
+      ['Bread', 'Mushrooms'],
+    ],
+    ['explicit empty ingredients response', { ingredients: [], status: 'ACTIVE' }, []],
   ] as const) {
     it(`merges ingredient PATCH responses with ${label} precedence`, async () => {
       api.updateRecipe.mockResolvedValueOnce(response as unknown as Recipe);
@@ -1764,7 +2098,7 @@ describe('RecipeDetail', () => {
     // recipe.steps — the exact site in the reported stack trace. Pre-fix, the
     // binding throws during CD and TestBed's error handler rejects whenStable()/
     // rethrows, failing the test before any text assertion.
-    api.updateRecipe.mockResolvedValueOnce({ portion_number: 6 } as Recipe);
+    api.updateRecipe.mockResolvedValueOnce({ portion_number: 6, status: 'ACTIVE' } as Recipe);
     const harness = await render();
     const el = harness.fixture.nativeElement as HTMLElement;
     (el.querySelector('[data-test="edit-portion"]') as HTMLElement).click();
@@ -1790,7 +2124,7 @@ describe('RecipeDetail', () => {
   });
 
   it('renders the saved title when the PATCH response omits the title', async () => {
-    api.updateRecipe.mockResolvedValueOnce({} as Recipe);
+    api.updateRecipe.mockResolvedValueOnce({ status: 'ACTIVE' } as Recipe);
     const harness = await render();
     const el = harness.fixture.nativeElement as HTMLElement;
     (el.querySelector('[data-test="edit-title"]') as HTMLElement).click();

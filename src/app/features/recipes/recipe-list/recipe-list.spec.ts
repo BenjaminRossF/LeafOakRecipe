@@ -4,14 +4,35 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { RECIPE_API } from '@app/core/api/recipe-api';
+import { ApiErrorResponse } from '@app/core/api/api-error';
 import { AuthService } from '@app/core/auth/auth.service';
 import { Recipe } from '@app/core/models/recipe';
+import { ToastService } from '@app/core/toast/toast.service';
+import { afterEach } from 'vitest';
 import RecipeList from './recipe-list';
 
 const recipes: Recipe[] = [
-  { id: '1', userId: 'u1', title: 'Alpha Soup', portion_number: 2, ingredients: [], steps: [] },
-  { id: '2', userId: 'u2', title: 'Beta Bread', portion_number: 4, ingredients: [], steps: [] },
+  {
+    id: '1',
+    userId: 'u1',
+    title: 'Alpha Soup',
+    portion_number: 2,
+    ingredients: [],
+    steps: [],
+    status: 'ACTIVE',
+  },
+  {
+    id: '2',
+    userId: 'u2',
+    title: 'Beta Bread',
+    portion_number: 4,
+    ingredients: [],
+    steps: [],
+    status: 'ACTIVE',
+  },
 ];
+
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 @Component({ template: '' })
 class Away {}
@@ -19,11 +40,25 @@ class Away {}
 describe('RecipeList', () => {
   let auth: ReturnType<typeof createAuthMock>;
   let getRecipes: ReturnType<typeof vi.fn>;
+  let deleteRecipe: ReturnType<typeof vi.fn>;
+  let undoDeleteRecipe: ReturnType<typeof vi.fn>;
+
+  afterEach(async () => {
+    try {
+      TestBed.inject(ToastService).dismiss();
+    } catch {
+      // The anonymous/list-only setup may not have instantiated the toast service.
+    }
+    await TestBed.resetTestingModule();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   function createAuthMock() {
     return {
       isLoading: signal(false),
       isAuthenticated: signal(true),
+      userId: signal<string | null>('u1'),
       userEmail: signal<string | null>('cook@example.com'),
       login: vi.fn(),
       logout: vi.fn(),
@@ -34,11 +69,13 @@ describe('RecipeList', () => {
   async function setup(result: unknown = { recipes, cursor: undefined }) {
     auth = createAuthMock();
     getRecipes = vi.fn().mockResolvedValue(result);
+    deleteRecipe = vi.fn().mockResolvedValue({ ...recipes[0], status: 'PENDING_DELETE' });
+    undoDeleteRecipe = vi.fn().mockResolvedValue({ ...recipes[0], status: 'ACTIVE' });
     await TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'recipes', component: RecipeList }]),
         { provide: AuthService, useValue: auth },
-        { provide: RECIPE_API, useValue: { getRecipes } },
+        { provide: RECIPE_API, useValue: { getRecipes, deleteRecipe, undoDeleteRecipe } },
       ],
     }).compileComponents();
   }
@@ -150,7 +187,7 @@ describe('RecipeList', () => {
     component.loadMore();
     await harness.fixture.whenStable();
     const el = harness.fixture.nativeElement as HTMLElement;
-    const button = el.querySelector('button') as HTMLButtonElement;
+    const button = el.querySelector('button[disabled]') as HTMLButtonElement;
     expect(button.textContent).toContain('Loading...');
     expect(button.querySelector('svg[lucideLoaderCircle][aria-hidden="true"]')).not.toBeNull();
 
@@ -173,6 +210,22 @@ describe('RecipeList', () => {
     expect(
       (harness.fixture.nativeElement as HTMLElement).querySelector('app-recipe-card'),
     ).toBeNull();
+  });
+
+  it('announces and focuses the heading when restoration is hidden by search', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    component.search.set('missing');
+    await component.deleteRecipe(recipes[0]);
+    TestBed.inject(ToastService).runAction();
+    await vi.waitFor(() => expect(component.restorationAnnouncement()).toContain('hidden'));
+    const el = harness.fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain(
+      'Alpha Soup was restored but is hidden by the current search.',
+    );
+    expect(el.querySelector('[data-test="recipes-heading"]')).toBe(document.activeElement);
   });
 
   it('clears data on logout and loads exactly once after a full-page-style re-entry', async () => {
@@ -211,5 +264,192 @@ describe('RecipeList', () => {
     await harness.fixture.whenStable();
     expect(auth.waitForReady).toHaveBeenCalledTimes(1);
     expect(getRecipes).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders delete only for the authenticated owner as a sibling control', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const ownerButton = el.querySelector('[data-test="delete-recipe-1"]');
+    expect(ownerButton?.getAttribute('aria-label')).toBe('Delete “Alpha Soup”');
+    expect(ownerButton?.querySelector('svg[lucideTrash2][aria-hidden="true"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="delete-recipe-2"]')).toBeNull();
+    expect(ownerButton?.closest('li')?.querySelector('app-recipe-card a')).not.toBeNull();
+  });
+
+  it('filters inactive pages and deduplicates recipes', async () => {
+    const inactive = { ...recipes[0], status: 'PENDING_DELETE' as const };
+    await setup({ recipes: [recipes[0], inactive, recipes[1], recipes[1]], cursor: undefined });
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    expect(component.allRecipes().map((recipe) => recipe.id)).toEqual(['1', '2']);
+    expect(
+      (harness.fixture.nativeElement as HTMLElement).querySelectorAll('app-recipe-card'),
+    ).toHaveLength(2);
+  });
+
+  it('removes a recipe only after confirmed deletion and ignores duplicate clicks', async () => {
+    await setup();
+    let resolveDelete!: (recipe: Recipe) => void;
+    deleteRecipe.mockReturnValue(new Promise<Recipe>((resolve) => (resolveDelete = resolve)));
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    const button = (harness.fixture.nativeElement as HTMLElement).querySelector(
+      '[data-test="delete-recipe-1"]',
+    ) as HTMLButtonElement;
+    button.click();
+    button.click();
+    await harness.fixture.whenStable();
+    expect(deleteRecipe).toHaveBeenCalledOnce();
+    expect(component.allRecipes()).toHaveLength(2);
+    expect(button.disabled).toBe(true);
+    resolveDelete({ ...recipes[0], status: 'PENDING_DELETE' });
+    await vi.waitFor(() => expect(component.allRecipes()).toHaveLength(1));
+    await harness.fixture.whenStable();
+    expect(component.allRecipes().map((recipe) => recipe.id)).toEqual(['2']);
+  });
+
+  it('removes stale 404s without an undo toast and retains retryable failures', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    deleteRecipe.mockRejectedValueOnce(new ApiErrorResponse(404, { error: 'missing' }));
+    await component.deleteRecipe(recipes[0]);
+    await harness.fixture.whenStable();
+    expect(component.allRecipes().map((recipe) => recipe.id)).toEqual(['2']);
+
+    deleteRecipe.mockRejectedValueOnce(new Error('offline'));
+    await component.deleteRecipe({ ...recipes[1], userId: 'u1' });
+    await vi.waitFor(() =>
+      expect(component.deleteError()).toBe("Couldn't delete the recipe. Try again."),
+    );
+    expect(component.allRecipes().map((recipe) => recipe.id)).toEqual(['2']);
+  });
+
+  it('reconciles a successful undo without duplicating an already-present recipe', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    await component.deleteRecipe(recipes[0]);
+    component.allRecipes.set([recipes[1], recipes[0]]);
+    TestBed.inject(ToastService).runAction();
+    await vi.waitFor(() =>
+      expect(component.restorationAnnouncement()).toBe('Alpha Soup was restored.'),
+    );
+    expect(component.allRecipes().filter((recipe) => recipe.id === '1')).toHaveLength(1);
+  });
+
+  it('shows an undo failure without retrying automatically', async () => {
+    await setup();
+    undoDeleteRecipe.mockRejectedValueOnce(new Error('expired'));
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    await component.deleteRecipe(recipes[0]);
+    TestBed.inject(ToastService).runAction();
+    await vi.waitFor(() => expect(TestBed.inject(ToastService).state()?.kind).toBe('error'));
+    expect(undoDeleteRecipe).toHaveBeenCalledOnce();
+    await wait(20);
+    expect(undoDeleteRecipe).toHaveBeenCalledOnce();
+    expect(component.allRecipes().some((recipe) => recipe.id === '1')).toBe(false);
+  });
+
+  it('expires the undo action using the real timer and does not restore', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    await component.deleteRecipe(recipes[0]);
+    await wait(5100);
+    expect(TestBed.inject(ToastService).state()).toBeNull();
+    expect(component.allRecipes().some((recipe) => recipe.id === '1')).toBe(false);
+    expect(undoDeleteRecipe).not.toHaveBeenCalled();
+  }, 10000);
+
+  it('focuses the logical successor and updates the filtered result count after deletion', async () => {
+    const ownedRecipes = recipes.map((recipe) => ({ ...recipe, userId: 'u1' }));
+    await setup({ recipes: ownedRecipes, cursor: undefined });
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    await component.deleteRecipe(ownedRecipes[0]);
+    await harness.fixture.whenStable();
+    expect(document.activeElement).toBe(
+      (harness.fixture.nativeElement as HTMLElement).querySelector('app-recipe-card a'),
+    );
+    component.search.set('bread');
+    await component.deleteRecipe(ownedRecipes[1]);
+    await harness.fixture.whenStable();
+    expect(component.resultCountLabel()).toBe('0 matching "bread"');
+    expect(document.activeElement).toBe(
+      (harness.fixture.nativeElement as HTMLElement).querySelector('[data-test="recipes-heading"]'),
+    );
+  });
+
+  it('does not commit a stale pagination response after guarded restoration reload', async () => {
+    let resolveInitial!: (page: { recipes: Recipe[]; cursor?: string }) => void;
+    await setup();
+    getRecipes.mockImplementationOnce(() => new Promise((resolve) => (resolveInitial = resolve)));
+    getRecipes.mockResolvedValueOnce({ recipes: [recipes[0]], cursor: undefined });
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await component.deleteRecipe(recipes[0]);
+    TestBed.inject(ToastService).runAction();
+    await vi.waitFor(() => expect(getRecipes).toHaveBeenCalledTimes(2));
+    resolveInitial({ recipes: [recipes[1]], cursor: 'stale' });
+    await vi.waitFor(() =>
+      expect(component.allRecipes().map((recipe) => recipe.id)).toEqual(['1']),
+    );
+    expect(component.cursor()).toBeUndefined();
+  });
+
+  it('lets a refresh supersede an ordinary in-flight load-more response', async () => {
+    let resolveLoadMore!: (page: { recipes: Recipe[]; cursor?: string }) => void;
+    await setup({ recipes: [recipes[0]], cursor: 'next' });
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    getRecipes.mockImplementationOnce(() => new Promise((resolve) => (resolveLoadMore = resolve)));
+    getRecipes.mockResolvedValueOnce({ recipes: [recipes[1]], cursor: undefined });
+    component.loadMore();
+    component.refresh();
+    await vi.waitFor(() => expect(getRecipes).toHaveBeenCalledTimes(3));
+    resolveLoadMore({ recipes: [recipes[0]], cursor: 'stale' });
+    await vi.waitFor(() =>
+      expect(component.allRecipes().map((recipe) => recipe.id)).toEqual(['2']),
+    );
+    expect(component.cursor()).toBeUndefined();
+  });
+
+  it('discards a late page after the list is destroyed', async () => {
+    let resolvePage!: (page: { recipes: Recipe[]; cursor?: string }) => void;
+    await TestBed.resetTestingModule();
+    auth = createAuthMock();
+    getRecipes = vi.fn().mockReturnValue(new Promise((resolve) => (resolvePage = resolve)));
+    await TestBed.configureTestingModule({
+      imports: [Away],
+      providers: [
+        provideRouter([
+          { path: 'recipes', component: RecipeList },
+          { path: 'away', component: Away },
+        ]),
+        { provide: AuthService, useValue: auth },
+        { provide: RECIPE_API, useValue: { getRecipes } },
+      ],
+    }).compileComponents();
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.navigateByUrl('/away', Away);
+    resolvePage({ recipes, cursor: undefined });
+    await harness.fixture.whenStable();
+    expect(
+      (harness.fixture.nativeElement as HTMLElement).querySelector('app-recipe-card'),
+    ).toBeNull();
   });
 });

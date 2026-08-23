@@ -2,6 +2,9 @@
   <header class="mb-8 flex w-full flex-wrap items-end justify-between gap-4">
     <h1
       id="recipes-heading"
+      #recipesHeading
+      tabindex="-1"
+      data-test="recipes-heading"
       class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
     >
       Recipes
@@ -60,6 +63,11 @@
         </button>
       </div>
     }
+    @if (deleteError(); as message) {
+      <div role="alert" class="mb-6 rounded-xl border border-danger/30 bg-surface p-4">
+        <p class="text-sm text-danger">{{ message }}</p>
+      </div>
+    }
 
     <div role="search" class="mb-6 flex flex-col gap-3 sm:max-w-sm">
       <label for="recipe-search" class="sr-only">Search recipes</label>
@@ -92,6 +100,7 @@
       [attr.aria-busy]="isLoadingMore() && allRecipes().length === 0"
       class="min-h-40"
     >
+      <p class="sr-only">{{ restorationAnnouncement() }}</p>
       @if (isLoadingMore() && allRecipes().length === 0) {
         <p class="sr-only">Loading recipes</p>
         <ul
@@ -138,7 +147,30 @@
         <p class="mb-4 text-sm font-semibold text-ink-muted">{{ resultCountLabel() }}</p>
         <ul class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6">
           @for (recipe of filteredRecipes(); track recipe.id) {
-            <li><app-recipe-card [recipe]="recipe" /></li>
+            <li class="flex items-stretch gap-2">
+              <div class="min-w-0 flex-1">
+                <app-recipe-card [recipe]="recipe" [restored]="restoredRecipeId() === recipe.id" />
+              </div>
+              @if (isOwner(recipe)) {
+                <button
+                  type="button"
+                  [attr.data-test]="'delete-recipe-' + recipe.id"
+                  [attr.aria-label]="'Delete “' + recipe.title + '”'"
+                  [disabled]="isDeleting(recipe.id)"
+                  (click)="deleteRecipe(recipe)"
+                  class="inline-flex min-h-11 min-w-11 shrink-0 self-start items-center justify-center rounded-lg text-moss hover:bg-sage/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf disabled:opacity-50"
+                >
+                  @if (isDeleting(recipe.id)) {
+                    <span [attr.data-test]="'delete-pending-' + recipe.id" class="sr-only"
+                      >Deleting</span
+                    >
+                    <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>
+                  } @else {
+                    <svg lucideTrash2 aria-hidden="true" class="h-4 w-4"></svg>
+                  }
+                </button>
+              }
+            </li>
           }
         </ul>
         @if (hasMore()) {

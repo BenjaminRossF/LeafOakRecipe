@@ -9,4 +9,5 @@ import { Recipe } from '@app/core/models/recipe';
 })
 export class RecipeCard {
   readonly recipe = input.required<Recipe>();
+  readonly restored = input(false);
 }

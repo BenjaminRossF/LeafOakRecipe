@@ -3,6 +3,7 @@
 >
   <a
     [routerLink]="['/recipes', recipe().id]"
+    [attr.data-test]="restored() ? 'restored-recipe-link' : null"
     class="flex h-full flex-col gap-2 border-l-[3px] border-l-moss p-5 text-inherit no-underline outline-2 outline-offset-[-2px] outline-transparent transition duration-200 focus-visible:outline-leaf/50"
   >
     <div

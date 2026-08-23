@@ -16,7 +16,11 @@
     } @else if (recipeResource.error(); as err) {
       @if (isNotFoundError(err)) {
         <div class="rounded-2xl border border-sage/40 bg-surface p-6">
-          <h1 class="font-display text-2xl font-semibold text-ink">
+          <h1
+            data-test="recipe-detail-heading"
+            tabindex="-1"
+            class="font-display text-2xl font-semibold text-ink"
+          >
             That recipe isn't in the pantry.
           </h1>
           <a
@@ -27,7 +31,13 @@
         </div>
       } @else {
         <div class="rounded-2xl border border-danger/30 bg-surface p-6" role="alert">
-          <h1 class="font-display text-2xl font-semibold text-ink">Couldn't load this recipe.</h1>
+          <h1
+            data-test="recipe-detail-heading"
+            tabindex="-1"
+            class="font-display text-2xl font-semibold text-ink"
+          >
+            Couldn't load this recipe.
+          </h1>
           <a
             routerLink="/recipes"
             class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
@@ -37,9 +47,29 @@
       }
     } @else if (!recipeResource.value()) {
       <div class="rounded-2xl border border-sage/40 bg-surface p-6">
-        <h1 class="font-display text-2xl font-semibold text-ink">
+        <h1
+          data-test="recipe-detail-heading"
+          tabindex="-1"
+          class="font-display text-2xl font-semibold text-ink"
+        >
           That recipe isn't in the pantry.
         </h1>
+        <a
+          routerLink="/recipes"
+          class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
+          >Browse recipes</a
+        >
+      </div>
+    } @else if (isPendingDelete()) {
+      <div class="rounded-2xl border border-sage/40 bg-surface p-6" role="status">
+        <h1
+          data-test="recipe-detail-heading"
+          tabindex="-1"
+          class="font-display text-2xl font-semibold text-ink"
+        >
+          This recipe is being removed.
+        </h1>
+        <p class="mt-2 text-sm text-ink-muted">It is no longer available for editing.</p>
         <a
           routerLink="/recipes"
           class="mt-4 inline-flex min-h-11 items-center font-semibold text-moss"
@@ -52,82 +82,113 @@
       <div class="md:grid md:grid-cols-5 md:gap-10">
         <section class="md:col-span-3">
           <!-- Title -->
-          @if (editingPart() === 'title') {
-            <div class="max-w-2xl">
-              <h1 class="sr-only">{{ recipe.title }}</h1>
-              <div class="mb-4 flex flex-wrap items-center gap-3">
-                <app-save-indicator [status]="saveStatus()" />
-                @if (backendError(); as msg) {
-                  <div
-                    role="alert"
-                    class="flex items-center gap-2 rounded-xl border border-danger/30 bg-surface p-2 px-3"
-                  >
-                    <p class="text-xs text-danger">{{ msg }}</p>
+          <div class="max-w-2xl">
+            <div class="flex items-start gap-3">
+              @if (editingPart() === 'title') {
+                <div class="min-w-0 flex-1">
+                  <h1 data-test="recipe-detail-heading" tabindex="-1" class="sr-only">
+                    {{ recipe.title }}
+                  </h1>
+                  <div class="mb-4 flex flex-wrap items-center gap-3">
+                    <app-save-indicator [status]="saveStatus()" />
+                    @if (backendError(); as msg) {
+                      <div
+                        role="alert"
+                        class="flex items-center gap-2 rounded-xl border border-danger/30 bg-surface p-2 px-3"
+                      >
+                        <p class="text-xs text-danger">{{ msg }}</p>
+                        <button
+                          type="button"
+                          (click)="dismissBackendError()"
+                          class="text-xs font-semibold text-moss"
+                          aria-label="Dismiss error"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    }
+                  </div>
+                  <label for="recipe-title" class="sr-only">Title</label>
+                  <input
+                    #titleInput
+                    id="recipe-title"
+                    type="text"
+                    [formField]="recipeForm.title"
+                    (input)="onFieldChange('title')"
+                    (keydown.enter)="finishEditing('title')"
+                    (keydown.esc)="cancelEditing('title')"
+                    autocomplete="off"
+                    aria-required="true"
+                    aria-describedby="title-char-count title-edit-hint"
+                    [attr.aria-busy]="savingPart() === 'title'"
+                    class="w-full bg-transparent rounded-sm px-0 py-1.5 -my-1.5 font-display text-2xl font-semibold tracking-tight text-ink placeholder:text-ink-muted sm:text-3xl outline-2 outline-offset-2 outline-transparent transition duration-200 focus-visible:outline-leaf/50"
+                    placeholder="Name your recipe…"
+                  />
+                  <p id="title-char-count" data-test="title-char-count" class="sr-only">
+                    {{ titleLength() }} / {{ titleMax }}
+                  </p>
+                  <p id="title-edit-hint" class="sr-only">Enter to save · Esc to cancel</p>
+                </div>
+              } @else {
+                <h1
+                  data-test="recipe-detail-heading"
+                  tabindex="-1"
+                  [attr.aria-label]="recipe.title"
+                  class="min-w-0 flex-1 font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+                >
+                  @if (isOwner()) {
                     <button
                       type="button"
-                      (click)="dismissBackendError()"
-                      class="text-xs font-semibold text-moss"
-                      aria-label="Dismiss error"
+                      data-test="edit-title"
+                      (click)="startEditing('title')"
+                      aria-label="Edit title"
+                      class="group inline-flex cursor-pointer items-center gap-2 py-1.5 -my-1.5 text-left"
                     >
-                      Dismiss
+                      {{ recipe.title }}
+                      <svg
+                        data-test="title-edit-icon"
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        class="recipe-edit-pencil h-4 w-4 shrink-0 text-leaf transition-opacity duration-150"
+                      >
+                        <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                      </svg>
                     </button>
-                  </div>
-                }
-              </div>
-              <label for="recipe-title" class="sr-only">Title</label>
-              <input
-                #titleInput
-                id="recipe-title"
-                type="text"
-                [formField]="recipeForm.title"
-                (input)="onFieldChange('title')"
-                (keydown.enter)="finishEditing('title')"
-                (keydown.esc)="cancelEditing('title')"
-                autocomplete="off"
-                aria-required="true"
-                aria-describedby="title-char-count title-edit-hint"
-                [attr.aria-busy]="savingPart() === 'title'"
-                class="w-full bg-transparent rounded-sm px-0 py-1.5 -my-1.5 font-display text-2xl font-semibold tracking-tight text-ink placeholder:text-ink-muted sm:text-3xl outline-2 outline-offset-2 outline-transparent transition duration-200 focus-visible:outline-leaf/50"
-                placeholder="Name your recipe…"
-              />
-              <p id="title-char-count" data-test="title-char-count" class="sr-only">
-                {{ titleLength() }} / {{ titleMax }}
-              </p>
-              <p id="title-edit-hint" class="sr-only">Enter to save · Esc to cancel</p>
-            </div>
-          } @else {
-            <h1
-              [attr.aria-label]="recipe.title"
-              class="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-            >
-              @if (isOwner()) {
+                  } @else {
+                    {{ recipe.title }}
+                  }
+                </h1>
+              }
+
+              @if (isRecipeOwner() && recipe.status === 'ACTIVE') {
                 <button
                   type="button"
-                  data-test="edit-title"
-                  (click)="startEditing('title')"
-                  aria-label="Edit title"
-                  class="group inline-flex cursor-pointer items-center gap-2 py-1.5 -my-1.5 text-left"
+                  data-test="delete-recipe"
+                  [disabled]="isDeleting()"
+                  [attr.aria-label]="'Delete “' + recipe.title + '”'"
+                  (click)="deleteRecipe()"
+                  class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-danger transition-colors hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf/50 disabled:cursor-wait disabled:opacity-50"
                 >
-                  {{ recipe.title }}
-                  <svg
-                    data-test="title-edit-icon"
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    class="recipe-edit-pencil h-4 w-4 shrink-0 text-leaf transition-opacity duration-150"
-                  >
-                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                  </svg>
+                  @if (isDeleting()) {
+                    <span data-test="delete-pending" class="sr-only">Deleting</span>
+                    <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>
+                  } @else {
+                    <svg lucideTrash2 aria-hidden="true" class="h-4 w-4"></svg>
+                  }
                 </button>
-              } @else {
-                {{ recipe.title }}
               }
-            </h1>
-          }
+            </div>
+            @if (deleteError(); as message) {
+              <div data-test="delete-error" role="alert" class="mt-2 text-sm text-danger">
+                {{ message }}
+              </div>
+            }
+          </div>
 
           <!-- Servings (click-to-edit, discreet — title pattern) -->
           @if (editingPart() === 'portion') {

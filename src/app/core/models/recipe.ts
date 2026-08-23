@@ -8,6 +8,8 @@ export interface Ingredient {
 }
 
 /** Backend-aligned Recipe. id is a UUID v4 string. */
+export type RecipeStatus = 'ACTIVE' | 'PENDING_DELETE';
+
 export interface Recipe {
   id: string;
   userId: string;
@@ -15,4 +17,7 @@ export interface Recipe {
   portion_number: number;
   ingredients: Ingredient[];
   steps: string[];
+  status: RecipeStatus;
+  undoUntil?: number;
+  ttl?: number;
 }

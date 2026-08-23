@@ -17,6 +17,8 @@ import {
   LucideEllipsis,
   LucidePencil,
   LucidePlus,
+  LucideLoaderCircle,
+  LucideTrash2,
   LucideX,
 } from '@lucide/angular';
 import { RouterLink, Router } from '@angular/router';
@@ -35,6 +37,11 @@ import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { Recipe, Unit } from '@app/core/models/recipe';
 import { ApiErrorResponse } from '@app/core/api/api-error';
+import {
+  RecipeDeletionCancelledError,
+  RecipeDeletionCoordinator,
+} from '@app/core/recipes/recipe-deletion-coordinator';
+import { ToastService } from '@app/core/toast/toast.service';
 import { SaveIndicator, SaveStatus } from '@shared/ui/save-indicator/save-indicator';
 import { UserBadge } from '@shared/ui/user-badge/user-badge';
 
@@ -78,10 +85,13 @@ type TouchActionsAnchor =
     LucideEllipsis,
     LucidePencil,
     LucidePlus,
+    LucideLoaderCircle,
+    LucideTrash2,
     LucideX,
   ],
   templateUrl: './recipe-detail.html',
   host: {
+    'data-test': 'recipe-detail',
     '(document:keydown.escape)': 'onDocumentEscape($event)',
     '(document:pointerdown)': 'onDocumentPointerDown($event)',
     '(window:scroll)': 'onTouchActionsScroll()',
@@ -95,6 +105,8 @@ export default class RecipeDetail {
   private readonly router = inject(Router);
   private readonly title = inject(Title);
   private readonly host = inject(ElementRef<HTMLElement>);
+  private readonly deletionCoordinator = inject(RecipeDeletionCoordinator);
+  private readonly toast = inject(ToastService);
 
   readonly id = input.required<string>();
 
@@ -114,8 +126,22 @@ export default class RecipeDetail {
     if (this.recipeResource.error()) return false;
     const recipe = this.recipeResource.value();
     const userId = this.auth.userId();
+    return (
+      !!recipe &&
+      recipe.status === 'ACTIVE' &&
+      !!userId &&
+      recipe.userId === userId &&
+      !this.isDeleting()
+    );
+  });
+  readonly isRecipeOwner = computed(() => {
+    const recipe = this.recipeResource.value();
+    const userId = this.auth.userId();
     return !!recipe && !!userId && recipe.userId === userId;
   });
+  readonly canDelete = computed(
+    () => this.isRecipeOwner() && this.recipeResource.value()?.status === 'ACTIVE',
+  );
 
   /** The part currently being inline-edited, or null for the read-only view. */
   readonly editingPart = signal<EditPart | null>(null);
@@ -126,6 +152,8 @@ export default class RecipeDetail {
   /** Part that produced the current backendError — lets the steps chrome stay visible after a failed structural save with no editor open. */
   readonly backendErrorPart = signal<EditPart | null>(null);
   readonly saveStatus = signal<SaveStatus>('idle');
+  readonly isDeleting = signal(false);
+  readonly deleteError = signal<string | null>(null);
   /** Part with an in-flight PATCH — drives per-part "Saving…" text and disables controls. */
   readonly savingPart = signal<EditPart | null>(null);
   readonly backendError = signal<string | null>(null);
@@ -137,10 +165,101 @@ export default class RecipeDetail {
     return err instanceof ApiErrorResponse && err.status === 404;
   }
 
+  isPendingDelete(): boolean {
+    return this.recipeResource.value()?.status === 'PENDING_DELETE';
+  }
+
+  async deleteRecipe(): Promise<void> {
+    if (!this.canDelete() || this.isDeleting()) return;
+
+    const id = this.id();
+    const title = this.recipeResource.value()?.title ?? 'recipe';
+    const operation = ++this.operationGeneration;
+    this.isDeleting.set(true);
+    this.deleteError.set(null);
+
+    const flushSucceeded = await this.flushBeforeDelete();
+    if (!this.isCurrentOperation(id, operation)) return;
+    if (!flushSucceeded) {
+      this.isDeleting.set(false);
+      return;
+    }
+
+    try {
+      await this.deletionCoordinator.delete(id);
+      if (!this.isCurrentOperation(id, operation)) return;
+      await this.router.navigate(['/recipes']);
+    } catch (error) {
+      if (!this.isCurrentOperation(id, operation)) return;
+      if (error instanceof RecipeDeletionCancelledError) return;
+      if (error instanceof ApiErrorResponse && error.status === 404) {
+        await this.router.navigate(['/recipes']);
+        return;
+      }
+      if (error instanceof ApiErrorResponse && error.status === 400) {
+        this.toast.showError(
+          `Couldn't delete “${title}”. The delete operation is no longer available.`,
+        );
+        return;
+      }
+      this.deleteError.set("Couldn't delete the recipe. Try again.");
+    } finally {
+      if (this.isCurrentOperation(id, operation)) this.isDeleting.set(false);
+    }
+  }
+
+  private isCurrentOperation(id: string, operation: number): boolean {
+    return (
+      !this.destroyed &&
+      this.id() === id &&
+      operation === this.operationGeneration &&
+      this.auth.isAuthenticated() &&
+      this.isRecipeOwner() &&
+      this.recipeResource.value()?.status === 'ACTIVE'
+    );
+  }
+
+  private async flushBeforeDelete(): Promise<boolean> {
+    const pending = this.pendingSave;
+    const activePart = this.activeEditorPart();
+    if (pending) {
+      clearTimeout(pending.timer);
+      this.pendingSave = null;
+      if (pending.part === 'ingredients' && !this.areIngredientsValid()) {
+        this.saveStatus.set('error');
+        this.backendErrorPart.set('ingredients');
+        this.backendError.set(INGREDIENT_NAME_MESSAGE);
+        return false;
+      }
+      void this.doSave(pending.part, this.buildPatch(pending.part), { allowDuringDelete: true });
+    } else if (activePart) {
+      if (activePart === 'ingredients' && !this.areIngredientsValid()) {
+        this.saveStatus.set('error');
+        this.backendErrorPart.set('ingredients');
+        this.backendError.set(INGREDIENT_NAME_MESSAGE);
+        return false;
+      }
+      const patch = this.buildPatch(activePart);
+      if (this.savingPart() !== activePart && this.isPartDirty(activePart, patch)) {
+        void this.doSave(activePart, patch, { allowDuringDelete: true });
+      }
+    }
+
+    this.editingPart.set(null);
+    this.editingStepIndex.set(null);
+    this.editingIngredientIndex.set(null);
+    this.closeTouchActions({ restoreFocus: false });
+
+    await this.saveQueue;
+    return this.saveStatus() !== 'error' && !this.backendError() && this.auth.isAuthenticated();
+  }
+
   private loginRedirected = false;
   private pendingSave: PendingSave | null = null;
   private savedTimeout: ReturnType<typeof setTimeout> | null = null;
   private saveGeneration = 0;
+  private operationGeneration = 0;
+  private destroyed = false;
   private focusTouchAfterEditorClose: Exclude<TouchActionsTarget, null> | null = null;
 
   readonly editModel = signal<Recipe>(this.emptyRecipe());
@@ -222,6 +341,17 @@ export default class RecipeDetail {
       }
     });
 
+    effect(() => {
+      const error = this.recipeResource.error();
+      const recipe = error ? undefined : this.recipeResource.value();
+      const settled = !this.recipeResource.isLoading() && (!!recipe || !!error);
+      if (!settled) return;
+      queueMicrotask(() => {
+        const host = this.host.nativeElement as HTMLElement;
+        (host.querySelector('[data-test="recipe-detail-heading"]') as HTMLElement | null)?.focus();
+      });
+    });
+
     // New-recipe flow: land with the title already open for the owner.
     effect(() => {
       if (this.recipeResource.error()) {
@@ -253,6 +383,7 @@ export default class RecipeDetail {
     // from the previous recipe can never target the new id with the old draft.
     effect(() => {
       this.id();
+      this.operationGeneration++;
       if (this.pendingSave) {
         clearTimeout(this.pendingSave.timer);
         this.pendingSave = null;
@@ -269,6 +400,8 @@ export default class RecipeDetail {
       this.savingPart.set(null);
       this.saveStatus.set('idle');
       this.backendError.set(null);
+      this.deleteError.set(null);
+      this.isDeleting.set(false);
     });
 
     // Authentication can change while an ingredient editor is open. Drop its
@@ -288,7 +421,15 @@ export default class RecipeDetail {
       this.clearIngredientEditorAfterOwnershipLoss();
     });
 
+    effect(() => {
+      if (this.auth.isAuthenticated()) return;
+      this.operationGeneration++;
+      this.isDeleting.set(false);
+    });
+
     this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.operationGeneration++;
       if (this.pendingSave) clearTimeout(this.pendingSave.timer);
       if (this.savedTimeout) clearTimeout(this.savedTimeout);
     });
@@ -298,6 +439,7 @@ export default class RecipeDetail {
     target: Exclude<TouchActionsTarget, null>,
     anchor?: TouchActionsAnchor | null,
   ): void {
+    if (this.isDeleting()) return;
     if (
       this.touchActionsTarget()?.part === target.part &&
       this.touchActionsTarget()?.index === target.index
@@ -600,10 +742,12 @@ export default class RecipeDetail {
   }
 
   onFieldChange(part: EditPart): void {
+    if (this.isDeleting()) return;
     this.scheduleSave(part);
   }
 
   finishEditing(part: EditPart): void {
+    if (this.isDeleting()) return;
     if (part === 'ingredients' && !this.isOwner()) return;
     if (part === 'ingredients' && this.editingIngredientIndex() !== null) {
       this.finishEditingIngredient();
@@ -628,6 +772,7 @@ export default class RecipeDetail {
    * PATCH cannot be retracted — the server's result still lands (source of truth).
    */
   cancelEditing(part: EditPart): void {
+    if (this.isDeleting()) return;
     if (part === 'ingredients' && this.editingIngredientIndex() !== null) {
       this.cancelEditingIngredient();
       return;
@@ -645,6 +790,7 @@ export default class RecipeDetail {
   }
 
   finishEditingStep(): void {
+    if (this.isDeleting()) return;
     if (this.editingStepIndex() === null) return;
     if (this.pendingSave?.part === 'steps') {
       clearTimeout(this.pendingSave.timer);
@@ -665,6 +811,7 @@ export default class RecipeDetail {
    * be retracted — the server's result still lands (source of truth).
    */
   cancelEditingStep(): void {
+    if (this.isDeleting()) return;
     if (this.editingStepIndex() === null) return;
     if (this.pendingSave?.part === 'steps') {
       clearTimeout(this.pendingSave.timer);
@@ -682,6 +829,7 @@ export default class RecipeDetail {
   // `Event`, not `KeyboardEvent`, so the parameter widens to Event (KeyboardEvent
   // extends Event — any caller passing a real KeyboardEvent still works).
   onStepKeydownEnter(event: Event): void {
+    if (this.isDeleting()) return;
     const e = event as KeyboardEvent;
     if (e.shiftKey) return; // Shift+Enter inserts a newline; the editor stays open
     event.preventDefault(); // plain Enter would insert a newline in a textarea
@@ -689,6 +837,7 @@ export default class RecipeDetail {
   }
 
   onStepInput(event: Event): void {
+    if (this.isDeleting()) return;
     this.onFieldChange('steps');
     this.autoGrowTextarea(event.target as HTMLTextAreaElement);
   }
@@ -868,7 +1017,7 @@ export default class RecipeDetail {
   }
 
   onIngredientInput(): void {
-    if (!this.isOwner() || this.editingIngredientIndex() === null) return;
+    if (this.isDeleting() || !this.isOwner() || this.editingIngredientIndex() === null) return;
     this.scheduleSave('ingredients', () => {
       const index = this.editingIngredientIndex();
       return this.isOwner() && index !== null && this.isIngredientRowValid(index);
@@ -876,6 +1025,7 @@ export default class RecipeDetail {
   }
 
   onIngredientKeydownEnter(event: Event): void {
+    if (this.isDeleting()) return;
     const e = event as KeyboardEvent;
     if (e.isComposing) return;
     event.preventDefault();
@@ -883,10 +1033,12 @@ export default class RecipeDetail {
   }
 
   onIngredientKeydownEscape(): void {
+    if (this.isDeleting()) return;
     this.cancelEditingIngredient();
   }
 
   finishEditingIngredient(): void {
+    if (this.isDeleting()) return;
     const index = this.editingIngredientIndex();
     if (!this.isOwner() || index === null || !this.isIngredientRowValid(index)) return;
     if (this.pendingSave?.part === 'ingredients') {
@@ -902,6 +1054,7 @@ export default class RecipeDetail {
   }
 
   cancelEditingIngredient(): void {
+    if (this.isDeleting()) return;
     if (this.editingIngredientIndex() === null) return;
     if (this.pendingSave?.part === 'ingredients') {
       clearTimeout(this.pendingSave.timer);
@@ -1154,7 +1307,7 @@ export default class RecipeDetail {
   }
 
   private scheduleSave(part: EditPart, canSave?: () => boolean): void {
-    if (part === 'ingredients' && !this.isOwner()) return;
+    if (this.isDeleting() || (part === 'ingredients' && !this.isOwner())) return;
     if (this.pendingSave) clearTimeout(this.pendingSave.timer);
     this.saveStatus.set('saving');
     this.pendingSave = {
@@ -1165,6 +1318,7 @@ export default class RecipeDetail {
           this.saveStatus.set('idle');
           return;
         }
+        if (this.isDeleting()) return;
         // Build the patch at FIRE time: the model has the latest keystroke by then.
         // Building it in the (input) handler can capture a stale value, because the
         // [formField] host listener runs after the template's (input) listener.
@@ -1210,8 +1364,9 @@ export default class RecipeDetail {
   private doSave(
     part: EditPart,
     patch: PatchRecipe,
-    opts: { closeOnSuccess?: boolean } = {},
+    opts: { closeOnSuccess?: boolean; allowDuringDelete?: boolean } = {},
   ): Promise<void> {
+    if (this.isDeleting() && !opts.allowDuringDelete) return Promise.resolve();
     // Capture the target id NOW: the chain runs later, and the lazy route reuses
     // this instance across /recipes/:id navigations, so reading this.id() at
     // execution time could target a different recipe with the old draft.
@@ -1228,9 +1383,23 @@ export default class RecipeDetail {
     // Serialize saves: the backend fetches-then-writes the full item, so concurrent
     // per-part PATCHes could interleave into a lost update; serialization also keeps
     // recipeResource.update(...) merge calls in request order.
+    const sessionGeneration = this.auth.sessionGeneration();
+    const sessionUserId = this.auth.userId();
+    const wasAuthenticated = this.auth.isAuthenticated();
     this.saveQueue = this.saveQueue
       .then(() => {
-        if (part === 'ingredients' && !this.isOwner()) return undefined;
+        // Delete flushing intentionally runs while isDeleting() is true. Use the
+        // identity-only owner check here so that the final ingredient PATCH is not
+        // mistaken for an edit started after deletion began.
+        if (
+          !wasAuthenticated ||
+          sessionGeneration !== this.auth.sessionGeneration() ||
+          sessionUserId !== this.auth.userId() ||
+          !this.auth.isAuthenticated()
+        ) {
+          return undefined;
+        }
+        if (part === 'ingredients' && !this.isRecipeOwner()) return undefined;
         return this.api.updateRecipe(id, patch);
       })
       .then((saved) => {
@@ -1238,7 +1407,7 @@ export default class RecipeDetail {
           this.closeTouchActions({ restoreFocus: false });
         }
         if (!saved) return;
-        if (part === 'ingredients' && !this.isOwner()) return;
+        if (part === 'ingredients' && !this.isRecipeOwner()) return;
         // Stale-save guard: if the route param changed while this PATCH was in
         // flight, the id-reset effect already cleared the edit state — skip every
         // side effect so recipe 7's response can never overwrite recipe 999's view.
@@ -1324,6 +1493,14 @@ export default class RecipeDetail {
   }
 
   private emptyRecipe(): Recipe {
-    return { id: '', userId: '', title: '', portion_number: 1, ingredients: [], steps: [] };
+    return {
+      id: '',
+      userId: '',
+      title: '',
+      portion_number: 1,
+      ingredients: [],
+      steps: [],
+      status: 'ACTIVE',
+    };
   }
 }

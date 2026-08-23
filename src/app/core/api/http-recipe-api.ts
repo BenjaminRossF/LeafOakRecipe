@@ -37,60 +37,86 @@ export class HttpRecipeApi implements RecipeApi {
     return this.request<Recipe>('PATCH', BASE(`/recipes/${id}`), patch, abortSignal);
   }
 
+  async deleteRecipe(id: string, abortSignal?: AbortSignal): Promise<Recipe> {
+    return this.request<Recipe>('DELETE', BASE(`/recipes/${id}`), undefined, abortSignal);
+  }
+
+  async undoDeleteRecipe(id: string, abortSignal?: AbortSignal): Promise<Recipe> {
+    return this.request<Recipe>('POST', BASE(`/recipes/${id}/undo-delete`), undefined, abortSignal);
+  }
+
   private async request<T>(
     method: string,
     url: string,
     body: unknown,
     signal?: AbortSignal,
   ): Promise<T> {
+    const abortError = () => new DOMException('Aborted', 'AbortError');
+
+    if (signal?.aborted) throw abortError();
+
     // Do not let the first page request race AuthService.checkAuth() after the
     // OIDC redirect. Otherwise the request is sent without a token, receives a
     // 401, and the list briefly renders its empty state until a reload.
     await this.auth.waitForReady();
+    if (signal?.aborted) throw abortError();
 
     return new Promise<T>((resolve, reject) => {
-      const sub = this.http
-        .request<T>(method, url, {
-          body: method !== 'GET' && body !== undefined ? body : undefined,
-        })
-        .pipe(timeout(REQUEST_TIMEOUT_MS))
-        .subscribe({
-          next: (value) => resolve(value),
-          error: async (err) => {
-            const apiErr = ApiErrorResponse.fromHttp(err);
-            if (apiErr.status === 401) {
-              const refreshed = await this.auth.refreshToken();
-              if (refreshed) {
-                const retrySub = this.http
-                  .request<T>(method, url, {
-                    body: method !== 'GET' && body !== undefined ? body : undefined,
-                  })
-                  .pipe(timeout(REQUEST_TIMEOUT_MS))
-                  .subscribe({
-                    next: (v) => resolve(v),
-                    error: (e) => reject(ApiErrorResponse.fromHttp(e)),
-                  });
-                if (signal) {
-                  signal.addEventListener('abort', () => retrySub.unsubscribe(), { once: true });
-                }
-                return;
-              }
-            }
-            reject(apiErr);
-          },
-        });
+      let settled = false;
+      let refreshAttempted = false;
+      let activeSub: { unsubscribe: () => void } | undefined;
 
-      if (signal) {
-        const onAbort = () => {
-          sub.unsubscribe();
-          reject(new DOMException('Aborted', 'AbortError'));
-        };
-        if (signal.aborted) {
+      const cleanup = () => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+      };
+      const settle = (action: () => void) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        action();
+      };
+      const onAbort = () => {
+        activeSub?.unsubscribe();
+        settle(() => reject(abortError()));
+      };
+      const startRequest = () => {
+        if (settled || signal?.aborted) {
           onAbort();
           return;
         }
+        activeSub = this.http
+          .request<T>(method, url, {
+            body: method !== 'GET' && body !== undefined ? body : undefined,
+          })
+          .pipe(timeout(REQUEST_TIMEOUT_MS))
+          .subscribe({
+            next: (value) => settle(() => resolve(value)),
+            error: async (err) => {
+              const apiErr = ApiErrorResponse.fromHttp(err);
+              if (apiErr.status === 401 && !refreshAttempted) {
+                if (signal?.aborted || settled) return onAbort();
+                refreshAttempted = true;
+                let refreshed = false;
+                try {
+                  if (signal?.aborted || settled) return onAbort();
+                  refreshed = await this.auth.refreshToken();
+                } catch (refreshError) {
+                  settle(() => reject(refreshError));
+                  return;
+                }
+                if (signal?.aborted || settled) return onAbort();
+                if (refreshed) return startRequest();
+              }
+              settle(() => reject(apiErr));
+            },
+          });
+      };
+
+      if (signal) {
         signal.addEventListener('abort', onAbort, { once: true });
+        if (signal.aborted) return onAbort();
       }
+      startRequest();
     });
   }
 }

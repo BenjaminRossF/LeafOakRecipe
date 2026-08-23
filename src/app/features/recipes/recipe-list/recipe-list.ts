@@ -1,8 +1,18 @@
-import { DestroyRef, Component, computed, effect, inject, signal } from '@angular/core';
+import {
+  DestroyRef,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+  ElementRef,
+} from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 import { RECIPE_API } from '@app/core/api/recipe-api';
 import { AuthService } from '@app/core/auth/auth.service';
+import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
 import { RecipeCard } from '@shared/ui/recipe-card/recipe-card';
 import { Recipe } from '@app/core/models/recipe';
 import {
@@ -10,13 +20,16 @@ import {
   LucideLogIn,
   LucidePlus,
   LucideRotateCcw,
+  LucideTrash2,
   LucideX,
 } from '@lucide/angular';
+import { ApiErrorResponse } from '@app/core/api/api-error';
 
 const PAGE_SIZE = 20;
 
 @Component({
   selector: 'app-recipe-list',
+  host: { 'data-test': 'recipe-list' },
   imports: [
     RouterLink,
     RecipeCard,
@@ -24,6 +37,7 @@ const PAGE_SIZE = 20;
     LucideLogIn,
     LucidePlus,
     LucideRotateCcw,
+    LucideTrash2,
     LucideX,
   ],
   templateUrl: './recipe-list.html',
@@ -33,9 +47,14 @@ export default class RecipeList {
   readonly auth = inject(AuthService);
   private readonly title = inject(Title);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly deletionCoordinator = inject(RecipeDeletionCoordinator);
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('recipesHeading');
   private destroyed = false;
   private loadStarted = false;
   private authGeneration = 0;
+  private listGeneration = 0;
+  private readonly tombstones = new Set<string>();
+  readonly pendingDeleteIds = signal<ReadonlySet<string>>(new Set());
 
   readonly search = signal('');
   readonly allRecipes = signal<Recipe[]>([]);
@@ -43,6 +62,9 @@ export default class RecipeList {
   readonly isLoadingMore = signal(false);
   readonly pageError = signal<string | null>(null);
   readonly createError = signal<string | null>(null);
+  readonly restoredRecipeId = signal<string | null>(null);
+  readonly restorationAnnouncement = signal('');
+  readonly deleteError = signal<string | null>(null);
 
   readonly hasMore = computed(() => this.cursor() !== undefined);
 
@@ -72,6 +94,10 @@ export default class RecipeList {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
     });
+    const removeRestorationListener = this.deletionCoordinator.onRestoration((restored) =>
+      this.reconcileRestoration(restored),
+    );
+    this.destroyRef.onDestroy(removeRestorationListener);
     effect(() => {
       if (!this.auth.isAuthenticated()) {
         this.authGeneration++;
@@ -80,6 +106,9 @@ export default class RecipeList {
         this.search.set('');
         this.pageError.set(null);
         this.isLoadingMore.set(false);
+        this.tombstones.clear();
+        this.pendingDeleteIds.set(new Set());
+        this.deleteError.set(null);
       }
     });
     void this.initialize();
@@ -90,31 +119,66 @@ export default class RecipeList {
     if (this.destroyed || this.loadStarted || !this.auth.isAuthenticated()) return;
     this.loadStarted = true;
     await this.loadPage();
+    const restored = this.deletionCoordinator.restoredRecipe();
+    if (restored) this.reconcileRestoration(restored);
   }
 
   private async loadPage(): Promise<void> {
     if (this.destroyed || this.isLoadingMore() || !this.auth.isAuthenticated()) return;
     const generation = this.authGeneration;
+    const listGeneration = ++this.listGeneration;
     this.isLoadingMore.set(true);
     this.pageError.set(null);
     try {
       const page = await this.api.getRecipes(PAGE_SIZE, this.cursor());
-      if (this.destroyed || !this.auth.isAuthenticated() || generation !== this.authGeneration)
+      if (
+        this.destroyed ||
+        !this.auth.isAuthenticated() ||
+        generation !== this.authGeneration ||
+        listGeneration !== this.listGeneration
+      )
         return;
-      this.allRecipes.update((curr) => [...curr, ...page.recipes]);
+      const incoming = page.recipes.filter(
+        (recipe) => recipe.status === 'ACTIVE' && !this.tombstones.has(recipe.id),
+      );
+      this.allRecipes.update((curr) => {
+        const byId = new Map(curr.map((recipe) => [recipe.id, recipe]));
+        for (const recipe of incoming) byId.set(recipe.id, recipe);
+        return [...byId.values()];
+      });
       this.cursor.set(page.cursor);
     } catch {
-      if (!this.destroyed && this.auth.isAuthenticated() && generation === this.authGeneration) {
+      if (
+        !this.destroyed &&
+        this.auth.isAuthenticated() &&
+        generation === this.authGeneration &&
+        listGeneration === this.listGeneration
+      ) {
         this.pageError.set("Couldn't load more recipes.");
       }
     } finally {
-      if (!this.destroyed) this.isLoadingMore.set(false);
+      if (
+        !this.destroyed &&
+        generation === this.authGeneration &&
+        listGeneration === this.listGeneration
+      )
+        this.isLoadingMore.set(false);
     }
   }
 
   loadMore(): void {
     if (this.hasMore() && !this.isLoadingMore() && this.auth.isAuthenticated())
       void this.loadPage();
+  }
+
+  refresh(): void {
+    if (this.destroyed || !this.auth.isAuthenticated()) return;
+    this.listGeneration++;
+    this.cursor.set(undefined);
+    this.allRecipes.set([]);
+    this.pageError.set(null);
+    this.isLoadingMore.set(false);
+    void this.loadPage();
   }
 
   retry(): void {
@@ -131,5 +195,125 @@ export default class RecipeList {
 
   clearSearch(): void {
     this.search.set('');
+  }
+
+  isOwner(recipe: Recipe): boolean {
+    return recipe.userId === this.auth.userId();
+  }
+
+  isDeleting(id: string): boolean {
+    return this.pendingDeleteIds().has(id);
+  }
+
+  async deleteRecipe(recipe: Recipe): Promise<void> {
+    if (!this.isOwner(recipe) || this.pendingDeleteIds().has(recipe.id) || this.destroyed) return;
+
+    const id = recipe.id;
+    const generation = this.authGeneration;
+    const visibleIds = this.filteredRecipes().map((item) => item.id);
+    const successorId = visibleIds[visibleIds.indexOf(id) + 1];
+    this.pendingDeleteIds.update((ids) => new Set(ids).add(id));
+    this.tombstones.add(id);
+    this.deleteError.set(null);
+    try {
+      await this.deletionCoordinator.delete(id);
+      if (this.destroyed || !this.auth.isAuthenticated() || generation !== this.authGeneration)
+        return;
+      this.allRecipes.update((recipes) => recipes.filter((item) => item.id !== id));
+      queueMicrotask(() => this.focusAfterRemoval(successorId));
+    } catch (error) {
+      if (this.destroyed || !this.auth.isAuthenticated() || generation !== this.authGeneration)
+        return;
+      if (error instanceof ApiErrorResponse && error.status === 404) {
+        this.allRecipes.update((recipes) => recipes.filter((item) => item.id !== id));
+        queueMicrotask(() => this.focusAfterRemoval(successorId));
+      } else if (error instanceof Error && error.name === 'RecipeDeletionCancelledError') {
+        this.tombstones.delete(id);
+      } else {
+        this.tombstones.delete(id);
+        this.deleteError.set("Couldn't delete the recipe. Try again.");
+      }
+    } finally {
+      this.pendingDeleteIds.update((ids) => {
+        const next = new Set(ids);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
+
+  private reconcileRestoration(
+    restored: ReturnType<RecipeDeletionCoordinator['restoredRecipe']>,
+  ): void {
+    if (
+      this.destroyed ||
+      !this.auth.isAuthenticated() ||
+      !restored ||
+      restored.recipe.status !== 'ACTIVE'
+    )
+      return;
+    this.deletionCoordinator.consumeRestoration(restored.operationId);
+    const hiddenByFilter = !restored.recipe.title
+      .toLowerCase()
+      .includes(this.search().trim().toLowerCase());
+    this.restoredRecipeId.set(hiddenByFilter ? null : restored.id);
+    this.restorationAnnouncement.set(
+      hiddenByFilter
+        ? `${restored.recipe.title} was restored but is hidden by the current search.`
+        : `${restored.recipe.title} was restored.`,
+    );
+    this.tombstones.delete(restored.id);
+    if (this.allRecipes().some((recipe) => recipe.id === restored.id)) {
+      this.allRecipes.update((recipes) =>
+        recipes.map((recipe) => (recipe.id === restored.id ? restored.recipe : recipe)),
+      );
+    } else {
+      void this.reloadAfterRestoration();
+    }
+    queueMicrotask(() => this.heading()?.nativeElement.focus());
+  }
+
+  private async reloadAfterRestoration(): Promise<void> {
+    if (this.destroyed || !this.auth.isAuthenticated()) return;
+    const generation = this.authGeneration;
+    const listGeneration = ++this.listGeneration;
+    this.isLoadingMore.set(true);
+    try {
+      const page = await this.api.getRecipes(PAGE_SIZE);
+      if (
+        this.destroyed ||
+        !this.auth.isAuthenticated() ||
+        generation !== this.authGeneration ||
+        listGeneration !== this.listGeneration
+      )
+        return;
+      const incoming = page.recipes.filter(
+        (recipe) => recipe.status === 'ACTIVE' && !this.tombstones.has(recipe.id),
+      );
+      const byId = new Map(incoming.map((recipe) => [recipe.id, recipe]));
+      this.allRecipes.set([...byId.values()]);
+      this.cursor.set(page.cursor);
+    } catch {
+      // Undo already succeeded; leave the existing list intact if reconciliation cannot reload.
+    } finally {
+      if (
+        !this.destroyed &&
+        generation === this.authGeneration &&
+        listGeneration === this.listGeneration
+      )
+        this.isLoadingMore.set(false);
+    }
+  }
+
+  private focusAfterRemoval(successorId?: string): void {
+    const root = this.heading()?.nativeElement.closest('app-root') ?? document;
+    const next = successorId
+      ? root.querySelector<HTMLElement>(`app-recipe-card a[href$="/recipes/${successorId}"]`)
+      : null;
+    (
+      next ??
+      this.heading()?.nativeElement ??
+      root.querySelector<HTMLElement>('#recipe-search')
+    )?.focus();
   }
 }

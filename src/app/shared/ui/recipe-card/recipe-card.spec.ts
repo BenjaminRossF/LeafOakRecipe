@@ -13,6 +13,7 @@ const sample: Recipe = {
     { name: 'Onion', quantity: 1, unit: 'cup' },
   ],
   steps: ['Boil potatoes.', 'Add onions.'],
+  status: 'ACTIVE',
 };
 
 describe('RecipeCard', () => {

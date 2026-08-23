@@ -5,13 +5,27 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { RECIPE_API } from '@app/core/api/recipe-api';
 import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
+import { ToastService } from '@app/core/toast/toast.service';
+import { Recipe } from '@app/core/models/recipe';
+import { afterEach } from 'vitest';
+import { App } from './app';
 import { routes, createRecipeAndRedirect, requireAuthenticated } from './app.routes';
-import RecipeList from './features/recipes/recipe-list/recipe-list';
 
 @Component({ template: '' })
 class RecipesStub {}
 
 describe('recipe route guards', () => {
+  afterEach(async () => {
+    try {
+      TestBed.inject(ToastService).dismiss();
+    } catch {
+      // No app-scoped toast service was created by guard-only tests.
+    }
+    await TestBed.resetTestingModule();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it('redirects anonymous navigation without touching the API', async () => {
     const auth = createAuth(false, false);
     const createRecipe = vi.fn();
@@ -97,6 +111,7 @@ describe('recipe route guards', () => {
       portion_number: 1,
       ingredients: [],
       steps: [],
+      status: 'ACTIVE',
     };
     const createRecipe = vi.fn().mockResolvedValue(created);
     await configureIntegration(auth, createRecipe, created, [
@@ -111,6 +126,65 @@ describe('recipe route guards', () => {
     expect(createRecipe).toHaveBeenCalledTimes(1);
     expect(TestBed.inject(Router).url).toBe('/recipes/created');
     expect(harness.routeNativeElement).not.toBeNull();
+  });
+
+  it('keeps one eager Undo toast after detail destruction and reconciles the list', async () => {
+    const recipe: Recipe = {
+      id: 'recipe-7',
+      userId: 'u1',
+      title: 'Forest Toast',
+      portion_number: 2,
+      ingredients: [],
+      steps: [],
+      status: 'ACTIVE',
+    };
+    let status: Recipe['status'] = 'ACTIVE';
+    const auth = createAuth(true, false);
+    const api = {
+      getRecipeById: vi.fn().mockImplementation(async () => ({ ...recipe, status })),
+      getRecipes: vi.fn().mockImplementation(async () => ({
+        recipes: status === 'ACTIVE' ? [{ ...recipe, status }] : [],
+        cursor: undefined,
+      })),
+      updateRecipe: vi.fn(),
+      deleteRecipe: vi.fn().mockImplementation(async () => {
+        status = 'PENDING_DELETE';
+        return { ...recipe, status };
+      }),
+      undoDeleteRecipe: vi.fn().mockImplementation(async () => {
+        status = 'ACTIVE';
+        return { ...recipe, status };
+      }),
+    };
+    await configureAppShell(auth, api);
+    const fixture = TestBed.createComponent(App);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/recipes/recipe-7');
+    await fixture.whenStable();
+
+    (
+      fixture.nativeElement.querySelector('[data-test="delete-recipe"]') as HTMLButtonElement
+    ).click();
+    await fixture.whenStable();
+
+    expect(api.deleteRecipe).toHaveBeenCalledOnce();
+    expect(router.url).toBe('/recipes');
+    expect(fixture.nativeElement.querySelector('[data-test="recipe-detail"]')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('[data-test="toast"]')).toHaveLength(1);
+    expect(fixture.nativeElement.querySelector('[data-test="toast"]')?.textContent).toContain(
+      '“Forest Toast” was deleted.',
+    );
+
+    (
+      fixture.nativeElement.querySelector('[data-test="toast-action"]') as HTMLButtonElement
+    ).click();
+    await fixture.whenStable();
+
+    expect(api.undoDeleteRecipe).toHaveBeenCalledOnce();
+    expect(api.getRecipes).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.querySelector('[data-test="recipe-list"]')?.textContent).toContain(
+      'Forest Toast',
+    );
   });
 });
 
@@ -149,6 +223,7 @@ async function configureIntegration(
     portion_number: 1,
     ingredients: [],
     steps: [],
+    status: 'ACTIVE',
   },
   integrationRoutes = routes,
 ) {
@@ -169,6 +244,27 @@ async function configureIntegration(
         provide: USER_API,
         useValue: { getUserById: vi.fn().mockResolvedValue({ id: 'u1', name: 'Cook' }) },
       },
+    ],
+  }).compileComponents();
+}
+
+async function configureAppShell(
+  auth: ReturnType<typeof createAuth>,
+  api: {
+    getRecipeById: ReturnType<typeof vi.fn>;
+    getRecipes: ReturnType<typeof vi.fn>;
+    updateRecipe: ReturnType<typeof vi.fn>;
+    deleteRecipe: ReturnType<typeof vi.fn>;
+    undoDeleteRecipe: ReturnType<typeof vi.fn>;
+  },
+) {
+  await TestBed.configureTestingModule({
+    imports: [App],
+    providers: [
+      provideRouter(routes, withComponentInputBinding()),
+      { provide: AuthService, useValue: { ...auth, userId: signal('u1') } },
+      { provide: RECIPE_API, useValue: api },
+      { provide: USER_API, useValue: { getUserById: vi.fn().mockResolvedValue(undefined) } },
     ],
   }).compileComponents();
 }

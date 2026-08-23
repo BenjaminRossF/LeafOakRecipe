@@ -18,6 +18,8 @@ export interface RecipeApi {
   getRecipeById(id: string, abortSignal?: AbortSignal): Promise<Recipe | undefined>;
   createRecipe(abortSignal?: AbortSignal): Promise<Recipe>;
   updateRecipe(id: string, patch: PatchRecipe, abortSignal?: AbortSignal): Promise<Recipe>;
+  deleteRecipe(id: string, abortSignal?: AbortSignal): Promise<Recipe>;
+  undoDeleteRecipe(id: string, abortSignal?: AbortSignal): Promise<Recipe>;
 }
 
 export const RECIPE_API = new InjectionToken<RecipeApi>('RECIPE_API');

@@ -1,0 +1,40 @@
+@if (toast.state(); as state) {
+  <div
+    data-test="toast"
+    class="fixed inset-x-0 bottom-4 z-50 mx-auto flex w-full max-w-lg px-[calc(1rem+env(safe-area-inset-left))] pb-[env(safe-area-inset-bottom)] pr-[calc(1rem+env(safe-area-inset-right))] sm:bottom-6 sm:px-6"
+    [attr.role]="state.kind === 'error' ? 'alert' : 'status'"
+    [attr.aria-live]="state.kind === 'error' ? null : 'polite'"
+  >
+    <div
+      class="flex min-h-14 w-full items-center gap-3 rounded-xl border border-sage/60 bg-cream px-4 py-3 text-sm text-ink shadow-lg motion-safe:transition-opacity"
+    >
+      <p class="min-w-0 flex-1 break-words">{{ state.message }}</p>
+      @if (state.kind === 'visible' && state.action; as action) {
+        <button
+          #actionButton
+          data-test="toast-action"
+          type="button"
+          [attr.aria-label]="action.label"
+          (click)="runAction()"
+          class="inline-flex min-h-11 shrink-0 items-center rounded-lg px-3 font-semibold text-moss hover:bg-sage/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf"
+        >
+          {{ action.label }}
+        </button>
+      } @else if (state.kind === 'pending') {
+        <span class="shrink-0 font-semibold text-moss">Restoring…</span>
+      }
+      @if (state.kind !== 'pending') {
+        <button
+          data-test="toast-dismiss"
+          type="button"
+          aria-label="Dismiss notification"
+          title="Dismiss notification"
+          (click)="dismiss()"
+          class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-moss hover:bg-sage/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf"
+        >
+          <span aria-hidden="true" class="text-base leading-none">×</span>
+        </button>
+      }
+    </div>
+  </div>
+}

@@ -18,8 +18,11 @@ export class AuthService {
   readonly userEmail = signal<string | null>(null);
   readonly isAuthenticated = signal(false);
   readonly isLoading = signal(true);
+  /** Increments whenever the authenticated session or subject changes. */
+  readonly sessionGeneration = signal(0);
 
   private cachedToken: string | null = null;
+  private readonly logoutListeners = new Set<() => void>();
   private resolveReady!: () => void;
   private readonly readyPromise = new Promise<void>((resolve) => {
     this.resolveReady = resolve;
@@ -61,10 +64,10 @@ export class AuthService {
         // gate covers the userId/authReturnPath block too (round-2 finding):
         // a token-less result must not leave userId set.
         const isAuthedWithToken = isAuthenticated && this.cachedToken !== null;
-        this.isAuthenticated.set(isAuthedWithToken);
+        const nextUserId = isAuthedWithToken && userData ? (userData.sub ?? null) : null;
+        this.updateSessionIdentity(isAuthedWithToken, nextUserId);
 
         if (isAuthedWithToken && userData) {
-          this.userId.set(userData.sub ?? null);
           this.userEmail.set(
             typeof userData.email === 'string' && userData.email.trim() !== ''
               ? userData.email
@@ -77,7 +80,6 @@ export class AuthService {
             this.router.navigateByUrl(returnPath);
           }
         } else {
-          this.userId.set(null);
           this.userEmail.set(null);
         }
 
@@ -86,8 +88,7 @@ export class AuthService {
       },
       error: () => {
         console.error('[AuthService] OIDC check failed');
-        this.isAuthenticated.set(false);
-        this.userId.set(null);
+        this.updateSessionIdentity(false, null);
         this.userEmail.set(null);
         this.isLoading.set(false);
         this.resolveReady();
@@ -109,12 +110,17 @@ export class AuthService {
   }
 
   logout(): void {
-    this.userId.set(null);
+    for (const listener of this.logoutListeners) listener();
+    this.updateSessionIdentity(false, null);
     this.userEmail.set(null);
-    this.isAuthenticated.set(false);
     this.cachedToken = null;
     sessionStorage.removeItem('authReturnPath');
     this.oidcSecurityService.logoff().subscribe();
+  }
+
+  onLogout(listener: () => void): () => void {
+    this.logoutListeners.add(listener);
+    return () => this.logoutListeners.delete(listener);
   }
 
   async refreshToken(): Promise<boolean> {
@@ -176,8 +182,7 @@ export class AuthService {
     // (SilentRenewFailed — the library already reset its storage via
     // resetAuthorizationData), or no renew ever started. Mirror that locally.
     this.cachedToken = null;
-    this.isAuthenticated.set(false);
-    this.userId.set(null);
+    this.updateSessionIdentity(false, null);
     this.userEmail.set(null);
     return false;
   }
@@ -197,6 +202,14 @@ export class AuthService {
     this.cachedToken = token;
     this.isAuthenticated.set(true);
     return true;
+  }
+
+  private updateSessionIdentity(isAuthenticated: boolean, userId: string | null): void {
+    if (this.isAuthenticated() !== isAuthenticated || this.userId() !== userId) {
+      this.sessionGeneration.update((generation) => generation + 1);
+    }
+    this.isAuthenticated.set(isAuthenticated);
+    this.userId.set(userId);
   }
 
   getCachedToken(): string | null {
