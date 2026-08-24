@@ -1241,17 +1241,14 @@ describe('RecipeDetail', () => {
     expect(api.updateRecipe).not.toHaveBeenCalled();
   });
 
-  it('has icon-only ingredient actions with accessible labels and no legacy text actions', async () => {
+  it('labels the ingredient add action like the step add action', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[data-test="edit-ingredients"]')).toBeNull();
     expect(el.querySelector('[data-test="done-ingredients"]')).toBeNull();
-    const buttons = Array.from(el.querySelectorAll('button'));
-    expect(
-      buttons.some((button) =>
-        /^(Edit|Done|Remove|Add ingredient)$/.test(button.textContent?.trim() ?? ''),
-      ),
-    ).toBe(false);
+    expect(el.querySelector('[data-test="add-ingredient"]')?.textContent?.trim()).toBe(
+      '+ Add ingredient',
+    );
     expect(el.querySelector('[data-test="add-ingredient"]')?.getAttribute('aria-label')).toBe(
       'Add ingredient',
     );
