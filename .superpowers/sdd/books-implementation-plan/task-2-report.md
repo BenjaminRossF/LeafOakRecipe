@@ -70,7 +70,7 @@ Addressed the Task 2 review findings. Added feature-local book management withou
 
 ### Commit
 
-- Fix commit: pending
+- Fix commit: `de5b96a` (`fix(books): address task 2 review findings`)
 
 ### Concerns
 
