@@ -102,7 +102,7 @@ Resolved the routed test provider gap and strengthened arbitrary-color badge acc
 
 ### Commit
 
-- Commit: pending
+- Commit: `69705df` (`fix(books): close routed and contrast review gaps`)
 
 ### Concerns
 
