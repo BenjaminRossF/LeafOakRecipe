@@ -2765,6 +2765,7 @@ describe('RecipeDetail', () => {
     expect(patch.steps[0]).toBe('Toast the bread.\nBoth sides.');
     // The editor stays open after the autosave (no closeOnSuccess on debounce).
     expect(el.querySelector('[data-test="step-content"]')).not.toBeNull();
+    expect(document.activeElement).toBe(editor);
   });
 
   it('grows the textarea with its content on input (height tracks scrollHeight)', async () => {

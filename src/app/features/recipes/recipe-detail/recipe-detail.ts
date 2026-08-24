@@ -261,6 +261,7 @@ export default class RecipeDetail {
   private operationGeneration = 0;
   private destroyed = false;
   private focusTouchAfterEditorClose: Exclude<TouchActionsTarget, null> | null = null;
+  private initialFocusRouteId: string | null = null;
 
   readonly editModel = signal<Recipe>(this.emptyRecipe());
 
@@ -342,10 +343,12 @@ export default class RecipeDetail {
     });
 
     effect(() => {
+      const id = this.id();
       const error = this.recipeResource.error();
       const recipe = error ? undefined : this.recipeResource.value();
       const settled = !this.recipeResource.isLoading() && (!!recipe || !!error);
-      if (!settled) return;
+      if (!settled || this.initialFocusRouteId === id) return;
+      this.initialFocusRouteId = id;
       queueMicrotask(() => {
         const host = this.host.nativeElement as HTMLElement;
         (host.querySelector('[data-test="recipe-detail-heading"]') as HTMLElement | null)?.focus();
