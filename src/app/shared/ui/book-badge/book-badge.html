@@ -6,7 +6,7 @@
   [attr.title]="book().bookName"
   [attr.aria-label]="'Filter recipes by ' + book().bookName"
   data-test="book-badge"
-  class="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-[color:var(--book-color)] bg-[color:var(--book-color)] px-3 py-2 text-sm font-semibold text-[color:var(--book-foreground)] outline-2 outline-offset-2 outline-transparent transition focus-visible:outline-leaf/50"
+  class="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-[color:var(--book-color)] bg-[color:var(--book-color)] px-3 py-2 text-sm font-semibold text-[color:var(--book-foreground)] outline-2 outline-offset-2 outline-white transition focus-visible:outline-white focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-cream"
 >
   @switch (book().icon) {
     @case ('Wine') {

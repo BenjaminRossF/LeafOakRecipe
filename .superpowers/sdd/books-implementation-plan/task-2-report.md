@@ -77,3 +77,34 @@ Addressed the Task 2 review findings. Added feature-local book management withou
 - Recipe filtering remains intentionally deferred to the later task.
 - The feature-local management container increases the initial bundle warning to 41.42 kB over budget; the recipe-list lazy chunk contains the management UI.
 - Browser-level AXE and deployed authenticated API verification remain outside repository-focused tests.
+
+## Task 2 Scoped Fix Report
+
+### Status
+
+Resolved the routed test provider gap and strengthened arbitrary-color badge accessibility. Added canonical black/white contrast-ratio selection, dual focus indication, and real DOM interaction coverage for modal focus/close/Escape/outside dismissal/inertness and picker focus paths.
+
+### Files
+
+- `src/app/app.routes.spec.ts`
+- `src/app/features/recipes/recipe-detail/recipe-detail.spec.ts`
+- `src/app/shared/ui/book-badge/book-badge.ts`
+- `src/app/shared/ui/book-badge/book-badge.html`
+- `src/app/shared/ui/book-badge/book-badge.spec.ts`
+- `src/app/shared/ui/book-modal/book-modal.spec.ts`
+
+### Tests and Commands
+
+- Focused routed/accessibility command: **PASS**, 5 files and 211 tests passed.
+- `pnpm test`: **PASS**, 25 files and 352 tests passed.
+- `pnpm build`: **PASS**. Initial bundle is 542.20 kB and emits the configured 500 kB warning budget warning; no build errors.
+- `pnpm exec prettier --write` on changed files: **PASS**.
+
+### Commit
+
+- Commit: pending
+
+### Concerns
+
+- The initial bundle remains 42.20 kB over the configured warning budget.
+- Recipe filtering remains intentionally deferred; browser AXE and deployed authenticated API verification remain outside repository tests.

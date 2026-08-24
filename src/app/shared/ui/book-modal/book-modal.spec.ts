@@ -9,6 +9,7 @@ describe('BookModal', () => {
     fixture.componentInstance.submitted.subscribe(submitted);
     await fixture.whenStable();
     const name = fixture.nativeElement.querySelector('#book-name') as HTMLInputElement;
+    expect(document.activeElement).toBe(name);
     name.value = 'Supper';
     name.dispatchEvent(new Event('input', { bubbles: true }));
     fixture.nativeElement.querySelector('form').requestSubmit();
@@ -89,6 +90,20 @@ describe('BookModal', () => {
       new PointerEvent('pointerdown', { bubbles: true }),
     );
     expect(cancelled).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles close, Escape, and outside dismissal through real DOM interaction', async () => {
+    await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
+    const fixture = TestBed.createComponent(BookModal);
+    const cancelled = vi.fn();
+    fixture.componentInstance.cancelled.subscribe(cancelled);
+    await fixture.whenStable();
+    (
+      fixture.nativeElement.querySelector('[data-test="book-modal-close"]') as HTMLButtonElement
+    ).click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(cancelled).toHaveBeenCalledTimes(3);
   });
 
   it('restores focus to a fallback when the launcher is destroyed', async () => {

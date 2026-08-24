@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { RECIPE_API } from '@app/core/api/recipe-api';
+import { BOOK_API } from '@app/core/api/book-api';
 import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { ToastService } from '@app/core/toast/toast.service';
@@ -195,6 +196,7 @@ function createAuth(authenticated: boolean, loading: boolean) {
     userEmail: signal<string | null>(null),
     login: vi.fn(),
     logout: vi.fn(),
+    onLogout: vi.fn(() => () => undefined),
     waitForReady: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -209,6 +211,7 @@ async function configure(
       provideRouter([]),
       { provide: AuthService, useValue: auth },
       { provide: RECIPE_API, useValue: { createRecipe } },
+      { provide: BOOK_API, useValue: { getBooks: vi.fn().mockResolvedValue({ books: [] }) } },
     ],
   }).compileComponents();
 }
@@ -244,6 +247,7 @@ async function configureIntegration(
         provide: USER_API,
         useValue: { getUserById: vi.fn().mockResolvedValue({ id: 'u1', name: 'Cook' }) },
       },
+      { provide: BOOK_API, useValue: { getBooks: vi.fn().mockResolvedValue({ books: [] }) } },
     ],
   }).compileComponents();
 }
@@ -265,6 +269,7 @@ async function configureAppShell(
       { provide: AuthService, useValue: { ...auth, userId: signal('u1') } },
       { provide: RECIPE_API, useValue: api },
       { provide: USER_API, useValue: { getUserById: vi.fn().mockResolvedValue(undefined) } },
+      { provide: BOOK_API, useValue: { getBooks: vi.fn().mockResolvedValue({ books: [] }) } },
     ],
   }).compileComponents();
 }

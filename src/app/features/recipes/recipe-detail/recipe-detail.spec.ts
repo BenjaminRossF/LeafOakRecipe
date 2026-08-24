@@ -7,6 +7,7 @@ import { signal } from '@angular/core';
 import { readFileSync } from 'node:fs';
 import { vi } from 'vitest';
 import { RECIPE_API } from '@app/core/api/recipe-api';
+import { BOOK_API } from '@app/core/api/book-api';
 import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { ApiErrorResponse } from '@app/core/api/api-error';
@@ -96,6 +97,7 @@ describe('RecipeDetail', () => {
         ),
         provideHttpClient(),
         { provide: RECIPE_API, useValue: api },
+        { provide: BOOK_API, useValue: { getBooks: vi.fn().mockResolvedValue({ books: [] }) } },
         { provide: USER_API, useValue: { getUserById: async () => undefined } },
         {
           provide: AuthService,
@@ -107,6 +109,7 @@ describe('RecipeDetail', () => {
             waitForReady: vi.fn(() => Promise.resolve()),
             login: vi.fn(() => Promise.resolve()),
             logout: () => Promise.resolve(),
+            onLogout: vi.fn(() => () => undefined),
             getCachedToken: () => null,
           },
         },

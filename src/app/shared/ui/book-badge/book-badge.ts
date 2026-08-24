@@ -38,7 +38,7 @@ export class BookBadge {
 
 function readableForeground(color: string): string {
   const hex = color.replace('#', '');
-  if (!/^[0-9a-f]{6}$/i.test(hex)) return '#2C2416';
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return '#000000';
   const channels = [0, 2, 4].map(
     (offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255,
   );
@@ -62,5 +62,5 @@ function readableForeground(color: string): string {
     const darker = Math.min(luminance, foregroundLuminance);
     return (lighter + 0.05) / (darker + 0.05);
   };
-  return contrast('#2C2416') >= contrast('#FAF8F5') ? '#2C2416' : '#FAF8F5';
+  return contrast('#000000') >= contrast('#FFFFFF') ? '#000000' : '#FFFFFF';
 }

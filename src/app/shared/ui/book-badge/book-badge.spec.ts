@@ -34,4 +34,17 @@ describe('BookBadge', () => {
       book.bookName,
     );
   });
+  it.each([
+    ['#777777', '#000000'],
+    ['#EEEEEE', '#000000'],
+    ['#111111', '#FFFFFF'],
+    ['#3F5C45', '#FFFFFF'],
+  ])('chooses the higher-contrast canonical foreground for %s', async (color, foreground) => {
+    const fixture = TestBed.createComponent(BookBadge);
+    fixture.componentRef.setInput('book', { ...book, color });
+    await fixture.whenStable();
+    const badge = fixture.nativeElement.querySelector('[data-test="book-badge"]') as HTMLElement;
+    expect(badge.style.getPropertyValue('--book-foreground')).toBe(foreground);
+    expect(badge.className).toContain('focus-visible:ring-2');
+  });
 });
