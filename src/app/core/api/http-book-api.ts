@@ -50,7 +50,7 @@ export class HttpBookApi implements BookApi {
     bookId: string,
     abortSignal?: AbortSignal,
   ): Promise<RecipeBook> {
-    // The API reference documents no attach body; keep the current empty-body assumption.
+    // The handler takes both IDs from the path and does not parse a request body.
     return this.request<RecipeBook>(
       'POST',
       BASE(`/recipes/${recipeId}/books/${bookId}`),

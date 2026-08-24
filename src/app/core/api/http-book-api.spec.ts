@@ -194,6 +194,23 @@ describe('HttpBookApi', () => {
     expect(request.cancelled).toBe(true);
   });
 
+  it('propagates the original 401 when token refresh fails without retrying', async () => {
+    auth.refreshToken.mockResolvedValue(false);
+    const result = api.attachBook('recipe-1', 'book-1');
+    await settle();
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1/books/book-1`)
+      .flush({ message: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+
+    await expect(result).rejects.toMatchObject({
+      name: 'ApiErrorResponse',
+      status: 401,
+      body: { error: 'Unauthorized' },
+    });
+    expect(auth.refreshToken).toHaveBeenCalledOnce();
+    http.expectNone(`${API_URL}/recipes/recipe-1/books/book-1`);
+  });
+
   it.each([400, 404, 409])('preserves API status %s', async (status) => {
     const result = api.deleteBook('book-1');
     await settle();
