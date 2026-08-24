@@ -22,13 +22,17 @@ describe('BookCatalogService', () => {
     waitForReady: ReturnType<typeof vi.fn>;
     onLogout: ReturnType<typeof vi.fn>;
   };
+  let logout!: () => void;
 
   beforeEach(() => {
     api = { getBooks: vi.fn(), getBookById: vi.fn() };
     auth = {
       isAuthenticated: vi.fn(() => true),
       waitForReady: vi.fn(async () => undefined),
-      onLogout: vi.fn(() => () => undefined),
+      onLogout: vi.fn((listener: () => void) => {
+        logout = listener;
+        return () => undefined;
+      }),
     };
     TestBed.configureTestingModule({
       providers: [
@@ -65,5 +69,21 @@ describe('BookCatalogService', () => {
     auth.isAuthenticated.mockReturnValue(false);
     await catalog.loadFirstPage();
     expect(api.getBooks).not.toHaveBeenCalled();
+  });
+
+  it('discards a page from the previous logout generation', async () => {
+    let resolveOld!: (page: { books: Book[] }) => void;
+    api.getBooks.mockReturnValue(new Promise((resolve) => (resolveOld = resolve)));
+    const oldLoad = catalog.loadFirstPage();
+    auth.isAuthenticated.mockReturnValue(false);
+    logout();
+    resolveOld({ books: [book] });
+    await oldLoad;
+    expect(catalog.books()).toEqual([]);
+
+    auth.isAuthenticated.mockReturnValue(true);
+    api.getBooks.mockResolvedValue({ books: [{ ...book, id: 'new-session-book' }] });
+    await catalog.loadFirstPage();
+    expect(catalog.books().map((item) => item.id)).toEqual(['new-session-book']);
   });
 });

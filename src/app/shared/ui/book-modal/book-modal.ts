@@ -22,6 +22,7 @@ import {
   LucideSoup,
   LucideUtensils,
   LucideWine,
+  LucideX,
 } from '@lucide/angular';
 import { CreateBook, Book } from '@app/core/models/book';
 
@@ -68,6 +69,7 @@ export const BOOK_COLORS = [
     LucideGitFork,
     LucideIceCreamBowl,
     LucideCookie,
+    LucideX,
   ],
   host: {
     '(document:keydown.escape)': 'onEscape()',
@@ -101,12 +103,14 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   readonly colors = BOOK_COLORS;
   private previouslyFocused: HTMLElement | null = null;
   private bodyOverflow = '';
-  private previousInert: Array<[HTMLElement, boolean]> = [];
+  private bodyTabIndex: string | null = null;
+  private previousInert = new Map<HTMLElement, boolean>();
+  private active = false;
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['initialValue'] && !this.busy()) this.model.set({ ...this.initialValue() });
     if (changes['open'] && this.open()) queueMicrotask(() => this.activate());
-    if (changes['open'] && !this.open()) this.deactivate();
+    if (changes['open'] && !this.open()) this.deactivate(true);
   }
 
   ngAfterViewInit(): void {
@@ -114,7 +118,7 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.deactivate();
+    this.deactivate(true);
   }
 
   onSubmit(): void {
@@ -164,31 +168,61 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   }
 
   private activate(): void {
-    if (!this.open() || !this.dialog) return;
+    if (!this.open() || !this.dialog || this.active) return;
+    this.active = true;
     this.previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.bodyOverflow = document.body.style.overflow;
+    this.bodyTabIndex = document.body.getAttribute('tabindex');
     document.body.style.overflow = 'hidden';
-    const host = this.elementHost();
-    this.previousInert = [...(host?.parentElement?.children ?? [])]
-      .filter((child): child is HTMLElement => child !== host)
-      .map((child) => [child, child.inert]);
-    for (const [child] of this.previousInert) child.inert = true;
+    for (const element of this.backgroundElements()) {
+      this.previousInert.set(element, element.inert);
+      element.inert = true;
+    }
     queueMicrotask(() => this.nameInput?.nativeElement.focus());
   }
 
-  private deactivate(): void {
+  private deactivate(restoreFocus = false): void {
+    if (!this.active) return;
+    this.active = false;
     document.body.style.overflow = this.bodyOverflow;
-    for (const [child, inert] of this.previousInert) child.inert = inert;
-    this.previousInert = [];
+    for (const [element, inert] of this.previousInert) element.inert = inert;
+    this.previousInert.clear();
     const fallback =
       this.previouslyFocused && document.contains(this.previouslyFocused)
         ? this.previouslyFocused
         : document.querySelector<HTMLElement>('main, h1, [data-test="recipes-heading"]');
-    if (!this.open()) (fallback ?? document.body).focus?.();
+    if (restoreFocus) {
+      const target = fallback ?? document.body;
+      if (target === document.body && !document.body.hasAttribute('tabindex')) {
+        document.body.setAttribute('tabindex', '-1');
+      }
+      target.focus();
+      if (this.bodyTabIndex === null) document.body.removeAttribute('tabindex');
+      else document.body.setAttribute('tabindex', this.bodyTabIndex);
+    }
   }
 
   private elementHost(): HTMLElement | null {
     return this.dialog?.nativeElement.closest('app-book-modal') ?? null;
+  }
+
+  private backgroundElements(): HTMLElement[] {
+    const host = this.elementHost();
+    if (!host) return [];
+    const background = new Set<HTMLElement>();
+    let current: HTMLElement | null = host;
+    while (current?.parentElement && current.parentElement !== document.body) {
+      for (const sibling of current.parentElement.children) {
+        if (sibling !== current && sibling instanceof HTMLElement) background.add(sibling);
+      }
+      current = current.parentElement;
+    }
+    if (current?.parentElement === document.body) {
+      for (const sibling of document.body.children) {
+        if (sibling !== current && sibling instanceof HTMLElement) background.add(sibling);
+      }
+    }
+    return [...background];
   }
 }

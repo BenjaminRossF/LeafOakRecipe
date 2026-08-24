@@ -4,7 +4,7 @@
     type="button"
     [attr.aria-label]="'Choose ' + label()"
     [attr.aria-expanded]="expanded()"
-    aria-controls="book-picker-panel"
+    [attr.aria-controls]="panelId"
     (click)="toggle()"
     class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-sage bg-surface px-4 text-sm font-semibold text-ink hover:bg-cream-deep focus-visible:outline-leaf/50 [@media(pointer:coarse)]:min-w-11"
   >
@@ -15,7 +15,7 @@
 
   @if (expanded()) {
     <section
-      id="book-picker-panel"
+      [id]="panelId"
       #panel
       aria-label="Book choices"
       class="absolute left-0 top-[calc(100%+0.5rem)] z-30 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-sage/60 bg-surface shadow-[var(--shadow-card-hover)]"
@@ -34,6 +34,7 @@
         </div>
         <button
           type="button"
+          data-test="book-picker-create"
           (click)="createIntent.emit()"
           class="mb-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-moss px-3 text-sm font-semibold text-moss hover:bg-cream-deep focus-visible:outline-leaf/50"
         >

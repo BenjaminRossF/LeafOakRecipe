@@ -48,5 +48,19 @@ function readableForeground(color: string): string {
   });
   const luminance =
     0.2126 * linearChannels[0] + 0.7152 * linearChannels[1] + 0.0722 * linearChannels[2];
-  return luminance > 0.55 ? '#2C2416' : '#FAF8F5';
+  const contrast = (foreground: string): number => {
+    const foregroundHex = foreground.slice(1);
+    const foregroundChannels = [0, 2, 4].map(
+      (offset) => Number.parseInt(foregroundHex.slice(offset, offset + 2), 16) / 255,
+    );
+    const foregroundLinear = foregroundChannels.map((channel) =>
+      channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+    );
+    const foregroundLuminance =
+      0.2126 * foregroundLinear[0] + 0.7152 * foregroundLinear[1] + 0.0722 * foregroundLinear[2];
+    const lighter = Math.max(luminance, foregroundLuminance);
+    const darker = Math.min(luminance, foregroundLuminance);
+    return (lighter + 0.05) / (darker + 0.05);
+  };
+  return contrast('#2C2416') >= contrast('#FAF8F5') ? '#2C2416' : '#FAF8F5';
 }

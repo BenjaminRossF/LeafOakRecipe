@@ -23,6 +23,7 @@ import {
   LucideX,
 } from '@lucide/angular';
 import { ApiErrorResponse } from '@app/core/api/api-error';
+import { RecipeListBookManagement } from './recipe-list-book-management';
 
 const PAGE_SIZE = 20;
 
@@ -32,6 +33,7 @@ const PAGE_SIZE = 20;
   imports: [
     RouterLink,
     RecipeCard,
+    RecipeListBookManagement,
     LucideLoaderCircle,
     LucideLogIn,
     LucidePlus,

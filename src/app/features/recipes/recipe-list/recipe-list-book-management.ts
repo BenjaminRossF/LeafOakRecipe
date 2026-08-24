@@ -1,0 +1,89 @@
+import { Component, OnInit, inject, output, signal } from '@angular/core';
+import { BOOK_API, BookApi } from '@app/core/api/book-api';
+import { BookCatalogService } from '@app/core/books/book-catalog.service';
+import { Book } from '@app/core/models/book';
+import { BookModal, BookModalMode, BookModalValue } from '@shared/ui/book-modal/book-modal';
+import { BookBadge } from '@shared/ui/book-badge/book-badge';
+import { LucideLoaderCircle, LucidePencil, LucidePlus, LucideTrash2 } from '@lucide/angular';
+
+@Component({
+  selector: 'app-recipe-list-book-management',
+  imports: [BookModal, BookBadge, LucideLoaderCircle, LucidePencil, LucidePlus, LucideTrash2],
+  templateUrl: './recipe-list-book-management.html',
+})
+export class RecipeListBookManagement implements OnInit {
+  private readonly api = inject<BookApi>(BOOK_API);
+  readonly catalog = inject(BookCatalogService);
+  readonly created = output<Book>();
+  readonly updated = output<Book>();
+  readonly deleted = output<Book>();
+  readonly modalOpen = signal(false);
+  readonly modalMode = signal<BookModalMode>('create');
+  readonly editingBook = signal<Book | null>(null);
+  readonly pendingId = signal<string | null>(null);
+  readonly error = signal<string | null>(null);
+
+  ngOnInit(): void {
+    void this.catalog.loadFirstPage();
+  }
+
+  openCreate(): void {
+    this.error.set(null);
+    this.editingBook.set(null);
+    this.modalMode.set('create');
+    this.modalOpen.set(true);
+  }
+
+  openEdit(book: Book): void {
+    this.error.set(null);
+    this.editingBook.set(book);
+    this.modalMode.set('edit');
+    this.modalOpen.set(true);
+  }
+
+  closeModal(): void {
+    this.modalOpen.set(false);
+  }
+
+  async save(value: BookModalValue): Promise<void> {
+    if (this.pendingId()) return;
+    const book = this.editingBook();
+    this.pendingId.set(book?.id ?? 'new');
+    this.error.set(null);
+    try {
+      const saved = book
+        ? await this.api.updateBook(book.id, value)
+        : await this.api.createBook(value);
+      if (book) this.updated.emit(saved);
+      else this.created.emit(saved);
+      this.modalOpen.set(false);
+      await this.catalog.refresh();
+    } catch {
+      this.error.set(book ? "Couldn't update the book." : "Couldn't create the book.");
+    } finally {
+      this.pendingId.set(null);
+    }
+  }
+
+  async delete(book: Book): Promise<void> {
+    if (this.pendingId()) return;
+    this.pendingId.set(book.id);
+    this.error.set(null);
+    try {
+      const deleted = await this.api.deleteBook(book.id);
+      this.deleted.emit(deleted);
+      this.catalog.invalidate(book.id);
+    } catch {
+      this.error.set("Couldn't delete the book.");
+    } finally {
+      this.pendingId.set(null);
+    }
+  }
+
+  initialValue(): BookModalValue {
+    const book = this.editingBook();
+    return book
+      ? { bookName: book.bookName, icon: book.icon, color: book.color }
+      : { bookName: '', icon: 'Utensils', color: '#3F5C45' };
+  }
+}

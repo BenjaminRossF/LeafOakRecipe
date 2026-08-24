@@ -9,6 +9,8 @@ import {
 } from '@lucide/angular';
 import { Book } from '@app/core/models/book';
 
+let pickerInstance = 0;
+
 @Component({
   selector: 'app-book-picker',
   imports: [
@@ -41,9 +43,18 @@ export class BookPicker implements OnDestroy {
   readonly retry = output<void>();
   readonly createIntent = output<void>();
   readonly expanded = signal(false);
+  readonly panelId = `book-picker-panel-${++pickerInstance}`;
   @ViewChild('panel') private panel?: ElementRef<HTMLElement>;
   @ViewChild('trigger') private trigger?: ElementRef<HTMLButtonElement>;
   private previouslyFocused: HTMLElement | null = null;
+
+  private focusFirstControl(): void {
+    const panel = document.getElementById(this.panelId);
+    const selector = this.books().length
+      ? 'input[type="checkbox"]'
+      : '[data-test="book-picker-create"]';
+    panel?.querySelector<HTMLElement>(selector)?.focus();
+  }
 
   toggle(): void {
     if (this.expanded()) this.close();
@@ -51,9 +62,7 @@ export class BookPicker implements OnDestroy {
       this.previouslyFocused =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       this.expanded.set(true);
-      queueMicrotask(() =>
-        this.panel?.nativeElement.querySelector<HTMLElement>('input, button')?.focus(),
-      );
+      setTimeout(() => this.focusFirstControl());
     }
   }
 

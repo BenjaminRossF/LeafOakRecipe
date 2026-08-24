@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { RECIPE_API } from '@app/core/api/recipe-api';
+import { BOOK_API } from '@app/core/api/book-api';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { AuthService } from '@app/core/auth/auth.service';
 import { Recipe } from '@app/core/models/recipe';
@@ -63,6 +64,7 @@ describe('RecipeList', () => {
       login: vi.fn(),
       logout: vi.fn(),
       waitForReady: vi.fn().mockResolvedValue(undefined),
+      onLogout: vi.fn(() => () => undefined),
     };
   }
 
@@ -76,6 +78,7 @@ describe('RecipeList', () => {
         provideRouter([{ path: 'recipes', component: RecipeList }]),
         { provide: AuthService, useValue: auth },
         { provide: RECIPE_API, useValue: { getRecipes, deleteRecipe, undoDeleteRecipe } },
+        { provide: BOOK_API, useValue: { getBooks: vi.fn().mockResolvedValue({ books: [] }) } },
       ],
     }).compileComponents();
   }
@@ -159,7 +162,7 @@ describe('RecipeList', () => {
     await harness.fixture.whenStable();
     const el = harness.fixture.nativeElement as HTMLElement;
     expect(el.textContent).toContain("Couldn't load more recipes.");
-    (el.querySelector('button[title="Retry"], button:not([title])') as HTMLButtonElement)?.click();
+    (el.querySelector('button[title="Retry"]') as HTMLButtonElement)?.click();
     await harness.fixture.whenStable();
     expect(getRecipes).toHaveBeenCalledTimes(2);
   });
@@ -241,6 +244,7 @@ describe('RecipeList', () => {
         ]),
         { provide: AuthService, useValue: auth },
         { provide: RECIPE_API, useValue: { getRecipes } },
+        { provide: BOOK_API, useValue: { getBooks: vi.fn().mockResolvedValue({ books: [] }) } },
       ],
     }).compileComponents();
 
@@ -262,7 +266,7 @@ describe('RecipeList', () => {
     auth.waitForReady.mockClear();
     await harness.navigateByUrl('/recipes', RecipeList);
     await harness.fixture.whenStable();
-    expect(auth.waitForReady).toHaveBeenCalledTimes(1);
+    expect(auth.waitForReady).toHaveBeenCalledTimes(2);
     expect(getRecipes).toHaveBeenCalledTimes(2);
   });
 
@@ -441,6 +445,7 @@ describe('RecipeList', () => {
         ]),
         { provide: AuthService, useValue: auth },
         { provide: RECIPE_API, useValue: { getRecipes } },
+        { provide: BOOK_API, useValue: { getBooks: vi.fn().mockResolvedValue({ books: [] }) } },
       ],
     }).compileComponents();
     const harness = await RouterTestingHarness.create();
