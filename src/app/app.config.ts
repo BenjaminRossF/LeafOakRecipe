@@ -9,6 +9,8 @@ import { RECIPE_API } from './core/api/recipe-api';
 import { USER_API } from './core/api/user-api';
 import { HttpRecipeApi } from './core/api/http-recipe-api';
 import { HttpUserApi } from './core/api/http-user-api';
+import { BOOK_API } from './core/api/book-api';
+import { HttpBookApi } from './core/api/http-book-api';
 import { authInterceptor } from './core/auth/auth.interceptor';
 import { environment } from '@environments/environment';
 
@@ -40,5 +42,6 @@ export const appConfig: ApplicationConfig = {
     provideAuth({ config: authConfig }),
     { provide: RECIPE_API, useClass: HttpRecipeApi },
     { provide: USER_API, useClass: HttpUserApi },
+    { provide: BOOK_API, useClass: HttpBookApi },
   ],
 };

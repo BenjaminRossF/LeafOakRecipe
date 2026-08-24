@@ -1,0 +1,223 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { AuthService } from '@app/core/auth/auth.service';
+import { environment } from '@environments/environment';
+import {
+  normalizeBookColor,
+  normalizeBookName,
+  normalizeBookNameForUniqueness,
+} from '@app/core/models/book';
+import { afterEach, vi } from 'vitest';
+import { HttpBookApi } from './http-book-api';
+
+const API_URL = environment.apiUrl;
+const book = {
+  id: 'book-1',
+  userId: 'user-1',
+  bookName: 'Weeknight meals',
+  normalizedBookName: 'weeknight meals',
+  icon: 'Utensils',
+  color: '#3F5C45',
+  status: 'ACTIVE' as const,
+};
+const recipe = {
+  id: 'recipe-1',
+  userId: 'user-1',
+  title: 'Toast',
+  portion_number: 1,
+  ingredients: [],
+  steps: [],
+  status: 'ACTIVE' as const,
+};
+const settle = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
+describe('HttpBookApi', () => {
+  let api: HttpBookApi;
+  let http: HttpTestingController;
+  let auth: {
+    waitForReady: ReturnType<typeof vi.fn>;
+    refreshToken: ReturnType<typeof vi.fn>;
+  };
+
+  beforeEach(() => {
+    auth = {
+      waitForReady: vi.fn().mockResolvedValue(undefined),
+      refreshToken: vi.fn(),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        HttpBookApi,
+        { provide: AuthService, useValue: auth },
+      ],
+    });
+    api = TestBed.inject(HttpBookApi);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(async () => {
+    http?.verify();
+    await TestBed.resetTestingModule();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('gets a paginated book collection with encoded cursor', async () => {
+    const result = api.getBooks(10, 'cursor+/=');
+    await settle();
+    const request = http.expectOne(`${API_URL}/books?limit=10&cursor=cursor%2B%2F%3D`);
+    expect(request.request.method).toBe('GET');
+    request.flush({ books: [book], cursor: 'next' });
+    await expect(result).resolves.toEqual({ books: [book], cursor: 'next' });
+  });
+
+  it('gets a book directly and propagates not-found errors', async () => {
+    const result = api.getBookById('book-1');
+    await settle();
+    http.expectOne(`${API_URL}/books/book-1`).flush(book);
+    await expect(result).resolves.toEqual(book);
+
+    const missing = api.getBookById('missing');
+    await settle();
+    http
+      .expectOne(`${API_URL}/books/missing`)
+      .flush({ error: 'Book not found' }, { status: 404, statusText: 'Not found' });
+    await expect(missing).rejects.toMatchObject({ status: 404, body: { error: 'Book not found' } });
+  });
+
+  it('sends create and patch bodies exactly as supplied', async () => {
+    const created = api.createBook({ bookName: 'Meals', icon: 'Soup', color: '#AABBCC' });
+    await settle();
+    const createRequest = http.expectOne(`${API_URL}/books`);
+    expect(createRequest.request.method).toBe('POST');
+    expect(createRequest.request.body).toEqual({
+      bookName: 'Meals',
+      icon: 'Soup',
+      color: '#AABBCC',
+    });
+    createRequest.flush(book, { status: 201, statusText: 'Created' });
+    await expect(created).resolves.toEqual(book);
+
+    const updated = api.updateBook('book-1', { color: '#FFFFFF' });
+    await settle();
+    const patchRequest = http.expectOne(`${API_URL}/books/book-1`);
+    expect(patchRequest.request.method).toBe('PATCH');
+    expect(patchRequest.request.body).toEqual({ color: '#FFFFFF' });
+    patchRequest.flush(book);
+    await expect(updated).resolves.toEqual(book);
+  });
+
+  it('sends bodyless lifecycle, attach, and detach requests', async () => {
+    const deleted = api.deleteBook('book-1');
+    await settle();
+    const deleteRequest = http.expectOne(`${API_URL}/books/book-1`);
+    expect(deleteRequest.request.method).toBe('DELETE');
+    expect(deleteRequest.request.body).toBeNull();
+    deleteRequest.flush({ ...book, status: 'PENDING_DELETE', undoUntil: 1, ttl: 2 });
+    await expect(deleted).resolves.toMatchObject({
+      status: 'PENDING_DELETE',
+      undoUntil: 1,
+      ttl: 2,
+    });
+
+    const undone = api.undoDeleteBook('book-1');
+    await settle();
+    const undoRequest = http.expectOne(`${API_URL}/books/book-1/undo-delete`);
+    expect(undoRequest.request.method).toBe('POST');
+    expect(undoRequest.request.body).toBeNull();
+    undoRequest.flush(book);
+    await expect(undone).resolves.toEqual(book);
+
+    const attached = api.attachBook('recipe-1', 'book-1');
+    await settle();
+    const attachRequest = http.expectOne(`${API_URL}/recipes/recipe-1/books/book-1`);
+    expect(attachRequest.request.method).toBe('POST');
+    expect(attachRequest.request.body).toBeNull();
+    attachRequest.flush({ userId: 'user-1', recipeId: 'recipe-1', bookId: 'book-1' });
+    await expect(attached).resolves.toEqual({
+      userId: 'user-1',
+      recipeId: 'recipe-1',
+      bookId: 'book-1',
+    });
+
+    const detached = api.detachBook('recipe-1', 'book-1');
+    await settle();
+    const detachRequest = http.expectOne(`${API_URL}/recipes/recipe-1/books/book-1`);
+    expect(detachRequest.request.method).toBe('DELETE');
+    expect(detachRequest.request.body).toBeNull();
+    detachRequest.flush({});
+    await expect(detached).resolves.toBeUndefined();
+  });
+
+  it('gets relationship pages with direct resource arrays', async () => {
+    const books = api.getRecipeBooks('recipe-1', 5, 'next page');
+    await settle();
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1/books?limit=5&cursor=next%20page`)
+      .flush({ books: [book] });
+    await expect(books).resolves.toEqual({ books: [book] });
+
+    const recipes = api.getBookRecipes('book-1');
+    await settle();
+    http
+      .expectOne(`${API_URL}/books/book-1/recipes?limit=20`)
+      .flush({ recipes: [recipe], cursor: 'more' });
+    await expect(recipes).resolves.toEqual({ recipes: [recipe], cursor: 'more' });
+  });
+
+  it('waits for auth readiness, supports cancellation, and retries one 401', async () => {
+    let ready!: () => void;
+    auth.waitForReady.mockImplementation(() => new Promise<void>((resolve) => (ready = resolve)));
+    const result = api.getBookById('book-1');
+    http.expectNone(`${API_URL}/books/book-1`);
+    ready();
+    await settle();
+    auth.refreshToken.mockResolvedValue(true);
+    http
+      .expectOne(`${API_URL}/books/book-1`)
+      .flush({ message: 'Unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    const retry = http.expectOne(`${API_URL}/books/book-1`);
+    retry.flush(book);
+    await expect(result).resolves.toEqual(book);
+    expect(auth.refreshToken).toHaveBeenCalledOnce();
+
+    auth.waitForReady.mockResolvedValue(undefined);
+    const controller = new AbortController();
+    const cancelled = api.getBookById('book-1', controller.signal);
+    await settle();
+    const request = http.expectOne(`${API_URL}/books/book-1`);
+    controller.abort();
+    await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+    expect(request.cancelled).toBe(true);
+  });
+
+  it.each([400, 404, 409])('preserves API status %s', async (status) => {
+    const result = api.deleteBook('book-1');
+    await settle();
+    http
+      .expectOne(`${API_URL}/books/book-1`)
+      .flush({ error: 'API failure' }, { status, statusText: 'API error' });
+    await expect(result).rejects.toMatchObject({ status, body: { error: 'API failure' } });
+    expect(auth.refreshToken).not.toHaveBeenCalled();
+  });
+});
+
+describe('book normalization', () => {
+  it('trims and caps names at 256 characters', () => {
+    expect(normalizeBookName(`  ${'a'.repeat(300)}  `)).toBe('a'.repeat(256));
+  });
+
+  it('normalizes Unicode duplicates consistently', () => {
+    expect(normalizeBookNameForUniqueness('  Crème Brûlée  ')).toBe('creme brulee');
+    expect(normalizeBookNameForUniqueness('CREME BRULEE')).toBe('creme brulee');
+  });
+
+  it('returns uppercase canonical hex and rejects invalid or empty colors', () => {
+    expect(normalizeBookColor('#a1b2c3')).toBe('#A1B2C3');
+    expect(normalizeBookColor('#abcd')).toBeNull();
+    expect(normalizeBookColor('')).toBeNull();
+  });
+});
