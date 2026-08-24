@@ -1,0 +1,44 @@
+<a
+  [routerLink]="['/recipes']"
+  [queryParams]="{ bookId: book().id }"
+  [style.--book-color]="book().color"
+  [style.--book-foreground]="foreground()"
+  [attr.title]="book().bookName"
+  [attr.aria-label]="'Filter recipes by ' + book().bookName"
+  data-test="book-badge"
+  class="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-[color:var(--book-color)] bg-[color:var(--book-color)] px-3 py-2 text-sm font-semibold text-[color:var(--book-foreground)] outline-2 outline-offset-2 outline-transparent transition focus-visible:outline-leaf/50"
+>
+  @switch (book().icon) {
+    @case ('Wine') {
+      <svg lucideWine aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+    @case ('Martini') {
+      <svg lucideMartini aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+    @case ('Utensils') {
+      <svg lucideUtensils aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+    @case ('Salad') {
+      <svg lucideSalad aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+    @case ('CakeSlice') {
+      <svg lucideCakeSlice aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+    @case ('Croissant') {
+      <svg lucideCroissant aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+    @case ('Soup') {
+      <svg lucideSoup aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+    @case ('GitFork') {
+      <svg lucideGitFork aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+    @case ('IceCreamBowl') {
+      <svg lucideIceCreamBowl aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+    @default {
+      <svg lucideCookie aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    }
+  }
+  <span class="min-w-0 break-words">{{ book().bookName }}</span>
+</a>

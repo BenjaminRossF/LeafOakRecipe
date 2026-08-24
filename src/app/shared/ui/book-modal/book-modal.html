@@ -1,0 +1,163 @@
+@if (open()) {
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
+    data-test="book-modal-backdrop"
+  >
+    <section
+      #dialog
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="book-modal-title"
+      aria-describedby="book-modal-description"
+      [attr.aria-busy]="busy()"
+      (keydown)="onDialogKeydown($event)"
+      class="max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-sage/40 bg-surface p-5 shadow-2xl sm:p-7"
+      data-test="book-modal"
+    >
+      <header class="flex items-start justify-between gap-4">
+        <div>
+          <h2 id="book-modal-title" class="font-display text-xl font-semibold text-ink">
+            {{ mode() === 'create' ? 'Create a book' : 'Edit book' }}
+          </h2>
+          <p id="book-modal-description" class="mt-1 text-sm text-ink-muted">
+            Organize recipes with a named shelf.
+          </p>
+        </div>
+        <button
+          type="button"
+          (click)="cancelled.emit()"
+          aria-label="Close"
+          data-test="book-modal-close"
+          class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-2xl text-ink-muted hover:bg-cream-deep focus-visible:outline-leaf/50"
+        >
+          &times;
+        </button>
+      </header>
+
+      <form class="mt-6 space-y-6" (submit)="onSubmit(); $event.preventDefault()" novalidate>
+        <div>
+          <label for="book-name" class="text-sm font-semibold text-ink">Name</label>
+          <input
+            #nameInput
+            id="book-name"
+            type="text"
+            autocomplete="off"
+            [formField]="bookForm.bookName"
+            class="mt-2 min-h-11 w-full rounded-lg border border-sage bg-surface px-3 text-base text-ink focus:border-leaf"
+          />
+          @if (bookForm.bookName().touched() && bookForm.bookName().errors().length) {
+            <p class="mt-1 text-sm text-danger">{{ bookForm.bookName().errors()[0].message }}</p>
+          }
+        </div>
+
+        <fieldset>
+          <legend class="text-sm font-semibold text-ink">Icon</legend>
+          <div class="mt-2 grid grid-cols-5 gap-2" role="radiogroup" aria-label="Book icon">
+            @for (icon of icons; track icon) {
+              <label
+                class="flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-sage/60 has-[:checked]:border-moss has-[:checked]:bg-cream-deep"
+              >
+                <input
+                  type="radio"
+                  [value]="icon"
+                  [formField]="bookForm.icon"
+                  class="sr-only"
+                  [attr.aria-label]="iconLabel(icon)"
+                />
+                @switch (icon) {
+                  @case ('Wine') {
+                    <svg lucideWine aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                  @case ('Martini') {
+                    <svg lucideMartini aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                  @case ('Utensils') {
+                    <svg lucideUtensils aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                  @case ('Salad') {
+                    <svg lucideSalad aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                  @case ('CakeSlice') {
+                    <svg lucideCakeSlice aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                  @case ('Croissant') {
+                    <svg lucideCroissant aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                  @case ('Soup') {
+                    <svg lucideSoup aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                  @case ('GitFork') {
+                    <svg lucideGitFork aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                  @case ('IceCreamBowl') {
+                    <svg lucideIceCreamBowl aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                  @default {
+                    <svg lucideCookie aria-hidden="true" class="h-5 w-5"></svg>
+                  }
+                }
+              </label>
+            }
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend class="text-sm font-semibold text-ink">Color</legend>
+          <div class="mt-2 grid grid-cols-5 gap-2" role="radiogroup" aria-label="Book color">
+            @for (color of colors; track color[1]) {
+              <label
+                class="flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-sage/60"
+              >
+                <input
+                  type="radio"
+                  [value]="color[1]"
+                  [formField]="bookForm.color"
+                  class="sr-only"
+                  [attr.aria-label]="color[0]"
+                />
+                <span
+                  class="h-7 w-7 rounded-full border border-ink/20"
+                  [style.background-color]="color[1]"
+                ></span>
+              </label>
+            }
+          </div>
+          <label
+            for="custom-book-color"
+            class="mt-3 flex min-h-11 items-center gap-3 text-sm text-ink"
+          >
+            Custom color
+            <input
+              id="custom-book-color"
+              type="color"
+              [value]="model().color"
+              (input)="setCustomColor($event)"
+              aria-label="Custom book color"
+              class="h-11 w-14 cursor-pointer rounded border border-sage"
+            />
+          </label>
+        </fieldset>
+
+        <div aria-live="polite" aria-atomic="true" class="min-h-6" data-test="book-modal-status">
+          @if (error(); as message) {
+            <p role="alert" class="text-sm text-danger">{{ message }}</p>
+          }
+        </div>
+        <div class="flex items-center justify-between gap-3">
+          <span
+            class="rounded-full px-3 py-2 text-sm font-semibold text-ink"
+            [style.background-color]="model().color"
+            >{{ model().bookName || 'Book preview' }}</span
+          >
+          <button
+            type="submit"
+            [disabled]="busy()"
+            class="inline-flex min-h-11 items-center rounded-lg bg-moss px-5 text-sm font-semibold text-cream hover:bg-moss-deep disabled:cursor-wait disabled:opacity-50"
+          >
+            {{ busy() ? 'Saving...' : 'Save book' }}
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+}
