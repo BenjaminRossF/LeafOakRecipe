@@ -184,7 +184,12 @@ export default class RecipeDetail {
     }
 
     try {
-      await this.deletionCoordinator.delete(id);
+      await this.deletionCoordinator.delete({
+        kind: 'recipe',
+        id,
+        title,
+        request: () => this.api.deleteRecipe(id),
+      });
       if (!this.isCurrentOperation(id, operation)) return;
       await this.router.navigate(['/recipes']);
     } catch (error) {

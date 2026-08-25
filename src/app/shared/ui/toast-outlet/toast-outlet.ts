@@ -36,6 +36,8 @@ export class ToastOutlet {
       (this.host.nativeElement as HTMLElement);
     const target =
       root.querySelector<HTMLElement>('[data-test="restored-recipe-link"]') ??
+      root.querySelector<HTMLElement>('[data-test="book-management-control"]') ??
+      root.querySelector<HTMLElement>('[data-test="books-heading"]') ??
       root.querySelector<HTMLElement>('[data-test="recipes-heading"]') ??
       root.querySelector<HTMLInputElement>('#recipe-search') ??
       root.querySelector<HTMLElement>('#main-content');

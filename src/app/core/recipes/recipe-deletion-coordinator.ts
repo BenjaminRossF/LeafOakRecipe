@@ -1,16 +1,36 @@
-import { Service, DestroyRef, effect, inject, signal } from '@angular/core';
-import { RECIPE_API } from '@app/core/api/recipe-api';
+import { DestroyRef, Service, effect, inject, signal } from '@angular/core';
 import { AuthService } from '@app/core/auth/auth.service';
+import { BOOK_API, BookApi } from '@app/core/api/book-api';
+import { RECIPE_API, RecipeApi } from '@app/core/api/recipe-api';
+import { Book } from '@app/core/models/book';
 import { Recipe } from '@app/core/models/recipe';
 import { ToastService } from '@app/core/toast/toast.service';
+
+export type ResourceKind = 'recipe' | 'book';
+export type DeletableResource = Recipe | Book;
+
+export interface DeletionOperation<T extends DeletableResource = DeletableResource> {
+  readonly kind: ResourceKind;
+  readonly id: string;
+  readonly title: string;
+  readonly request: () => Promise<T>;
+}
+
+export interface UndoOperation<T extends DeletableResource = DeletableResource> {
+  readonly kind: ResourceKind;
+  readonly id: string;
+  readonly request: () => Promise<T>;
+}
 
 export interface RestorationEvent {
   readonly id: string;
   readonly operationId: string;
-  readonly recipe: Recipe;
+  readonly kind: ResourceKind;
+  readonly resource: DeletableResource;
 }
 
 interface UndoDescriptor {
+  readonly kind: ResourceKind;
   readonly id: string;
   readonly title: string;
   readonly operationId: string;
@@ -22,19 +42,20 @@ export class RecipeDeletionCancelledError extends Error {
   readonly code = 'CANCELLED';
 
   constructor() {
-    super('Recipe deletion operation was cancelled.');
+    super('Deletion operation was cancelled.');
     this.name = 'RecipeDeletionCancelledError';
   }
 }
 
 @Service()
 export class RecipeDeletionCoordinator {
-  private readonly api = inject(RECIPE_API);
+  private readonly recipeApi = inject<RecipeApi>(RECIPE_API);
+  private readonly bookApi = inject<BookApi>(BOOK_API);
   private readonly auth = inject(AuthService);
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly descriptors = new Map<string, UndoDescriptor>();
-  private readonly deleteRequests = new Map<string, Promise<Recipe>>();
+  private readonly deleteRequests = new Map<string, Promise<DeletableResource>>();
   private readonly restorationListeners = new Set<(event: RestorationEvent) => void>();
   private authGeneration = 0;
   private previousUserId: string | null = this.auth.userId();
@@ -48,90 +69,107 @@ export class RecipeDeletionCoordinator {
       const changedIdentity =
         this.previousUserId !== null && userId !== null && userId !== this.previousUserId;
       this.previousUserId = userId;
-      // A subject change is a new session even when the OIDC state remains true.
-      if (!this.auth.isAuthenticated() || !userId || changedIdentity) {
-        this.invalidate();
-      }
+      if (!this.auth.isAuthenticated() || !userId || changedIdentity) this.invalidate();
     });
   }
 
-  delete(id: string): Promise<Recipe> {
+  delete<T extends DeletableResource>(operation: DeletionOperation<T>): Promise<T> {
     if (!this.auth.isAuthenticated()) throw new Error('Not authenticated');
-    const existing = this.deleteRequests.get(id);
-    if (existing) return existing;
-    let request!: Promise<Recipe>;
-    request = this.performDelete(id, () => this.deleteRequests.get(id) === request);
-    this.deleteRequests.set(id, request);
+    const key = this.key(operation.kind, operation.id);
+    const existing = this.deleteRequests.get(key);
+    if (existing) return existing as Promise<T>;
+    let request!: Promise<T>;
+    request = this.performDelete(operation, () => this.deleteRequests.get(key) === request);
+    this.deleteRequests.set(key, request);
     return request;
   }
 
-  private async performDelete(id: string, isCurrent: () => boolean): Promise<Recipe> {
+  private async performDelete<T extends DeletableResource>(
+    operation: DeletionOperation<T>,
+    isCurrent: () => boolean,
+  ): Promise<T> {
     const generation = this.authGeneration;
     const userId = this.auth.userId();
-    let recipe: Recipe;
+    let resource: T;
     try {
-      recipe = await this.api.deleteRecipe(id);
+      resource = await operation.request();
     } catch (error) {
       if (!isCurrent() || !this.sessionMatches(generation, userId)) {
         this.invalidate();
         throw new RecipeDeletionCancelledError();
       }
-      if (isCurrent()) this.deleteRequests.delete(id);
+      if (isCurrent()) this.deleteRequests.delete(this.key(operation.kind, operation.id));
       throw error;
     }
     if (!isCurrent() || !this.sessionMatches(generation, userId)) {
       this.invalidate();
       throw new RecipeDeletionCancelledError();
     }
-    if (isCurrent()) this.deleteRequests.delete(id);
+    if (isCurrent()) this.deleteRequests.delete(this.key(operation.kind, operation.id));
 
     const descriptor: UndoDescriptor = Object.freeze({
-      id,
-      title: recipe.title,
+      kind: operation.kind,
+      id: operation.id,
+      title: operation.title,
       operationId: crypto.randomUUID(),
       generation,
       userId: userId!,
     });
-    this.descriptors.set(id, descriptor);
+    this.descriptors.set(this.key(operation.kind, operation.id), descriptor);
     this.toast.show(`“${descriptor.title}” was deleted.`, {
       label: 'Undo',
-      callback: () => void this.undoDescriptor(descriptor).catch(() => undefined),
+      callback: () =>
+        void this.undoDescriptor(
+          { kind: descriptor.kind, id: descriptor.id, request: () => this.undoRequest(descriptor) },
+          descriptor,
+        ).catch(() => undefined),
       onInvalidated: () => {
-        if (this.descriptors.get(descriptor.id) === descriptor)
-          this.descriptors.delete(descriptor.id);
+        const key = this.key(descriptor.kind, descriptor.id);
+        if (this.descriptors.get(key) === descriptor) this.descriptors.delete(key);
       },
     });
-    return recipe;
+    return resource;
   }
 
-  async undo(id: string): Promise<Recipe> {
-    const descriptor = this.descriptors.get(id);
-    return this.undoDescriptor(descriptor);
+  async undo<T extends DeletableResource>(operation: UndoOperation<T>): Promise<T> {
+    const descriptor = this.descriptors.get(this.key(operation.kind, operation.id));
+    return this.undoDescriptor(operation, descriptor);
   }
 
-  private async undoDescriptor(descriptor: UndoDescriptor | undefined): Promise<Recipe> {
+  private async undoDescriptor<T extends DeletableResource>(
+    operation: UndoOperation<T>,
+    descriptor: UndoDescriptor | undefined,
+  ): Promise<T> {
+    const key = this.key(operation.kind, operation.id);
     if (
       !descriptor ||
-      this.descriptors.get(descriptor.id) !== descriptor ||
+      descriptor.kind !== operation.kind ||
+      descriptor.id !== operation.id ||
+      this.descriptors.get(key) !== descriptor ||
       descriptor.generation !== this.authGeneration ||
       descriptor.userId !== this.auth.userId() ||
       !this.auth.isAuthenticated()
     ) {
       throw new Error('Undo is no longer available');
     }
-    this.descriptors.delete(descriptor.id);
+    this.descriptors.delete(key);
     this.toast.beginPending();
     try {
-      const recipe = await this.api.undoDeleteRecipe(descriptor.id);
+      const resource = await operation.request();
       if (!this.sessionMatches(descriptor.generation, descriptor.userId)) {
         this.invalidate();
         throw new RecipeDeletionCancelledError();
       }
-      const event = { id: descriptor.id, operationId: descriptor.operationId, recipe };
+      const event: RestorationEvent = {
+        id: descriptor.id,
+        operationId: descriptor.operationId,
+        kind: descriptor.kind,
+        resource,
+      };
       this.restoredRecipe.set(event);
       for (const listener of this.restorationListeners) listener(event);
       this.toast.resolveSuccess(`Restored “${descriptor.title}”`);
-      return recipe;
+      return resource;
     } catch (error) {
       if (!this.sessionMatches(descriptor.generation, descriptor.userId)) {
         this.invalidate();
@@ -162,6 +200,16 @@ export class RecipeDeletionCoordinator {
       this.auth.userId() === userId &&
       generation === this.authGeneration
     );
+  }
+
+  private key(kind: ResourceKind, id: string): string {
+    return `${kind}\u0000${id}`;
+  }
+
+  private undoRequest(descriptor: UndoDescriptor): Promise<DeletableResource> {
+    return descriptor.kind === 'recipe'
+      ? this.recipeApi.undoDeleteRecipe(descriptor.id)
+      : this.bookApi.undoDeleteBook(descriptor.id);
   }
 
   consumeRestoration(operationId: string): RestorationEvent | null {

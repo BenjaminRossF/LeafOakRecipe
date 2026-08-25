@@ -49,6 +49,13 @@ export class BookCatalogService {
     return this.booksById.get(id);
   }
 
+  reconcile(book: Book): void {
+    this.generation++;
+    if (book.status === 'ACTIVE') this.booksById.set(book.id, book);
+    else this.booksById.delete(book.id);
+    this.books.set([...this.booksById.values()].filter((item) => item.status === 'ACTIVE'));
+  }
+
   async getBookById(id: string): Promise<Book | undefined> {
     const cached = this.getCachedBookById(id);
     if (cached) return cached;

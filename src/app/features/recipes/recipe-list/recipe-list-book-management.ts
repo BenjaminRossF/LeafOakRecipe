@@ -1,7 +1,8 @@
-import { Component, OnInit, inject, output, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, input, output, signal } from '@angular/core';
 import { BOOK_API, BookApi } from '@app/core/api/book-api';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
 import { Book } from '@app/core/models/book';
+import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
 import { BookModal, BookModalMode, BookModalValue } from '@shared/ui/book-modal/book-modal';
 import { BookBadge } from '@shared/ui/book-badge/book-badge';
 import { LucideLoaderCircle, LucidePencil, LucidePlus, LucideTrash2 } from '@lucide/angular';
@@ -13,18 +14,34 @@ import { LucideLoaderCircle, LucidePencil, LucidePlus, LucideTrash2 } from '@luc
 })
 export class RecipeListBookManagement implements OnInit {
   private readonly api = inject<BookApi>(BOOK_API);
+  private readonly deletionCoordinator = inject(RecipeDeletionCoordinator);
+  private readonly destroyRef = inject(DestroyRef);
   readonly catalog = inject(BookCatalogService);
+  readonly selectedBookId = input<string | null>(null);
   readonly created = output<Book>();
   readonly updated = output<Book>();
   readonly deleted = output<Book>();
+  readonly bookFilterCleared = output<void>();
+  readonly recipesReloadRequested = output<void>();
   readonly modalOpen = signal(false);
   readonly modalMode = signal<BookModalMode>('create');
   readonly editingBook = signal<Book | null>(null);
   readonly pendingId = signal<string | null>(null);
   readonly error = signal<string | null>(null);
+  readonly announcement = signal('');
 
   ngOnInit(): void {
     void this.catalog.loadFirstPage();
+    const removeRestorationListener = this.deletionCoordinator.onRestoration((event) => {
+      if (event.kind !== 'book') return;
+      const book = event.resource as Book;
+      if (book.status === 'ACTIVE') this.catalog.reconcile(book);
+    });
+    this.destroyRef.onDestroy(removeRestorationListener);
+
+    const restored = this.deletionCoordinator.restoredRecipe();
+    if (restored?.kind === 'book' && restored.resource.status === 'ACTIVE')
+      this.catalog.reconcile(restored.resource as Book);
   }
 
   openCreate(): void {
@@ -70,9 +87,19 @@ export class RecipeListBookManagement implements OnInit {
     this.pendingId.set(book.id);
     this.error.set(null);
     try {
-      const deleted = await this.api.deleteBook(book.id);
+      const deleted = await this.deletionCoordinator.delete({
+        kind: 'book',
+        id: book.id,
+        title: book.bookName,
+        request: () => this.api.deleteBook(book.id),
+      });
       this.deleted.emit(deleted);
       this.catalog.invalidate(book.id);
+      if (this.selectedBookId() === book.id) {
+        this.announcement.set(`${book.bookName} was deleted. Showing all recipes.`);
+        this.bookFilterCleared.emit();
+        this.recipesReloadRequested.emit();
+      }
     } catch {
       this.error.set("Couldn't delete the book.");
     } finally {

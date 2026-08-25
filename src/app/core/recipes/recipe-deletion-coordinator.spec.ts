@@ -1,7 +1,9 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { RECIPE_API } from '@app/core/api/recipe-api';
+import { BOOK_API } from '@app/core/api/book-api';
 import { AuthService } from '@app/core/auth/auth.service';
+import { Book } from '@app/core/models/book';
 import { Recipe } from '@app/core/models/recipe';
 import { ToastService } from '@app/core/toast/toast.service';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,6 +21,15 @@ const recipe: Recipe = {
   steps: [],
   status: 'PENDING_DELETE',
 };
+const book: Book = {
+  id: 'r1',
+  userId: 'u1',
+  bookName: 'Supper shelf',
+  normalizedBookName: 'supper shelf',
+  icon: 'Soup',
+  color: '#3F5C45',
+  status: 'PENDING_DELETE',
+};
 
 describe('RecipeDeletionCoordinator', () => {
   let auth: {
@@ -27,7 +38,12 @@ describe('RecipeDeletionCoordinator', () => {
     onLogout: (listener: () => void) => () => void;
   };
   let logout!: () => void;
-  let api: { deleteRecipe: ReturnType<typeof vi.fn>; undoDeleteRecipe: ReturnType<typeof vi.fn> };
+  let api: {
+    deleteRecipe: ReturnType<typeof vi.fn>;
+    undoDeleteRecipe: ReturnType<typeof vi.fn>;
+    deleteBook: ReturnType<typeof vi.fn>;
+    undoDeleteBook: ReturnType<typeof vi.fn>;
+  };
   let toast: {
     show: ReturnType<typeof vi.fn>;
     beginPending: ReturnType<typeof vi.fn>;
@@ -45,6 +61,8 @@ describe('RecipeDeletionCoordinator', () => {
     api = {
       deleteRecipe: vi.fn().mockResolvedValue(recipe),
       undoDeleteRecipe: vi.fn().mockResolvedValue({ ...recipe, status: 'ACTIVE' }),
+      deleteBook: vi.fn().mockResolvedValue(book),
+      undoDeleteBook: vi.fn().mockResolvedValue({ ...book, status: 'ACTIVE' }),
     };
     toast = {
       show: vi.fn(),
@@ -57,10 +75,25 @@ describe('RecipeDeletionCoordinator', () => {
       providers: [
         { provide: AuthService, useValue: auth },
         { provide: RECIPE_API, useValue: api },
+        { provide: BOOK_API, useValue: api },
         { provide: ToastService, useValue: toast },
       ],
     });
   }
+
+  const deleteRecipe = (coordinator: RecipeDeletionCoordinator) =>
+    coordinator.delete({
+      kind: 'recipe',
+      id: recipe.id,
+      title: recipe.title,
+      request: () => (api.deleteRecipe as (id: string) => Promise<Recipe>)(recipe.id),
+    });
+  const undoRecipe = (coordinator: RecipeDeletionCoordinator) =>
+    coordinator.undo({
+      kind: 'recipe',
+      id: recipe.id,
+      request: () => (api.undoDeleteRecipe as (id: string) => Promise<Recipe>)(recipe.id),
+    });
 
   afterEach(async () => {
     try {
@@ -76,7 +109,7 @@ describe('RecipeDeletionCoordinator', () => {
   it('can undo after the originating component is destroyed', async () => {
     setup();
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    await coordinator.delete('r1');
+    await deleteRecipe(coordinator);
     expect(toast.show.mock.calls[0][0]).toBe('“Soup “deluxe”” was deleted.');
     const action = toast.show.mock.calls[0][1];
     action.callback();
@@ -90,7 +123,7 @@ describe('RecipeDeletionCoordinator', () => {
     let resolve!: (value: Recipe) => void;
     api.deleteRecipe.mockReturnValue(new Promise<Recipe>((r) => (resolve = r)));
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    const pending = coordinator.delete('r1');
+    const pending = deleteRecipe(coordinator);
     auth.isAuthenticated.set(false);
     resolve(recipe);
     await expect(pending).rejects.toBeInstanceOf(RecipeDeletionCancelledError);
@@ -102,8 +135,8 @@ describe('RecipeDeletionCoordinator', () => {
     let resolveDelete!: (value: Recipe) => void;
     api.deleteRecipe.mockReturnValue(new Promise<Recipe>((resolve) => (resolveDelete = resolve)));
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    const firstDelete = coordinator.delete('r1');
-    const secondDelete = coordinator.delete('r1');
+    const firstDelete = deleteRecipe(coordinator);
+    const secondDelete = deleteRecipe(coordinator);
     expect(secondDelete).toBe(firstDelete);
     expect(api.deleteRecipe).toHaveBeenCalledOnce();
     resolveDelete(recipe);
@@ -113,9 +146,9 @@ describe('RecipeDeletionCoordinator', () => {
   it('makes a replaced callback inert by operation ID', async () => {
     setup();
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    await coordinator.delete('r1');
+    await deleteRecipe(coordinator);
     const staleCallback = toast.show.mock.calls[0][1].callback;
-    await coordinator.delete('r1');
+    await deleteRecipe(coordinator);
     staleCallback();
     await Promise.resolve();
     expect(api.undoDeleteRecipe).not.toHaveBeenCalled();
@@ -126,10 +159,10 @@ describe('RecipeDeletionCoordinator', () => {
     async (lifecycle) => {
       setup();
       const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-      await coordinator.delete('r1');
+      await deleteRecipe(coordinator);
       const action = toast.show.mock.calls[0][1];
       action.onInvalidated();
-      await expect(coordinator.undo('r1')).rejects.toThrow('Undo is no longer available');
+      await expect(undoRecipe(coordinator)).rejects.toThrow('Undo is no longer available');
       expect(api.undoDeleteRecipe).not.toHaveBeenCalled();
       expect(toast.beginPending).not.toHaveBeenCalled();
       expect(lifecycle).toBeTruthy();
@@ -141,8 +174,8 @@ describe('RecipeDeletionCoordinator', () => {
     let resolveUndo!: (value: Recipe) => void;
     api.undoDeleteRecipe.mockReturnValue(new Promise<Recipe>((resolve) => (resolveUndo = resolve)));
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    await coordinator.delete('r1');
-    const pendingUndo = coordinator.undo('r1');
+    await deleteRecipe(coordinator);
+    const pendingUndo = undoRecipe(coordinator);
     auth.userId.set('u2');
     await Promise.resolve();
     resolveUndo({ ...recipe, status: 'ACTIVE' });
@@ -156,10 +189,10 @@ describe('RecipeDeletionCoordinator', () => {
     let resolveUndo!: (value: Recipe) => void;
     api.undoDeleteRecipe.mockReturnValue(new Promise<Recipe>((resolve) => (resolveUndo = resolve)));
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    await coordinator.delete('r1');
+    await deleteRecipe(coordinator);
 
-    const firstUndo = coordinator.undo('r1');
-    await expect(coordinator.undo('r1')).rejects.toThrow('Undo is no longer available');
+    const firstUndo = undoRecipe(coordinator);
+    await expect(undoRecipe(coordinator)).rejects.toThrow('Undo is no longer available');
     expect(toast.beginPending).toHaveBeenCalledOnce();
     expect(api.undoDeleteRecipe).toHaveBeenCalledOnce();
 
@@ -170,7 +203,7 @@ describe('RecipeDeletionCoordinator', () => {
   it('dismisses a visible toast and invalidates a pending undo synchronously on logout', async () => {
     setup();
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    await coordinator.delete('r1');
+    await deleteRecipe(coordinator);
     logout();
     expect(toast.invalidate).toHaveBeenCalledOnce();
     const staleCallback = toast.show.mock.calls[0][1].callback;
@@ -184,8 +217,8 @@ describe('RecipeDeletionCoordinator', () => {
     let resolveUndo!: (value: Recipe) => void;
     api.undoDeleteRecipe.mockReturnValue(new Promise<Recipe>((resolve) => (resolveUndo = resolve)));
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    await coordinator.delete('r1');
-    const pendingUndo = coordinator.undo('r1');
+    await deleteRecipe(coordinator);
+    const pendingUndo = undoRecipe(coordinator);
     logout();
     resolveUndo({ ...recipe, status: 'ACTIVE' });
     await expect(pendingUndo).rejects.toBeInstanceOf(RecipeDeletionCancelledError);
@@ -198,7 +231,7 @@ describe('RecipeDeletionCoordinator', () => {
     let resolveDelete!: (value: Recipe) => void;
     api.deleteRecipe.mockReturnValue(new Promise<Recipe>((resolve) => (resolveDelete = resolve)));
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    const pendingDelete = coordinator.delete('r1');
+    const pendingDelete = deleteRecipe(coordinator);
     auth.userId.set('u2');
     resolveDelete(recipe);
     await expect(pendingDelete).rejects.toBeInstanceOf(RecipeDeletionCancelledError);
@@ -209,10 +242,39 @@ describe('RecipeDeletionCoordinator', () => {
     setup();
     api.undoDeleteRecipe.mockRejectedValue(new Error('offline'));
     const coordinator = TestBed.inject(RecipeDeletionCoordinator);
-    await coordinator.delete('r1');
+    await deleteRecipe(coordinator);
     const action = toast.show.mock.calls[0][1];
     action.callback();
     await vi.waitFor(() => expect(toast.showError).toHaveBeenCalled());
     expect(coordinator.restoredRecipe()).toBeNull();
+  });
+
+  it('keeps recipe and book operations with the same ID independent', async () => {
+    setup();
+    const coordinator = TestBed.inject(RecipeDeletionCoordinator);
+    await deleteRecipe(coordinator);
+    await coordinator.delete({
+      kind: 'book',
+      id: book.id,
+      title: book.bookName,
+      request: () => (api.deleteBook as (id: string) => Promise<Book>)(book.id),
+    });
+    expect(toast.show).toHaveBeenCalledTimes(2);
+    expect(api.deleteRecipe).toHaveBeenCalledWith('r1');
+    expect(api.deleteBook).toHaveBeenCalledWith('r1');
+  });
+
+  it('uses the book Undo endpoint and publishes a typed restoration event', async () => {
+    setup();
+    const coordinator = TestBed.inject(RecipeDeletionCoordinator);
+    await coordinator.delete({
+      kind: 'book',
+      id: book.id,
+      title: book.bookName,
+      request: () => (api.deleteBook as (id: string) => Promise<Book>)(book.id),
+    });
+    toast.show.mock.calls[0][1].callback();
+    await vi.waitFor(() => expect(api.undoDeleteBook).toHaveBeenCalledWith('r1'));
+    expect(coordinator.restoredRecipe()).toMatchObject({ kind: 'book', resource: { id: 'r1' } });
   });
 });

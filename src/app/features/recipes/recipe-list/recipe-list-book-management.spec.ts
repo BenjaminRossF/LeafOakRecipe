@@ -1,8 +1,10 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { BOOK_API } from '@app/core/api/book-api';
 import { Book } from '@app/core/models/book';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
+import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
 import { RecipeListBookManagement } from './recipe-list-book-management';
 
 const book: Book = {
@@ -29,25 +31,39 @@ describe('RecipeListBookManagement', () => {
       loadFirstPage: vi.fn(),
       refresh: vi.fn().mockResolvedValue(undefined),
       invalidate: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    const deletionCoordinator = {
+      delete: vi.fn(({ request }: { request: () => Promise<Book> }) => request()),
+      onRestoration: vi.fn(() => () => undefined),
+      restoredRecipe: signal(null),
     };
     await TestBed.configureTestingModule({
       imports: [RecipeListBookManagement],
       providers: [
         { provide: BOOK_API, useValue: api },
         { provide: BookCatalogService, useValue: catalog },
+        { provide: RecipeDeletionCoordinator, useValue: deletionCoordinator },
+        provideRouter([]),
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(RecipeListBookManagement);
     const created = vi.fn();
     const updated = vi.fn();
     const deleted = vi.fn();
+    const filterCleared = vi.fn();
+    const reloadRequested = vi.fn();
     fixture.componentInstance.created.subscribe(created);
     fixture.componentInstance.updated.subscribe(updated);
     fixture.componentInstance.deleted.subscribe(deleted);
+    fixture.componentInstance.bookFilterCleared.subscribe(filterCleared);
+    fixture.componentInstance.recipesReloadRequested.subscribe(reloadRequested);
     fixture.componentInstance.openCreate();
     await fixture.componentInstance.save({ bookName: 'Meals', icon: 'Soup', color: '#3F5C45' });
     fixture.componentInstance.openEdit(book);
     await fixture.componentInstance.save({ bookName: 'Dinners', icon: 'Soup', color: '#3F5C45' });
+    fixture.componentRef.setInput('selectedBookId', 'book-1');
+    await fixture.whenStable();
     await fixture.componentInstance.delete(book);
     expect(api.createBook).toHaveBeenCalledOnce();
     expect(api.updateBook).toHaveBeenCalledWith(
@@ -59,5 +75,7 @@ describe('RecipeListBookManagement', () => {
     expect(updated).toHaveBeenCalledWith(expect.objectContaining({ bookName: 'Dinners' }));
     expect(deleted).toHaveBeenCalledWith(expect.objectContaining({ status: 'PENDING_DELETE' }));
     expect(catalog.invalidate).toHaveBeenCalledWith('book-1');
+    expect(filterCleared).toHaveBeenCalledOnce();
+    expect(reloadRequested).toHaveBeenCalledOnce();
   });
 });

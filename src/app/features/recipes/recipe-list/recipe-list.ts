@@ -216,7 +216,12 @@ export default class RecipeList {
     this.tombstones.add(id);
     this.deleteError.set(null);
     try {
-      await this.deletionCoordinator.delete(id);
+      await this.deletionCoordinator.delete({
+        kind: 'recipe',
+        id,
+        title: recipe.title,
+        request: () => this.api.deleteRecipe(id),
+      });
       if (this.destroyed || !this.auth.isAuthenticated() || generation !== this.authGeneration)
         return;
       this.allRecipes.update((recipes) => recipes.filter((item) => item.id !== id));
@@ -249,23 +254,23 @@ export default class RecipeList {
       this.destroyed ||
       !this.auth.isAuthenticated() ||
       !restored ||
-      restored.recipe.status !== 'ACTIVE'
+      restored.kind !== 'recipe' ||
+      restored.resource.status !== 'ACTIVE'
     )
       return;
     this.deletionCoordinator.consumeRestoration(restored.operationId);
-    const hiddenByFilter = !restored.recipe.title
-      .toLowerCase()
-      .includes(this.search().trim().toLowerCase());
+    const recipe = restored.resource as Recipe;
+    const hiddenByFilter = !recipe.title.toLowerCase().includes(this.search().trim().toLowerCase());
     this.restoredRecipeId.set(hiddenByFilter ? null : restored.id);
     this.restorationAnnouncement.set(
       hiddenByFilter
-        ? `${restored.recipe.title} was restored but is hidden by the current search.`
-        : `${restored.recipe.title} was restored.`,
+        ? `${recipe.title} was restored but is hidden by the current search.`
+        : `${recipe.title} was restored.`,
     );
     this.tombstones.delete(restored.id);
     if (this.allRecipes().some((recipe) => recipe.id === restored.id)) {
       this.allRecipes.update((recipes) =>
-        recipes.map((recipe) => (recipe.id === restored.id ? restored.recipe : recipe)),
+        recipes.map((item) => (item.id === restored.id ? recipe : item)),
       );
     } else {
       void this.reloadAfterRestoration();
