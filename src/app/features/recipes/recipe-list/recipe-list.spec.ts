@@ -616,6 +616,38 @@ describe('RecipeList', () => {
     await firstNavigation;
   });
 
+  it('ignores stale A-to-B-to-A transition completions', async () => {
+    const resolvers = new Map<string, Array<(value: Book) => void>>();
+    await setup();
+    getBookById.mockImplementation(
+      (id: string) =>
+        new Promise<Book>((resolve) => {
+          const pending = resolvers.get(id) ?? [];
+          pending.push(resolve);
+          resolvers.set(id, pending);
+        }),
+    );
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    await harness.navigateByUrl('/recipes?bookId=A', RecipeList);
+    await wait(0);
+    await harness.navigateByUrl('/recipes?bookId=B', RecipeList);
+    await wait(0);
+    await harness.navigateByUrl('/recipes?bookId=A', RecipeList);
+    await vi.waitFor(() => expect(resolvers.get('A')).toHaveLength(2));
+
+    resolvers.get('A')?.[1]({ ...book, id: 'A' });
+    await harness.fixture.whenStable();
+    expect(component.bookId()).toBe('A');
+    expect(getBookRecipes).toHaveBeenCalledOnce();
+
+    resolvers.get('A')?.[0]({ ...book, id: 'A' });
+    resolvers.get('B')?.[0]({ ...book, id: 'B' });
+    await harness.fixture.whenStable();
+    expect(getBookRecipes).toHaveBeenCalledOnce();
+  });
+
   it('does not load recipes after logout during book hydration', async () => {
     let resolveBook!: (value: Book) => void;
     await setup();

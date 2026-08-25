@@ -424,7 +424,12 @@ export default class RecipeList {
     }
 
     await this.auth.waitForReady();
-    if (this.destroyed || !this.auth.isAuthenticated() || this.bookId() !== id) {
+    if (
+      this.destroyed ||
+      !this.auth.isAuthenticated() ||
+      this.bookId() !== id ||
+      transitionGeneration !== this.queryTransitionGeneration
+    ) {
       if (transitionGeneration === this.queryTransitionGeneration)
         this.queryTransitionPending = false;
       if (initial) this.completeInitialQueryTransition();
@@ -449,12 +454,12 @@ export default class RecipeList {
         this.bookFilterState.set(book.status === 'PENDING_DELETE' ? 'pending' : 'active');
       }
     } catch {
-      if (this.bookId() === id) this.bookFilterState.set('unavailable');
+      if (this.bookId() === id && transitionGeneration === this.queryTransitionGeneration)
+        this.bookFilterState.set('unavailable');
     } finally {
-      if (this.bookId() === id) {
+      if (this.bookId() === id && transitionGeneration === this.queryTransitionGeneration) {
         this.queryTransitionPending = false;
-        if (initial && transitionGeneration === this.queryTransitionGeneration)
-          this.completeInitialQueryTransition();
+        if (initial) this.completeInitialQueryTransition();
         else if (this.bookFilterState() !== 'unavailable') void this.loadPage();
         this.scheduleQueryFocus();
       }

@@ -42,3 +42,19 @@ Addressed all Task 4 review findings.
 ## Verification
 
 - Focused review suites: 51 passed.
+
+# Task 4 Important Finding Fix
+
+## Status
+
+Fixed stale A-to-B-to-A query transition completion handling.
+
+## Fixes
+
+- Gated transition hydration catch/finally side effects by both `bookId` and transition generation.
+- Prevented stale transitions from clearing pending state, completing the initial gate, scheduling focus, or starting recipe loads.
+- Added an A-to-B-to-A RouterTestingHarness regression test.
+
+## Verification
+
+- Focused recipe-list tests: 34 passed.
