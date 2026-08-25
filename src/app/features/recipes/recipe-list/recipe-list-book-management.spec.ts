@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { ApiErrorResponse } from '@app/core/api/api-error';
 import { BOOK_API } from '@app/core/api/book-api';
 import { Book } from '@app/core/models/book';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
@@ -36,7 +37,7 @@ describe('RecipeListBookManagement', () => {
     const deletionCoordinator = {
       delete: vi.fn(({ request }: { request: () => Promise<Book> }) => request()),
       onRestoration: vi.fn(() => () => undefined),
-      restoredRecipe: signal(null),
+      restoredResource: signal(null),
     };
     await TestBed.configureTestingModule({
       imports: [RecipeListBookManagement],
@@ -77,5 +78,41 @@ describe('RecipeListBookManagement', () => {
     expect(catalog.invalidate).toHaveBeenCalledWith('book-1');
     expect(filterCleared).toHaveBeenCalledOnce();
     expect(reloadRequested).toHaveBeenCalledOnce();
+  });
+
+  it.for([400, 404, 409] as const)('keeps book delete status %s contextual', async (status) => {
+    const api = {
+      deleteBook: vi.fn().mockRejectedValue(new ApiErrorResponse(status, { error: 'failure' })),
+    };
+    const catalog = {
+      books: signal<readonly Book[]>([book]),
+      error: signal<string | null>(null),
+      isLoading: signal(false),
+      loadFirstPage: vi.fn(),
+      refresh: vi.fn().mockResolvedValue(undefined),
+      invalidate: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    const deletionCoordinator = {
+      delete: vi.fn(({ request }: { request: () => Promise<Book> }) => request()),
+      onRestoration: vi.fn(() => () => undefined),
+      restoredResource: signal(null),
+    };
+    await TestBed.configureTestingModule({
+      imports: [RecipeListBookManagement],
+      providers: [
+        { provide: BOOK_API, useValue: api },
+        { provide: BookCatalogService, useValue: catalog },
+        { provide: RecipeDeletionCoordinator, useValue: deletionCoordinator },
+        provideRouter([]),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(RecipeListBookManagement);
+    await fixture.componentInstance.delete(book);
+    const message = fixture.componentInstance.error()!;
+    expect(message).toContain('Meals');
+    expect(message).toContain(
+      status === 400 ? 'request was invalid' : status === 404 ? 'no longer exists' : 'right now',
+    );
   });
 });

@@ -3,6 +3,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { By } from '@angular/platform-browser';
 import { RECIPE_API } from '@app/core/api/recipe-api';
 import { BOOK_API } from '@app/core/api/book-api';
 import { ApiErrorResponse } from '@app/core/api/api-error';
@@ -11,6 +12,7 @@ import { Recipe } from '@app/core/models/recipe';
 import { ToastService } from '@app/core/toast/toast.service';
 import { afterEach } from 'vitest';
 import RecipeList from './recipe-list';
+import { RecipeListBookManagement } from './recipe-list-book-management';
 
 const recipes: Recipe[] = [
   {
@@ -109,6 +111,22 @@ describe('RecipeList', () => {
     auth.isLoading.set(false);
     await harness.fixture.whenStable();
     expect(getRecipes).toHaveBeenCalledTimes(1);
+  });
+
+  it('wires book management filter clearing to query params and an unfiltered reload', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes?bookId=book-1', RecipeList);
+    await harness.fixture.whenStable();
+    const management = harness.fixture.debugElement.query(By.directive(RecipeListBookManagement))
+      .componentInstance as RecipeListBookManagement;
+    expect(component.bookId()).toBe('book-1');
+    const callsBeforeReload = getRecipes.mock.calls.length;
+    management.bookFilterCleared.emit();
+    management.recipesReloadRequested.emit();
+    await harness.fixture.whenStable();
+    expect(component.bookId()).toBeNull();
+    expect(getRecipes.mock.calls.length).toBeGreaterThan(callsBeforeReload);
   });
 
   it('renders success, filters, and clears search accessibly', async () => {

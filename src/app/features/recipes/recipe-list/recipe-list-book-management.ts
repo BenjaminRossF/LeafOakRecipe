@@ -1,4 +1,5 @@
 import { Component, DestroyRef, OnInit, inject, input, output, signal } from '@angular/core';
+import { ApiErrorResponse } from '@app/core/api/api-error';
 import { BOOK_API, BookApi } from '@app/core/api/book-api';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
 import { Book } from '@app/core/models/book';
@@ -34,14 +35,16 @@ export class RecipeListBookManagement implements OnInit {
     void this.catalog.loadFirstPage();
     const removeRestorationListener = this.deletionCoordinator.onRestoration((event) => {
       if (event.kind !== 'book') return;
-      const book = event.resource as Book;
-      if (book.status === 'ACTIVE') this.catalog.reconcile(book);
+      if (event.resource.status === 'ACTIVE') this.catalog.reconcile(event.resource);
+      this.deletionCoordinator.consumeRestoration(event.operationId);
     });
     this.destroyRef.onDestroy(removeRestorationListener);
 
-    const restored = this.deletionCoordinator.restoredRecipe();
-    if (restored?.kind === 'book' && restored.resource.status === 'ACTIVE')
-      this.catalog.reconcile(restored.resource as Book);
+    const restored = this.deletionCoordinator.restoredResource();
+    if (restored?.kind === 'book' && restored.resource.status === 'ACTIVE') {
+      this.catalog.reconcile(restored.resource);
+      this.deletionCoordinator.consumeRestoration(restored.operationId);
+    }
   }
 
   openCreate(): void {
@@ -100,11 +103,19 @@ export class RecipeListBookManagement implements OnInit {
         this.bookFilterCleared.emit();
         this.recipesReloadRequested.emit();
       }
-    } catch {
-      this.error.set("Couldn't delete the book.");
+    } catch (error) {
+      this.error.set(this.deleteErrorMessage(error, book.bookName));
     } finally {
       this.pendingId.set(null);
     }
+  }
+
+  private deleteErrorMessage(error: unknown, bookName: string): string {
+    if (!(error instanceof ApiErrorResponse)) return "Couldn't delete the book.";
+    if (error.status === 400) return `Couldn't delete “${bookName}”. The request was invalid.`;
+    if (error.status === 404) return `Couldn't delete “${bookName}”. It no longer exists.`;
+    if (error.status === 409) return `Couldn't delete “${bookName}” right now. Try again later.`;
+    return "Couldn't delete the book.";
   }
 
   initialValue(): BookModalValue {

@@ -8,8 +8,9 @@ import {
   viewChild,
   ElementRef,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RECIPE_API } from '@app/core/api/recipe-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
@@ -46,6 +47,8 @@ export default class RecipeList {
   private readonly api = inject(RECIPE_API);
   readonly auth = inject(AuthService);
   private readonly title = inject(Title);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly deletionCoordinator = inject(RecipeDeletionCoordinator);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('recipesHeading');
@@ -57,6 +60,7 @@ export default class RecipeList {
   readonly pendingDeleteIds = signal<ReadonlySet<string>>(new Set());
 
   readonly search = signal('');
+  readonly bookId = signal<string | null>(null);
   readonly allRecipes = signal<Recipe[]>([]);
   readonly cursor = signal<string | undefined>(undefined);
   readonly isLoadingMore = signal(false);
@@ -94,6 +98,9 @@ export default class RecipeList {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
     });
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      this.bookId.set(params.get('bookId'));
+    });
     const removeRestorationListener = this.deletionCoordinator.onRestoration((restored) =>
       this.reconcileRestoration(restored),
     );
@@ -119,7 +126,7 @@ export default class RecipeList {
     if (this.destroyed || this.loadStarted || !this.auth.isAuthenticated()) return;
     this.loadStarted = true;
     await this.loadPage();
-    const restored = this.deletionCoordinator.restoredRecipe();
+    const restored = this.deletionCoordinator.restoredResource();
     if (restored) this.reconcileRestoration(restored);
   }
 
@@ -185,6 +192,10 @@ export default class RecipeList {
     if (!this.isLoadingMore() && this.auth.isAuthenticated()) void this.loadPage();
   }
 
+  reloadRecipes(): void {
+    this.refresh();
+  }
+
   dismissCreateError(): void {
     this.createError.set(null);
   }
@@ -195,6 +206,15 @@ export default class RecipeList {
 
   clearSearch(): void {
     this.search.set('');
+  }
+
+  clearBookFilter(): void {
+    if (!this.bookId()) return;
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { bookId: null },
+      queryParamsHandling: 'merge',
+    });
   }
 
   isOwner(recipe: Recipe): boolean {
@@ -248,7 +268,7 @@ export default class RecipeList {
   }
 
   private reconcileRestoration(
-    restored: ReturnType<RecipeDeletionCoordinator['restoredRecipe']>,
+    restored: ReturnType<RecipeDeletionCoordinator['restoredResource']>,
   ): void {
     if (
       this.destroyed ||
@@ -259,7 +279,7 @@ export default class RecipeList {
     )
       return;
     this.deletionCoordinator.consumeRestoration(restored.operationId);
-    const recipe = restored.resource as Recipe;
+    const recipe = restored.resource;
     const hiddenByFilter = !recipe.title.toLowerCase().includes(this.search().trim().toLowerCase());
     this.restoredRecipeId.set(hiddenByFilter ? null : restored.id);
     this.restorationAnnouncement.set(

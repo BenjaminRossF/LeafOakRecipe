@@ -46,7 +46,11 @@
       </button>
     </div>
   } @else {
-    <app-recipe-list-book-management />
+    <app-recipe-list-book-management
+      [selectedBookId]="bookId()"
+      (bookFilterCleared)="clearBookFilter()"
+      (recipesReloadRequested)="reloadRecipes()"
+    />
     @if (createError(); as message) {
       <div
         role="alert"

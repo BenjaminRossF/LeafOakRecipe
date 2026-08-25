@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { RECIPE_API } from '@app/core/api/recipe-api';
 import { BOOK_API } from '@app/core/api/book-api';
+import { ApiErrorResponse } from '@app/core/api/api-error';
 import { AuthService } from '@app/core/auth/auth.service';
 import { Book } from '@app/core/models/book';
 import { Recipe } from '@app/core/models/recipe';
@@ -114,7 +115,7 @@ describe('RecipeDeletionCoordinator', () => {
     const action = toast.show.mock.calls[0][1];
     action.callback();
     await vi.waitFor(() => expect(api.undoDeleteRecipe).toHaveBeenCalledWith('r1'));
-    expect(coordinator.restoredRecipe()?.id).toBe('r1');
+    expect(coordinator.restoredResource()?.id).toBe('r1');
     expect(toast.resolveSuccess).toHaveBeenCalledWith('Restored “Soup “deluxe””');
   });
 
@@ -209,7 +210,7 @@ describe('RecipeDeletionCoordinator', () => {
     const staleCallback = toast.show.mock.calls[0][1].callback;
     staleCallback();
     expect(api.undoDeleteRecipe).not.toHaveBeenCalled();
-    expect(coordinator.restoredRecipe()).toBeNull();
+    expect(coordinator.restoredResource()).toBeNull();
   });
 
   it('rejects a late undo result after logout as cancelled', async () => {
@@ -222,7 +223,7 @@ describe('RecipeDeletionCoordinator', () => {
     logout();
     resolveUndo({ ...recipe, status: 'ACTIVE' });
     await expect(pendingUndo).rejects.toBeInstanceOf(RecipeDeletionCancelledError);
-    expect(coordinator.restoredRecipe()).toBeNull();
+    expect(coordinator.restoredResource()).toBeNull();
     expect(toast.resolveSuccess).not.toHaveBeenCalled();
   });
 
@@ -246,7 +247,7 @@ describe('RecipeDeletionCoordinator', () => {
     const action = toast.show.mock.calls[0][1];
     action.callback();
     await vi.waitFor(() => expect(toast.showError).toHaveBeenCalled());
-    expect(coordinator.restoredRecipe()).toBeNull();
+    expect(coordinator.restoredResource()).toBeNull();
   });
 
   it('keeps recipe and book operations with the same ID independent', async () => {
@@ -275,6 +276,25 @@ describe('RecipeDeletionCoordinator', () => {
     });
     toast.show.mock.calls[0][1].callback();
     await vi.waitFor(() => expect(api.undoDeleteBook).toHaveBeenCalledWith('r1'));
-    expect(coordinator.restoredRecipe()).toMatchObject({ kind: 'book', resource: { id: 'r1' } });
+    expect(coordinator.restoredResource()).toMatchObject({ kind: 'book', resource: { id: 'r1' } });
+  });
+
+  it('treats an expired backend book Undo as contextual and never retries it', async () => {
+    setup();
+    api.undoDeleteBook.mockRejectedValue(new ApiErrorResponse(404, { error: 'expired' }));
+    const coordinator = TestBed.inject(RecipeDeletionCoordinator);
+    await coordinator.delete({
+      kind: 'book',
+      id: book.id,
+      title: book.bookName,
+      request: () => (api.deleteBook as (id: string) => Promise<Book>)(book.id),
+    });
+    const action = toast.show.mock.calls[0][1];
+    action.callback();
+    await vi.waitFor(() =>
+      expect(toast.showError).toHaveBeenCalledWith(expect.stringContaining('no longer available')),
+    );
+    action.callback();
+    expect(api.undoDeleteBook).toHaveBeenCalledOnce();
   });
 });

@@ -1,4 +1,5 @@
 import { DestroyRef, Service, effect, inject, signal } from '@angular/core';
+import { ApiErrorResponse } from '@app/core/api/api-error';
 import { AuthService } from '@app/core/auth/auth.service';
 import { BOOK_API, BookApi } from '@app/core/api/book-api';
 import { RECIPE_API, RecipeApi } from '@app/core/api/recipe-api';
@@ -22,12 +23,19 @@ export interface UndoOperation<T extends DeletableResource = DeletableResource> 
   readonly request: () => Promise<T>;
 }
 
-export interface RestorationEvent {
-  readonly id: string;
-  readonly operationId: string;
-  readonly kind: ResourceKind;
-  readonly resource: DeletableResource;
-}
+export type RestorationEvent =
+  | {
+      readonly kind: 'recipe';
+      readonly id: string;
+      readonly operationId: string;
+      readonly resource: Recipe;
+    }
+  | {
+      readonly kind: 'book';
+      readonly id: string;
+      readonly operationId: string;
+      readonly resource: Book;
+    };
 
 interface UndoDescriptor {
   readonly kind: ResourceKind;
@@ -36,6 +44,7 @@ interface UndoDescriptor {
   readonly operationId: string;
   readonly generation: number;
   readonly userId: string;
+  readonly undoUntil?: number;
 }
 
 export class RecipeDeletionCancelledError extends Error {
@@ -59,7 +68,7 @@ export class RecipeDeletionCoordinator {
   private readonly restorationListeners = new Set<(event: RestorationEvent) => void>();
   private authGeneration = 0;
   private previousUserId: string | null = this.auth.userId();
-  readonly restoredRecipe = signal<RestorationEvent | null>(null);
+  readonly restoredResource = signal<RestorationEvent | null>(null);
 
   constructor() {
     const removeLogoutListener = this.auth.onLogout?.(() => this.invalidate());
@@ -114,6 +123,7 @@ export class RecipeDeletionCoordinator {
       operationId: crypto.randomUUID(),
       generation,
       userId: userId!,
+      undoUntil: this.undoUntil(resource),
     });
     this.descriptors.set(this.key(operation.kind, operation.id), descriptor);
     this.toast.show(`“${descriptor.title}” was deleted.`, {
@@ -160,13 +170,8 @@ export class RecipeDeletionCoordinator {
         this.invalidate();
         throw new RecipeDeletionCancelledError();
       }
-      const event: RestorationEvent = {
-        id: descriptor.id,
-        operationId: descriptor.operationId,
-        kind: descriptor.kind,
-        resource,
-      };
-      this.restoredRecipe.set(event);
+      const event = this.createRestorationEvent(descriptor, resource);
+      this.restoredResource.set(event);
       for (const listener of this.restorationListeners) listener(event);
       this.toast.resolveSuccess(`Restored “${descriptor.title}”`);
       return resource;
@@ -175,7 +180,11 @@ export class RecipeDeletionCoordinator {
         this.invalidate();
         throw new RecipeDeletionCancelledError();
       }
-      this.toast.showError(`Couldn't restore “${descriptor.title}”.`);
+      this.toast.showError(
+        this.isContextualStatus(error)
+          ? `Undo for “${descriptor.title}” is no longer available.`
+          : `Couldn't restore “${descriptor.title}”.`,
+      );
       throw error;
     }
   }
@@ -189,7 +198,7 @@ export class RecipeDeletionCoordinator {
     this.authGeneration++;
     this.deleteRequests.clear();
     this.descriptors.clear();
-    this.restoredRecipe.set(null);
+    this.restoredResource.set(null);
     this.toast.invalidate();
   }
 
@@ -206,6 +215,45 @@ export class RecipeDeletionCoordinator {
     return `${kind}\u0000${id}`;
   }
 
+  private undoUntil(resource: DeletableResource): number | undefined {
+    return resource.undoUntil;
+  }
+
+  private createRestorationEvent(
+    descriptor: UndoDescriptor,
+    resource: DeletableResource,
+  ): RestorationEvent {
+    if (descriptor.kind === 'recipe' && this.isRecipe(resource)) {
+      return {
+        kind: 'recipe',
+        id: descriptor.id,
+        operationId: descriptor.operationId,
+        resource,
+      };
+    }
+    if (descriptor.kind === 'book' && this.isBook(resource)) {
+      return {
+        kind: 'book',
+        id: descriptor.id,
+        operationId: descriptor.operationId,
+        resource,
+      };
+    }
+    throw new Error('Restoration response did not match its resource kind.');
+  }
+
+  private isRecipe(resource: DeletableResource): resource is Recipe {
+    return 'title' in resource;
+  }
+
+  private isBook(resource: DeletableResource): resource is Book {
+    return 'bookName' in resource;
+  }
+
+  private isContextualStatus(error: unknown): boolean {
+    return error instanceof ApiErrorResponse && [400, 404, 409].includes(error.status);
+  }
+
   private undoRequest(descriptor: UndoDescriptor): Promise<DeletableResource> {
     return descriptor.kind === 'recipe'
       ? this.recipeApi.undoDeleteRecipe(descriptor.id)
@@ -213,9 +261,9 @@ export class RecipeDeletionCoordinator {
   }
 
   consumeRestoration(operationId: string): RestorationEvent | null {
-    const event = this.restoredRecipe();
+    const event = this.restoredResource();
     if (!event || event.operationId !== operationId) return null;
-    this.restoredRecipe.set(null);
+    this.restoredResource.set(null);
     return event;
   }
 }
