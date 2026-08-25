@@ -204,7 +204,11 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   }
 
   private elementHost(): HTMLElement | null {
-    return this.dialog?.nativeElement.closest('app-book-modal') ?? null;
+    return (
+      this.dialog?.nativeElement.closest('app-book-modal') ??
+      this.dialog?.nativeElement.closest('[data-test="book-modal-backdrop"]')?.parentElement ??
+      null
+    );
   }
 
   private backgroundElements(): HTMLElement[] {

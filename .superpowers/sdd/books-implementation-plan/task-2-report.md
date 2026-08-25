@@ -108,3 +108,30 @@ Resolved the routed test provider gap and strengthened arbitrary-color badge acc
 
 - The initial bundle remains 42.20 kB over the configured warning budget.
 - Recipe filtering remains intentionally deferred; browser AXE and deployed authenticated API verification remain outside repository tests.
+
+## Task 2 Interaction Test Gap Report
+
+### Status
+
+Added behavior-level DOM tests for picker Escape/outside/scroll dismissal, launcher focus restoration, launcher-destruction fallback, and mobile-safe internal scrolling/clamping contracts. Strengthened modal coverage to verify an interactive document-level background element becomes inert while open and returns to its original state after close. The modal host lookup now also handles Angular TestBed host wrappers when applying document-level inertness.
+
+### Files
+
+- `src/app/shared/ui/book-picker/book-picker.spec.ts`
+- `src/app/shared/ui/book-modal/book-modal.spec.ts`
+- `src/app/shared/ui/book-modal/book-modal.ts`
+
+### Tests and Commands
+
+- Focused picker/modal target: **PASS**, 2 files and 12 tests passed.
+- `pnpm test`: **PASS**, 25 files and 355 tests passed.
+- `pnpm exec prettier --write` on changed files: **PASS**.
+
+### Commit
+
+- Commit: pending
+
+### Concerns
+
+- Viewport geometry is covered through stable clamping and internal-scroll contracts rather than exact pixel measurements.
+- Production build was not required for this test-only scoped review; prior build warning remains documented above.

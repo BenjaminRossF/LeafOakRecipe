@@ -75,4 +75,64 @@ describe('BookPicker', () => {
       (fixture.nativeElement.querySelector('input[type="checkbox"]') as HTMLInputElement).disabled,
     ).toBe(true);
   });
+
+  it('dismisses from Escape and outside pointer interaction and restores launcher focus', async () => {
+    await TestBed.configureTestingModule({ imports: [BookPicker] }).compileComponents();
+    const fixture = TestBed.createComponent(BookPicker);
+    await fixture.whenStable();
+    const trigger = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    trigger.focus();
+    trigger.click();
+    await fixture.whenStable();
+    await wait(10);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(fixture.componentInstance.expanded()).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.click();
+    await fixture.whenStable();
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(fixture.componentInstance.expanded()).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('uses a concrete fallback when an open picker launcher is destroyed', async () => {
+    const launcher = document.createElement('button');
+    document.body.append(launcher);
+    const fallback = document.createElement('h1');
+    fallback.tabIndex = -1;
+    document.body.append(fallback);
+    launcher.focus();
+    try {
+      await TestBed.configureTestingModule({ imports: [BookPicker] }).compileComponents();
+      const fixture = TestBed.createComponent(BookPicker);
+      await fixture.whenStable();
+      (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      launcher.remove();
+      fixture.destroy();
+      expect(document.activeElement).toBe(fallback);
+    } finally {
+      launcher.remove();
+      fallback.remove();
+    }
+  });
+
+  it('dismisses on document scroll and exposes stable mobile scrolling contracts', async () => {
+    await TestBed.configureTestingModule({ imports: [BookPicker] }).compileComponents();
+    const fixture = TestBed.createComponent(BookPicker);
+    await fixture.whenStable();
+    const trigger = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+    trigger.click();
+    await fixture.whenStable();
+    const panel = fixture.nativeElement.querySelector('section') as HTMLElement;
+    const scroller = [...panel.querySelectorAll('div')].find((element) =>
+      element.classList.contains('max-h-[70vh]'),
+    ) as HTMLElement;
+    expect(panel.className).toContain('w-[min(22rem,calc(100vw-2rem))]');
+    expect(scroller.className).toContain('max-h-[70vh]');
+    expect(scroller.className).toContain('overflow-y-auto');
+    document.dispatchEvent(new Event('scroll'));
+    expect(fixture.componentInstance.expanded()).toBe(false);
+  });
 });

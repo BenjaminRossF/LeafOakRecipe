@@ -51,7 +51,8 @@ describe('BookModal', () => {
     launcher.id = 'modal-launcher';
     document.body.append(launcher);
     const background = document.createElement('div');
-    background.inert = true;
+    background.inert = false;
+    background.tabIndex = 0;
     document.body.append(background);
     const originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'scroll';
@@ -65,7 +66,7 @@ describe('BookModal', () => {
       fixture.componentRef.setInput('open', false);
       await fixture.whenStable();
       expect(document.body.style.overflow).toBe('scroll');
-      expect(background.inert).toBe(true);
+      expect(background.inert).toBe(false);
       expect(document.activeElement).toBe(launcher);
     } finally {
       document.body.style.overflow = originalOverflow;
