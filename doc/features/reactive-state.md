@@ -215,3 +215,53 @@ template @if branch unmounts
 ```
 
 This prevents stale detail data when the user clicks back quickly.
+
+## Books state and transitions
+
+The catalog caches active books only. Pending books are resolved directly by
+the list feature for a selected deep link during the valid undo window and are
+never inserted into the active catalog.
+
+`BookCatalogService` is session-scoped state, not a global mutation owner. It
+waits for auth readiness, keys requests with a session generation, aborts or
+discards stale pages after logout/login-as-another-user, caches active books by
+ID, and resolves an uncached selected ID with `getBookById()`. Pending books are
+not inserted into the active catalog.
+
+The list observes `ActivatedRoute.queryParamMap` with an explicit
+`takeUntilDestroyed` subscription. The initial query transition resolves the
+`bookId` before the first list load, preventing an anonymous/unfiltered race.
+Every subsequent ID change increments the query and list generations, aborts
+the previous page and resolution requests, clears recipes/cursor/errors/loading,
+hydrates the selected book, and starts exactly one relationship-page load when
+the book is available. Clearing the ID preserves unrelated query parameters and
+returns to `GET /recipes`; an unavailable deep link stays visible until the user
+explicitly clears it.
+
+With a selected book, pages come from `getBookRecipes()` and are reconciled by
+recipe ID. A cursor represents the sparse relationship query, not the number of
+hydrated recipes: missing, pending, or deactivated recipes may produce an empty
+page with another cursor, so loading continues based on cursor presence. Title
+search remains a local `computed()` over the server-filtered recipe results.
+
+Detail book hydration uses a guarded `resource()` with route ID and authenticated
+session generation. It omits pending/missing books, retains relationship cursors
+when hydration is sparse, and invalidates after route reuse, logout, ownership
+loss, destruction, or a new relationship generation. Attach/detach is immediate
+but server-confirmed: operations serialize per `(recipeId, bookId)`, suppress a
+duplicate same intent, and queue an opposite intent behind the first rather than
+issuing conflicting requests. Late create/attach results are discarded.
+
+No book fetch, catalog load, relationship mutation, or autosave is started by a
+data-fetching `effect()`. Effects remain limited to side effects such as title
+updates and logout cleanup; explicit transition handlers, resources, and typed
+mutation queues own the work.
+
+The query transition is ordered: set the URL-derived ID, clear recipes, cursor,
+errors, and loading, resolve the selected book, then start exactly one first
+relationship page. Clearing `bookId` preserves unrelated query parameters and
+only then starts the unfiltered recipe request. Missing, foreign, or expired
+books remain an explicit unavailable state until the user clears the filter.
+Every late route, logout, ownership, and destroy continuation must match its
+captured session, route, and generation before mutating signals. Relationship
+controls change only after the server response and subsequent hydration.

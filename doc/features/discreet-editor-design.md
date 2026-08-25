@@ -193,6 +193,32 @@ rolling out the discreet style:
 | Ingredients | Rolled out | 2026-08-20 - per-row name/quantity/unit editor; Enter/Esc, debounced full-array typed saves, immediate remove/reorder saves, Add-through-editor behavior, Lucide icon rail, and bordered-box guardrail (see doc/changes/2026-08-20-ingredient-click-to-edit.md)                                                                                                                    |
 | Steps       | Rolled out | 2026-08-19 — per-step click-to-edit; Enter save-close, Shift+Enter newline, Esc cancel; grouped responsive toolbar with icon controls and immediate remove/reorder PATCHes; quiet visible "+ Add step" opens an empty row whose non-empty content commits by debounce or Enter; auto-grow textarea keeps the row height stable (see doc/changes/2026-08-19-steps-click-to-edit.md) |
 
+## Books interaction extension
+
+The title-adjacent owner disclosure reserves a stable 44px slot and contains
+Delete plus Add/remove books. The picker is a labelled, non-modal popover rather
+than a menu or dialog: it is viewport-clamped, anchored to the trigger, uses
+ordinary Tab order, and on narrow screens has an internal `max-h-[70vh]`
+scroller. Coarse-pointer devices expose controls without relying on hover; the
+choice is capability-based (`hover: none` and `pointer: coarse`), not a
+viewport-width guess.
+
+The create/edit modal is `role="dialog"` with `aria-modal="true"`, labelled
+description, 44px close control, initial name focus, focus trap, body scroll
+lock, inert background, internal narrow-screen scrolling, and stable inline
+error/status regions. Escape and outside-pointer dismissal restore focus to the
+launcher; if it was destroyed, focus falls back to a visible heading, main
+landmark, or body. The picker follows the same restoration/fallback rule and
+dismisses on Escape, outside activation, or scroll without focusing an offscreen
+trigger. Modal icon choices are radio semantics; picker attachment choices are
+checkbox semantics. Attach/detach is immediate but the checkbox and badges change
+only from server-confirmed state, with an inline relationship failure per book.
+
+The modal validates required name/icon/color fields and the 256-character name
+limit before emitting. Duplicate, validation, and create/edit API failures stay
+inline. All book controls preserve geometry and visible focus, and no badge,
+chip, checkbox, or button is nested inside another interactive element.
+
 ### Steps (per-step rollout)
 
 The trigger is each step's text, with the same pencil language as the title and

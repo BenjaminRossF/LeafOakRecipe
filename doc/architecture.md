@@ -12,13 +12,17 @@
    <main#main-content>
      <router-outlet />              Lazy route content remains inside the shell
      ├── <app-recipe-list />        /recipes             (lazy)
-      │     ├── search input + clear (placeholder: "Search recipes")
-      │     ├── authenticated list-level "New recipe" action
+       │     ├── search input + clear (placeholder: "Search recipes")
+       │     ├── authenticated book management + filter chips (query param: bookId)
+       │     ├── authenticated list-level "New recipe" action
      │     ├── @for <app-recipe-card />  (× N)           (presentational, input() recipe)
      │     └── "Load more" button (cursor-based)
      ├── <app-recipe-detail />      /recipes/:id         (lazy)
-     │     ├── <app-user-badge />    Author name/loading  (presentational, input() user)
-     │     └── per-part inline editors (owner-only, exactly one open at a time)
+      │     ├── <app-user-badge />    Author name/loading  (presentational, input() user)
+      │     ├── attached active <app-book-badge /> links between title and servings
+      │     ├── title-adjacent recipe actions → delete + <app-book-picker />
+      │     └── reusable <app-book-modal /> for create-then-attach
+      │     └── per-part inline editors (owner-only, exactly one open at a time)
      │           ├── Title           (max 80 chars)
      │           ├── Portion         (min 1)
        │           ├── Ingredients     (per-row click-to-edit; name/quantity/unit, add/remove/reorder icon rail)
@@ -60,6 +64,7 @@ focus.
 │  provideAuth({ config })  ← angular-auth-oidc-client           │
 │  { RECIPE_API, useClass: HttpRecipeApi }                        │
 │  { USER_API, useClass: HttpUserApi }                            │
+│  { BOOK_API, useClass: HttpBookApi }                             │
 └──────────────────┬──────────────────────────────────────────────┘
                    │
       ┌────────────┼────────────────────────────────────────┐
@@ -120,6 +125,26 @@ focus.
 │                             │    ApiErrorResponse     │
 │                             └────────────────────────┘
 ```
+
+## Books feature flow
+
+```
+Authenticated session ──► BookCatalogService ──► GET /books (active cursor pages)
+                                      │
+                                      ├─► recipe-list owns management and bookId transitions
+                                      │       └─► GET /books/{bookId}/recipes (sparse pages)
+                                      └─► recipe-detail owns relationship hydration
+                                              ├─► GET /recipes/{recipeId}/books
+                                              └─► bodyless POST/DELETE attach or detach
+```
+
+`BookCatalogService` caches only active books for the current authenticated
+session and invalidates its generation on logout or refresh. The recipe-list
+feature owns book management, query-param loading, and selected-filter
+reconciliation. Recipe detail owns relationship hydration, per-pair mutation
+serialization, and create-then-attach. `BookBadge` is a link and
+`BookFilterChip` is a separate toggle control; neither nests another
+interactive element.
 
 ## Data flows
 
@@ -319,6 +344,41 @@ interface PatchRecipe {
   steps?: string[];
 }
 
+interface Book {
+  id: string;
+  userId: string;
+  bookName: string;
+  normalizedBookName: string;
+  icon: string;
+  color: string; // canonical uppercase #RRGGBB
+  status: 'ACTIVE' | 'PENDING_DELETE';
+  undoUntil?: number;
+  ttl?: number;
+}
+
+interface RecipeBook {
+  userId: string;
+  recipeId: string;
+  bookId: string;
+}
+
+interface PaginatedBooks {
+  books: Book[];
+  cursor?: string;
+}
+
+interface CreateBook {
+  bookName: string;
+  icon: string;
+  color: string;
+}
+
+interface PatchBook {
+  bookName?: string;
+  icon?: string;
+  color?: string;
+}
+
 interface RecipeApi {
   getRecipes(limit?: number, cursor?: string, abortSignal?: AbortSignal): Promise<PaginatedRecipes>;
   getRecipeById(id: string, abortSignal?: AbortSignal): Promise<Recipe | undefined>;
@@ -332,20 +392,45 @@ interface UserApi {
   createUser(name: string, email: string, signal?: AbortSignal): Promise<User>;
   getUserById(id: string, signal?: AbortSignal): Promise<User | undefined>;
 }
+
+interface BookApi {
+  getBooks(limit?: number, cursor?: string, abortSignal?: AbortSignal): Promise<PaginatedBooks>;
+  getBookById(id: string, abortSignal?: AbortSignal): Promise<Book>;
+  createBook(input: CreateBook, abortSignal?: AbortSignal): Promise<Book>;
+  updateBook(id: string, patch: PatchBook, abortSignal?: AbortSignal): Promise<Book>;
+  deleteBook(id: string, abortSignal?: AbortSignal): Promise<Book>;
+  undoDeleteBook(id: string, abortSignal?: AbortSignal): Promise<Book>;
+  attachBook(recipeId: string, bookId: string, abortSignal?: AbortSignal): Promise<RecipeBook>;
+  detachBook(recipeId: string, bookId: string, abortSignal?: AbortSignal): Promise<void>;
+  getRecipeBooks(
+    recipeId: string,
+    limit?: number,
+    cursor?: string,
+    abortSignal?: AbortSignal,
+  ): Promise<PaginatedBooks>;
+  getBookRecipes(
+    bookId: string,
+    limit?: number,
+    cursor?: string,
+    abortSignal?: AbortSignal,
+  ): Promise<PaginatedRecipes>;
+}
 ```
 
 ## Layers and responsibilities
 
-| Layer         | Path                | Owns                                                                                                                                             | Depends on                                                                     |
-| ------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| Core / Models | `core/models/`      | `Recipe`, `Ingredient`, `Unit`, `User`                                                                                                           | Nothing                                                                        |
-| Core / API    | `core/api/`         | `RecipeApi`, `UserApi`, `PaginatedRecipes`, `PatchRecipe`, `HttpRecipeApi`, `HttpUserApi`, `ApiErrorResponse`, tokens (`RECIPE_API`, `USER_API`) | `@angular/common/http`, `@angular/core`, `AuthService` (for 401 retry), models |
-| Core / Auth   | `core/auth/`        | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `userResolver`                                                              | `angular-auth-oidc-client`, `environment`, `sessionStorage`                    |
-| Layout        | `layout/header/`    | Header: Oak Recipe brand and account controls                                                                                                    | `@angular/router`, `AuthControls`                                              |
-| Shared UI     | `shared/ui/`        | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge`                                                                                       | `@angular/router` (RecipeCard, AuthControls); `User` model (UserBadge)         |
-| Features      | `features/recipes/` | List page (guarded imperative pagination + search + New recipe), detail page (per-row click-to-edit and immediate remove/reorder saves)          | `RECIPE_API`, `USER_API`, `AuthService`, shared UI components                  |
-| Features      | `features/auth/`    | Signup page                                                                                                                                      | `USER_API`, `AuthService`                                                      |
-| Shell         | `app.ts`            | Skip link, header, `<router-outlet>`, footer                                                                                                     | `layout/`, `@angular/router`                                                   |
+| Layer         | Path                | Owns                                                                                                                                                                                      | Depends on                                                                                      |
+| ------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Core / Models | `core/models/`      | `Recipe`, `Ingredient`, `Unit`, `User`, `Book`, `RecipeBook`, book pagination and patches                                                                                                 | Nothing                                                                                         |
+| Core / API    | `core/api/`         | `RecipeApi`, `UserApi`, complete `BookApi`, `PaginatedRecipes`, `PaginatedBooks`, `HttpRecipeApi`, `HttpUserApi`, `HttpBookApi`, errors, tokens                                           | `@angular/common/http`, `@angular/core`, `AuthService` (for 401 retry), models                  |
+| Core / Books  | `core/books/`       | `BookCatalogService`: active session catalog, cursor/loading/error state, selected-book cache, generation invalidation                                                                    | `BOOK_API`, `AuthService`, models                                                               |
+| Core / Auth   | `core/auth/`        | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `userResolver`                                                                                                       | `angular-auth-oidc-client`, `environment`, `sessionStorage`                                     |
+| Layout        | `layout/header/`    | Header: Oak Recipe brand and account controls                                                                                                                                             | `@angular/router`, `AuthControls`                                                               |
+| Shared UI     | `shared/ui/`        | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge`                                                                                                                                | `@angular/router` (RecipeCard, AuthControls); `User` model (UserBadge)                          |
+| Features      | `features/recipes/` | List page (guarded pagination, title search, book query filter, management and deletion arbitration); detail page (editing, hydration, relationship orchestration and create-then-attach) | `RECIPE_API`, `BOOK_API`, `USER_API`, `BookCatalogService`, `AuthService`, shared UI components |
+| Shared UI     | `shared/ui/`        | `BookModal`, `BookPicker`, `BookBadge`, `BookFilterChip`: presentational book controls; no API injection                                                                                  | `Book` model, `@angular/router` (badge)                                                         |
+| Features      | `features/auth/`    | Signup page                                                                                                                                                                               | `USER_API`, `AuthService`                                                                       |
+| Shell         | `app.ts`            | Skip link, header, `<router-outlet>`, footer                                                                                                                                              | `layout/`, `@angular/router`                                                                    |
 
 ## Routing
 
@@ -404,6 +489,18 @@ updated in place or reloaded, and focus returns to the restored link/heading.
 All action buttons preserve reserved geometry, visible keyboard focus, and a
 44 px target; transient disclosures are dismissed without focusing an
 offscreen trigger.
+
+Books use the same server-confirmed lifecycle boundary. Active management and
+filter lists omit `PENDING_DELETE` books, but relationship records are retained.
+The feature owner removes a book from active choices and clears a selected
+`bookId` only after conditional delete succeeds. The shared five-second Undo
+coordinator arbitrates `(resourceKind, id)`, so recipe and book operations do
+not replace one another's toast action. A pending deep link is hydrated directly
+until `undoUntil` expires. Relationship controls remain server-confirmed:
+same-intent requests are suppressed, opposite intents queue per
+`(recipeId, bookId)`, and each completed request rehydrates active relationships.
+Late results are discarded after route reuse, logout, ownership loss, or
+destruction.
 
 The CDK-owned `infra/` application defines `LeafOakRecipeFrontendStack`. It
 creates one generated-name, private, encrypted S3 bucket with `RETAIN` removal
@@ -482,4 +579,29 @@ aws cloudfront create-invalidation \
 ```
 
 Use `--paths '/*'` only when a deliberate full purge is approved. See the README
+
+## Books feature boundary
+
+`BookApi` is the complete core port for book lifecycle and RecipeBook relationships:
+`getBooks`, `getBookById`, `createBook`, `updateBook`, `deleteBook`,
+`undoDeleteBook`, `attachBook`, `detachBook`, `getRecipeBooks`, and
+`getBookRecipes`. `HttpBookApi` is registered as `BOOK_API`; it waits for auth,
+passes abort signals, performs the existing one-time 401 refresh, and uses the
+existing 20-second HTTP timeout. The attach request is deliberately bodyless:
+`POST /recipes/{recipeId}/books/{bookId}` sends no JSON body, and detach normalizes
+the backend `{}` response to `void`.
+
+`BookCatalogService` owns only the authenticated session's active-book cache,
+cursor/loading/error state, selected-book resolution, and generation invalidation.
+The recipe-list feature owns book management and deletion requests; recipe detail
+owns relationship attach/detach, hydration, and create-then-attach orchestration.
+`BookModal`, `BookPicker`, `BookBadge`, and `BookFilterChip` are presentational and
+never inject APIs. Badges are links; filter chips are separate toggle controls.
+
+Book deletion shares the existing global five-second Undo toast and coordinator
+with recipe deletion. The coordinator arbitrates `(resourceKind, id)` operations;
+feature owners reconcile server-confirmed resources, clear a selected `bookId`
+after confirmed deletion, and guard late results after route destruction, logout,
+or ownership changes. Active catalogs omit pending books, while retained
+relationships remain queryable according to the backend lifecycle contract.
 for the complete build, upload, metadata, verification, and teardown procedure.

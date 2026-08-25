@@ -85,6 +85,35 @@ is intentionally separate from the global toast presentation.
 
 ## Recipe card (shared component)
 
+## Book browsing and management
+
+The authenticated list renders active `GET /books` results as separate
+`aria-pressed` filter chips beside title search. Chip selection navigates to
+`/recipes?bookId=<id>` while preserving unrelated query parameters; clearing it
+removes only `bookId`. The selected ID is resolved before loading, including a
+pending book whose `undoUntil` has not expired. Missing, foreign, or expired
+books show an inline unavailable state and remain in the URL until the user
+explicitly clears the filter.
+
+When `bookId` is selected, the list uses `GET /books/{bookId}/recipes`, not a
+synthetic `/recipes` query parameter. Query transitions reset recipes, cursor,
+errors, and loading state, abort prior work, and discard late results. Cursor
+presence controls Load more even when hydration makes a page sparse or empty.
+The title query is then applied by a local `computed()` over the returned page
+results, so title and book filtering combine.
+
+The list owns book create/edit/delete management and uses the same reusable
+modal as detail. Modal validation and API errors are inline; relationship errors
+stay in the picker. Book deletion removes a book from active choices only after
+server confirmation, clears a selected filter, and uses the shared five-second
+global Undo arbitration. Relationships are retained; active relationship
+hydration omits pending books.
+
+Book badges are linked navigation controls and filter chips are independent
+toggle controls. Neither is nested in another interactive element. Local Express
+does not expose Book or RecipeBook endpoints, so repository tests use typed fakes
+and do not establish local browser readiness.
+
 ```html
 <app-recipe-card [recipe]="recipe" />
 ```

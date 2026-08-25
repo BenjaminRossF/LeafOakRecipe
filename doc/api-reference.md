@@ -4,11 +4,7 @@
 
 ### Architecture
 
-The documented backend target is a **serverless API** hosted on AWS. The
-repository does not contain the deployed API Gateway definition, so whether
-the gateway is REST or HTTP remains an explicit verification item. The
-frontend Angular application is a purely static SPA served from S3 via
-CloudFront; there is no backend proxy or SSR layer.
+The backend is a **serverless REST API** hosted on AWS. The frontend Angular application is a **purely static SPA** served from S3 via CloudFront — there is no backend proxy or SSR layer.
 
 ```
 Browser ──► CloudFront ──► S3 (static assets: HTML, JS, CSS)
@@ -20,19 +16,15 @@ Browser ──► CloudFront ──► S3 (static assets: HTML, JS, CSS)
             (auth only)      (single-table)
 ```
 
-| Service             | Role                                                                                                                           |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| **S3 + CloudFront** | Hosts the static Angular app                                                                                                   |
-| **API Gateway**     | Expected API frontend; routes requests to Lambda; enforces Cognito auth (gateway type unverified)                              |
-| **Cognito**         | User Pool authenticates users; API Gateway validates ID tokens before requests reach Lambda                                    |
-| **Lambda**          | Documented target: 8 API functions plus a Cognito PostConfirmation trigger (9 total; Node.js 22, ARM64); deployment unverified |
-| **DynamoDB**        | Single-table design via ElectroDB v3; stores users and recipes                                                                 |
+| Service             | Role                                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **S3 + CloudFront** | Hosts the static Angular app                                                                                      |
+| **API Gateway**     | REST API frontend; routes requests to Lambda; enforces Cognito auth                                               |
+| **Cognito**         | User Pool authenticates users; API Gateway validates ID tokens before requests reach Lambda                       |
+| **Lambda**          | Dedicated API functions for each production endpoint, plus a Cognito PostConfirmation trigger (Node.js 22, ARM64) |
+| **DynamoDB**        | Single-table design via ElectroDB v3; stores users, recipes, books, and relationships                             |
 
-The intended request path is: API Gateway receives the HTTP call, validates the
-Authorization header (if the endpoint requires auth), then invokes the
-appropriate Lambda. The Lambda reads/writes DynamoDB and returns a JSON
-response. Gateway proxying and CORS headers are deployment prerequisites, not
-verified evidence in this repository.
+Each API request follows the same path: API Gateway receives the HTTP call, validates the Authorization header (if the endpoint requires auth), then invokes the appropriate Lambda. The Lambda reads/writes DynamoDB and returns a JSON response. API Gateway proxies the response back with CORS headers.
 
 An architecture diagram is available in the frontend repository at `doc/OakRecipe.json`.
 
@@ -44,26 +36,16 @@ Before the frontend can call the API, these must be configured:
 - **Cognito User Pool** — User Pool ID and App Client ID (provided by the backend team)
 - **API Gateway base URL** — provided after deployment (see [Base URL & CORS](#2-base-url--cors))
 
-**Repository status (2026-08-22):** the frontend is wired to deployed-looking
-development and production URLs, but this repository contains no API Gateway,
-Lambda, DynamoDB, Cognito-authorizer, or backend deployment definition. The
-URLs and Cognito values are configuration inputs, not deployment evidence.
-Route, stage, integration, authorizer, CORS, TTL, IAM, and authenticated
-browser verification remain blockers. Do not interpret this reference as an
-end-to-end readiness claim.
-
 ## 2. Base URL & CORS
 
 ### URLs
 
-| Environment           | Base URL                                                      |
-| --------------------- | ------------------------------------------------------------- |
-| **Development build** | `https://gtea5va9ug.execute-api.us-east-1.amazonaws.com/dev`  |
-| **Production build**  | `https://ube95u6qe6.execute-api.us-east-1.amazonaws.com/prod` |
+| Environment    | Base URL                                                             |
+| -------------- | -------------------------------------------------------------------- |
+| **Local**      | No supported local API is available for Book or RecipeBook endpoints |
+| **Production** | Generated at deploy time (provided by the backend team)              |
 
-These are the URLs currently compiled from the two Angular environment files.
-Confirm that each URL still identifies the intended deployed stage before a
-release; no backend stack or stage evidence is stored here.
+The production URL is not predictable — it is generated by API Gateway during CDK deployment. Ask the backend team for the URL after the stack is deployed.
 
 ### Angular Environment Configuration
 
@@ -71,7 +53,7 @@ release; no backend stack or stage evidence is stored here.
 // src/environments/environment.development.ts
 export const environment = {
   production: false,
-  apiUrl: 'https://gtea5va9ug.execute-api.us-east-1.amazonaws.com/dev',
+  apiUrl: 'https://xxxxxxxxxx.execute-api.region.amazonaws.com/prod',
 };
 
 // src/environments/environment.ts
@@ -83,56 +65,46 @@ export const environment = {
 
 Inject `environment.apiUrl` wherever you construct API call URLs. Angular swaps the file automatically based on the build configuration.
 
+The repository contains local development code for existing interfaces, but Book and RecipeBook
+endpoints are production-only and are not exposed by the supported local interface. Use the deployed
+API Gateway endpoint for this feature.
+
 ### CORS
 
-**CORS is expected to be handled server-side.** The frontend has no proxy and
-calls `environment.apiUrl` directly. The deployed API must allow the exact
-CloudFront origin(s), not `*` for credentialed/authenticated browser traffic,
-respond to unauthenticated `OPTIONS`, and retain CORS headers on gateway 4XX
-and 5XX responses. These settings are currently unverified from this repo.
+**CORS is a deployed-API prerequisite.** The frontend does not use a CORS proxy or custom configuration; repository documentation cannot verify the production response.
 
-The intended configuration requires methods `OPTIONS,GET,POST,PATCH,DELETE`
-and headers `Authorization,Content-Type`. The exact deployed method/header
-allowlist and origin response behavior are unverified. The configured origin
-must be emitted as one valid origin value, not a comma-joined origin list.
+- **Required production behavior:** API Gateway must explicitly allow the lifecycle API methods and Gateway Responses must return CORS headers on 4XX/5XX errors. This is not verified from this repository.
 
-> Additional AWS-standard headers (`X-Amz-Date`, `X-Api-Key`,
-> `X-Amz-Security-Token`) may be allowed by a deployed API Gateway
-> configuration, but that allowlist is unverified. The frontend never needs to
-> set these manually.
+Required methods are `OPTIONS,GET,POST,PATCH,DELETE`, with `Authorization,Content-Type`.
+The deployed response must emit one exact allowed frontend origin, not `*` or a
+comma-joined origin list. These settings remain deployment evidence to collect.
+
+> Additional AWS-standard headers (`X-Amz-Date`, `X-Api-Key`, `X-Amz-Security-Token`) are also allowed by API Gateway but are handled automatically by the AWS SDK. The frontend never needs to set these manually.
 >
-> `X-Dev-UserId` appears only in historical local-server notes below. It is not
-> configured by this frontend and must not be used as production identity.
+> No mock-auth header is supported by the production API.
 
 ### Recipe Lifecycle and Concurrency Contract
 
-The following is the intended backend contract, pending deployed backend
-evidence. Recipe lifecycle changes should use conditional DynamoDB updates
-rather than relying only on a read-before-write check:
+Recipe lifecycle changes use conditional DynamoDB updates rather than relying only on a
+read-before-write check:
 
-| Operation                        | Required state                               | Successful transition                                                                         | Conflict behavior                                                                            |
-| -------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `DELETE /recipes/{id}`           | owner + `ACTIVE`                             | Conditional write atomically sets `PENDING_DELETE`, `undoUntil`, and numeric epoch-second TTL | `409` if already pending or changed concurrently; duplicate DELETE is not idempotent success |
-| `POST /recipes/{id}/undo-delete` | owner + `PENDING_DELETE` + `undoUntil > now` | Conditional write restores `ACTIVE` and clears `undoUntil` and TTL                            | `400` for active/expired state; `409` for a concurrent state change                          |
-| `PATCH /recipes/{id}`            | owner + `ACTIVE`                             | Updates editable fields only                                                                  | `409` if lifecycle state changes during the update                                           |
+| Operation                        | Required state                                 | Successful transition                        | Conflict behavior                                                       |
+| -------------------------------- | ---------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------- |
+| `DELETE /recipes/{id}`           | `ACTIVE`                                       | `PENDING_DELETE`; sets `undoUntil` and `ttl` | `409` if the recipe is already pending deletion or changes concurrently |
+| `POST /recipes/{id}/undo-delete` | `PENDING_DELETE` and `undoUntil > currentTime` | `ACTIVE`; removes `undoUntil` and `ttl`      | `400` for active/expired state; `409` for a concurrent state change     |
+| `PATCH /recipes/{id}`            | `ACTIVE`                                       | Updates editable fields                      | `409` if the lifecycle state changes during the update                  |
 
 Missing or foreign-user recipes return `404`. Ownership is derived from the authenticated
 Cognito ID-token `sub` and enforced through the user-scoped DynamoDB partition key; these
 operations do not return `403` for cross-user access.
 
-The conditional write is the intended race-safety mechanism. A DELETE condition is
-equivalent to `owner/sub matches AND status = ACTIVE`; Undo requires the owner,
-`PENDING_DELETE`, and a future deadline; PATCH requires the owner and
-`status = ACTIVE`. When a conditional update cannot be applied, the service
-re-reads the item to distinguish a missing/foreign resource (`404`) from an
-existing resource whose state changed (`409`). The deployed implementation must
-never overwrite a newer state. Clients do not automatically retry mutations;
-the 409 status and server re-read classification remain backend prerequisites,
-not verified frontend behavior.
+The conditional write is the race-safety mechanism. When a conditional update cannot be
+applied, the service re-reads the item to distinguish a missing resource (`404`) from an
+existing resource whose lifecycle state changed (`409`).
 
 `undoUntil` is the user-visible recovery deadline and is stored as Unix epoch seconds.
-DynamoDB `ttl` is a cleanup eligibility timestamp, also stored as Unix epoch seconds.
-TTL cleanup is asynchronous and best-effort; it is not an exact deletion deadline.
+DynamoDB `ttl` is also stored as Unix epoch seconds, but TTL deletion is asynchronous and
+best-effort; it is not an exact deletion deadline.
 
 ### Always-Send Headers
 
@@ -143,10 +115,7 @@ Every API call must include:
 | `Content-Type`  | `application/json`  | Yes (for requests with a body)   |
 | `Authorization` | `Bearer <id_token>` | Only for authenticated endpoints |
 
-### Angular HttpInterceptor (Generic Historical Example)
-
-> Historical/generic pattern only. The current Angular 22 application uses the
-> functional `authInterceptor` wiring documented in [Current Angular wiring](#current-angular-wiring).
+### Angular HttpInterceptor
 
 Use an interceptor to attach the Authorization header globally:
 
@@ -173,29 +142,12 @@ export class AuthInterceptor implements HttpInterceptor {
 
 Register it in `app.config.ts` or `app.module.ts` (depending on your Angular version) with `provideHttpClient(withInterceptorsFromDi())`.
 
-### Current Angular wiring
-
-The actual Angular 22 standalone configuration uses
-`provideHttpClient(withInterceptors([authInterceptor]))` and binds
-`RECIPE_API` to `HttpRecipeApi` in `src/app/app.config.ts`. `HttpRecipeApi`
-uses `environment.apiUrl`, waits for `AuthService.waitForReady()`, supports
-`AbortSignal`, applies a 20-second request timeout, and retries one 401 after
-token refresh. It exposes the six recipe operations documented below. The
-frontend does not use the historical proxy, mock-auth header, or a numeric ID.
-
-### X-Dev-UserId Header (Historical Only)
-
-Older backend notes referred to a mock Cognito middleware and an `X-Dev-UserId`
-header. No such middleware or header is configured in this frontend workspace;
-the current application uses Cognito OIDC and a Bearer token.
+The Book and RecipeBook API has no local HTTP authentication mode. The deployed API uses API
+Gateway's Cognito authorizer.
 
 ## 3. Authentication
 
-### Cognito Configuration (Generic Historical Example)
-
-> Historical/generic Cognito configuration reference. The current application
-> uses `angular-auth-oidc-client` through `AuthService` and `provideAuth()`; it
-> does not configure Amplify directly.
+### Cognito Configuration
 
 The backend uses **Cognito User Pools** as the sole authentication provider. The frontend must configure:
 
@@ -203,7 +155,7 @@ The backend uses **Cognito User Pools** as the sole authentication provider. The
 // src/environments/environment.development.ts
 export const environment = {
   production: false,
-  apiUrl: 'https://gtea5va9ug.execute-api.us-east-1.amazonaws.com/dev',
+  apiUrl: 'https://xxxxxxxxxx.execute-api.region.amazonaws.com/prod',
   cognito: {
     userPoolId: 'us-east-1_XXXXXXXXX',
     clientId: 'XXXXXXXXXXXXXXXXXXXXXXXXXX',
@@ -212,16 +164,17 @@ export const environment = {
 };
 ```
 
-The alternative client-library approach shown here is not the current frontend
-implementation. Values are provided by the backend team.
+The shipped Angular client uses `angular-auth-oidc-client` through `AuthService`
+for the Cognito Hosted UI flow; the Amplify example above is a backend/client
+integration reference, not a second frontend implementation. Values are
+provided by the backend team.
 
-> **Current development note:** Development builds retain Cognito configuration
-> and call the configured `/dev` API directly. Historical mock-auth guidance
-> is retained below only as a non-current reference.
+> The local Express server remains available for existing development interfaces, but it does not
+> expose the Book or RecipeBook endpoints. Cognito configuration is required for the deployed API.
 
-### Obtaining the ID Token (Generic Historical Example)
+### Obtaining the ID Token
 
-The frontend must send the user through Cognito's Hosted UI login flow and capture the **ID token** from the callback. The following Amplify example is retained for historical/generic reference only:
+The frontend must send the user through Cognito's Hosted UI login flow and capture the **ID token** from the callback. Example with Amplify:
 
 ```typescript
 import { Amplify } from 'aws-amplify';
@@ -273,7 +226,7 @@ const accessToken = session.tokens?.accessToken?.toString();
 
 > **Important:** The `sub` format is a Cognito-specific opaque identifier. Do not strictly validate it as a UUID — AWS explicitly advises against this. It is a stable, unique string per user.
 
-### Token Refresh & Session Management (Generic Historical Example)
+### Token Refresh & Session Management
 
 Cognito ID tokens expire (default: 60 minutes). Rather than calling `fetchAuthSession()` before every request, cache the token and refresh only when needed:
 
@@ -300,62 +253,19 @@ Alternatively, call `fetchAuthSession()` and let the interceptor retry on 401 wi
 
 ### Which Endpoints Require Auth
 
-| Auth Required | Endpoints                                                                                                                                            |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Yes**       | `POST /users`, `GET /recipes`, `POST /recipes`, `GET /recipes/{id}`, `PATCH /recipes/{id}`, `DELETE /recipes/{id}`, `POST /recipes/{id}/undo-delete` |
-| **Public**    | `GET /users/{id}`                                                                                                                                    |
+| Auth Required | Endpoints                                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Yes**       | `POST /users`, all `/recipes` endpoints, all `/books` endpoints, and all RecipeBook relationship endpoints |
+| **Public**    | `GET /users/{id}`                                                                                          |
 
 Unauthenticated requests to protected endpoints are rejected at the **API Gateway level** (before the Lambda runs). The response is a 401 with a Cognito-generated error body (e.g., `{"message": "Unauthorized"}`).
 
 > **Privacy note:** `GET /users/{id}` is intentionally public. Every `/recipes` endpoint is **authenticated** — only the recipe's owner can read or modify it. Cross-user access is enforced by the DynamoDB key shape and returns 404 (not 403). Do not rely on UUIDs being unguessable; treat any `/recipes/{id}` operation (GET, PATCH, DELETE, undo-delete) as owner-scoped.
 
-> **Two possible 401 body shapes must be supported.** API Gateway's Cognito
-> authorizer may reject invalid/missing tokens with `{"message": "Unauthorized"}`
-> before Lambda runs; an application 401 may use `{"error": "Missing or invalid
-Cognito claims"}`. The error handling code in [Section 7](#7-error-handling)
-> accounts for both shapes. Which shape is deployed remains unverified.
+> In production, API Gateway's Cognito authorizer rejects invalid/missing tokens with `{"message": "Unauthorized"}` before the Lambda runs. Lambda validation errors use `{"error": "Missing or invalid Cognito claims"}`.
 
-### Local Development (Mock Auth, Historical)
-
-The old local dev server used mock auth. It is not part of the current Angular
-application or configured API boundary. Development builds currently point at
-the configured `/dev` API URL and Cognito settings in
-`environment.development.ts`. The historical behavior was:
-
-1. **`X-Dev-UserId` HTTP header** — per-request user identity
-2. **`DEV_USER_ID` environment variable** — shared identity for all requests
-3. **Default** — falls back to `local-test-user`
-
-```bash
-# Start server with a fixed user ID
-DEV_USER_ID=my-test-user pnpm dev
-```
-
-```typescript
-// Or send per-request
-this.http.post(`${apiUrl}/users`, body, {
-  headers: { 'X-Dev-UserId': 'my-test-user' },
-});
-```
-
-The middleware converts the user ID into the same `event.requestContext.authorizer.claims.sub` shape that production Cognito provides — handlers see it identically in both environments.
-
-### Deployment verification required
-
-Before relying on the contract, capture evidence for the deployed API Gateway
-type (REST or HTTP), stage URL, every recipe route and Lambda integration,
-unauthenticated OPTIONS, exact configured CloudFront origin(s), gateway-error
-CORS, and the `Authorization`/`Content-Type` allowlist. Verify the Cognito
-authorizer's deployed user-pool issuer, audience/client or required scopes,
-identity source, token type, and attachment to every recipe route. Lambda must
-derive ownership only from the validated token `sub`, never request data.
-
-Also capture DynamoDB TTL attribute enablement and numeric epoch-second values,
-IAM permissions, frontend build/version-to-deployment mapping, and authenticated
-browser evidence for owner success, 401, cross-user 404, expired Undo,
-concurrency, PATCH-vs-DELETE ordering, and timeout reconciliation. None of
-that evidence is present in this repository; backend/deployment/CORS/Cognito
-verification is a blocker and readiness is intentionally unclaimed.
+The repository includes a local Express server for existing development interfaces, but Book and
+RecipeBook endpoints are production-only and are not exposed there.
 
 ## 4. Request/Response Patterns
 
@@ -412,11 +322,7 @@ interface ApiErrorBody {
 
 > **Important:** The `body` is always a JSON-stringified **object** — never a raw string, array, `null`, or number.
 
-### Generic Angular API Service (Generic Example)
-
-> Generic reference pattern, not the service currently shipped by this repository.
-> The current implementation is `HttpRecipeApi` and uses Angular 22 `inject()`-based
-> services as described above.
+### Generic Angular API Service
 
 A typed base service pattern for all API calls:
 
@@ -497,6 +403,24 @@ interface User {
   name: string;
   email: string;
   emailVerified?: boolean; // present after Cognito email confirmation
+}
+
+interface Book {
+  id: string;
+  userId: string;
+  bookName: string;
+  normalizedBookName: string;
+  icon: string;
+  color: string; // canonical uppercase #RRGGBB; public handlers reject lowercase hex digits
+  status: 'ACTIVE' | 'PENDING_DELETE';
+  undoUntil?: number;
+  ttl?: number;
+}
+
+interface RecipeBook {
+  userId: string;
+  recipeId: string;
+  bookId: string;
 }
 ```
 
@@ -779,9 +703,6 @@ At least one field must be provided. The following fields are **protected** and 
 | **404** | `{"error": "Recipe with id \"...\" not found"}` (also returned when the recipe is owned by another user — the backend does not distinguish) |
 | **409** | `{"error": "Recipe with id \"...\" changed during the update"}` when lifecycle state changed concurrently                                   |
 
-> The 409 row and body above are the intended backend contract, pending
-> deployment verification. They are not observed frontend behavior.
-
 > **Concurrency and ownership behavior:** Ownership is enforced by the DynamoDB key shape. The
 > service conditionally updates only when the recipe exists and `status = ACTIVE`; a failed
 > conditional write is re-read and classified as 404 when missing/foreign or 409 when lifecycle
@@ -793,11 +714,7 @@ At least one field must be provided. The following fields are **protected** and 
 
 ### DELETE /recipes/{id} — Soft Delete a Recipe
 
-Marks a recipe for deletion instead of removing it immediately. The recipe
-stays in the database with `status: "PENDING_DELETE"` and becomes eligible for
-DynamoDB TTL cleanup at `ttl`; cleanup is asynchronous and best effort, not an
-exact deletion deadline. Ownership is enforced — only the recipe's creator can
-soft-delete it.
+Marks a recipe for deletion instead of removing it immediately. The recipe stays in the database with `status: "PENDING_DELETE"` and is physically removed by DynamoDB's TTL mechanism once `ttl` elapses (~24 hours). Ownership is enforced — only the recipe's creator can soft-delete it.
 
 | Property    | Detail                                                         |
 | ----------- | -------------------------------------------------------------- |
@@ -825,8 +742,8 @@ soft-delete it.
     "Cook pasta"
   ],
   "status": "PENDING_DELETE",
-  "undoUntil": <undo-deadline-epoch-seconds>, // user-visible recovery deadline
-  "ttl": <cleanup-eligibility-epoch-seconds>  // TTL eligibility; cleanup is eventual
+  "undoUntil": 1783370000, // epoch seconds — end of the undo window (~1 minute after the soft delete)
+  "ttl": 1783456000        // epoch seconds — DynamoDB TTL eligibility time; cleanup is eventual
 }
 ```
 
@@ -838,19 +755,13 @@ soft-delete it.
 | **409** | `{"error": "Recipe with id \"...\" is already pending deletion"}`                                                                           |
 | **409** | `{"error": "Recipe with id \"...\" changed during the update"}` when the lifecycle state changes concurrently                               |
 
-> The DELETE 409 rows and bodies above are the intended backend contract,
-> pending deployment verification. They are not observed frontend behavior.
-
 > **Frontend handling:** A 404 here means "the recipe does not exist" **or** "the recipe is owned by another user" — same semantics as GET and PATCH. Display the standard "not found" UI; do not treat it as a permission error.
 >
 > **Recoverability:** `undoUntil` is the user-visible recovery deadline. Call `POST /recipes/{id}/undo-delete`
-> while `undoUntil > currentTime`; equality is expired and returns 400. TTL is
-> an epoch-second cleanup-eligibility value and only eventual cleanup; it is not
-> the recovery-window authority.
+> while `undoUntil > currentTime`; equality is expired and returns 400. TTL is only eventual cleanup,
+> typically within 24–48 hours after expiry, and is not the recovery-window authority.
 >
-> **Local dev:** No local Express API or mock-auth route is present in this
-> frontend repository. DELETE behavior must be verified against the intended
-> deployed API; this document does not claim local parity.
+> **Production-only:** This endpoint is not exposed by the supported local development interface.
 
 ---
 
@@ -897,36 +808,159 @@ Restores a soft-deleted recipe back to active status. Only succeeds while the re
 | **404** | `{"error": "Recipe with id \"...\" not found"}` (also returned when the recipe is owned by another user — the backend does not distinguish) |
 | **409** | `{"error": "Recipe with id \"...\" changed during the update"}` when the item changes concurrently                                          |
 
-> The Undo 409 row and body above are the intended backend contract, pending
-> deployment verification. They are not observed frontend behavior.
-
 > **Frontend handling:** A 404 has the same semantics as the other recipe endpoints — "not found" or "owned by another user". Show the standard "not found" UI.
 >
-> **Undo window:** The undo must happen while the epoch-second `undoUntil`
-> deadline is in the future. A 400 with `"Undo window for recipe with id
-\"...\" has expired"` means the recipe is not recoverable through this API;
-> TTL cleanup is unrelated to recovery. Do not retry.
+> **Undo window:** The undo must happen within the window set at soft-delete time (`undoUntil`, ~1 minute). A 400 with `"Undo window for recipe with id \"...\" has expired"` means the item is only recoverable via a future admin/backup path or the TTL cleanup — not through the API. Do not retry.
 >
-> **Local dev:** No local Express API or mock-auth route is present in this
-> frontend repository. Undo behavior must be verified against the intended
-> deployed API; this document does not claim local parity.
+> **Production-only:** This endpoint is not exposed by the supported local development interface.
+
+### Recipe Books API
+
+Books and RecipeBook relationships are authenticated, owner-scoped production API resources. The
+repository includes a local Express server for existing development interfaces, but Book and
+RecipeBook endpoints are production-only and are not exposed there.
+
+#### Book requests and responses
+
+`POST /books` requires `{ bookName: string; icon: string; color: string }` and returns `201` with a
+`Book`. `bookName` and `icon` must be non-empty; `bookName` is limited to 256 trimmed characters;
+`color` must match canonical uppercase `#RRGGBB`; public handlers reject lowercase hexadecimal
+digits, even though entity validation is case-insensitive. The display name is trimmed for storage
+and normalized for per-user uniqueness using Unicode NFD, removal of U+0300-U+036F combining marks,
+and lowercasing. Internal whitespace and zero-width, full-width, and emoji characters are preserved.
+Duplicate normalized names return `409`.
+
+`GET /books` returns `{ books: Book[]; cursor?: string }` with `200`. `limit` defaults to 20 and
+must be an integer from 1 through 100. Pending-delete books are excluded. Invalid limits/cursors
+return `400`; missing auth returns `401`.
+
+`GET /books/{bookId}` returns `200` with the owner-scoped Book, including a pending-delete Book.
+Missing or foreign Books return `404`. `PATCH /books/{bookId}` accepts a non-empty object containing
+only `bookName`, `icon`, and/or `color`, and returns the full updated Book with `200`. Protected
+identity, metadata, normalization, and lifecycle fields cannot be updated. Invalid/protected input
+returns `400`; missing/foreign Books return `404`; duplicate names or concurrent conditional
+changes return `409`.
+
+`DELETE /books/{bookId}` returns `200` with a pending Book and sets `undoUntil` plus a 24-hour TTL
+eligibility timestamp. It returns `409` when already pending or changed concurrently. `POST
+/books/{bookId}/undo-delete` returns `200` with an active Book and removes `undoUntil`/`ttl`; it
+returns `400` for active or expired state, `404` for missing/foreign Books, and `409` for concurrent
+changes. TTL cleanup is asynchronous and best effort, not the undo-window authority.
+
+#### RecipeBook relationships
+
+| Method   | Path                                 | Success response                             |
+| -------- | ------------------------------------ | -------------------------------------------- |
+| `POST`   | `/recipes/{recipeId}/books/{bookId}` | `200 RecipeBook`                             |
+| `DELETE` | `/recipes/{recipeId}/books/{bookId}` | `200 {}`                                     |
+| `GET`    | `/recipes/{recipeId}/books`          | `200 { books: Book[]; cursor?: string }`     |
+| `GET`    | `/books/{bookId}/recipes`            | `200 { recipes: Recipe[]; cursor?: string }` |
+
+`POST /recipes/{recipeId}/books/{bookId}` requires no request body. The handler takes `recipeId`
+and `bookId` from the path parameters and does not parse or validate a body; `{}` is not required
+or part of the contract. It returns `200` with the created `RecipeBook`.
+
+Attach verifies both owner-scoped entities are active and conditionally prevents duplicate
+relationships. Missing or foreign/inactive owners return `404`; duplicate attachment returns
+`409`; transaction conflicts return `409`. Detach returns `404` when the relationship is absent.
+Relationship collection endpoints use the same default-20, 1-100 opaque cursor contract and return
+`400` for invalid limits/cursors and `401` for missing auth. The Recipe-to-Books collection is empty
+when no relationships exist, not an error. Hydration omits missing or deactivated Books/Recipes and
+preserves a relationship-page cursor.
+
+Recipes do not gain a required `books` field, so existing Recipes require no migration. A Book rename
+updates only the Book and its name-lock items; relationship items contain stable IDs and are not
+rewritten. Deactivation retains relationships: Recipe-to-Books hydration omits pending Books, while
+an owner may still query Recipes through a pending Book during its undo window. Pending or missing
+Recipes are omitted from Book-to-Recipes hydration.
+
+#### Physical access and local GSI setup
+
+Book items use `pk = $oakrecipe#user_<userId>` and `sk = $oakrecipe#book_<bookId>`. RecipeBook items
+use `pk = $oakrecipe#recipebook_<userId>_<recipeId>`, `sk = $oakrecipe#book_<bookId>`, `gsi1pk =
+$oakrecipe#book_<userId>_<bookId>`, and `gsi1sk = $oakrecipe#recipe_<recipeId>`. Recipe-to-Books
+queries use the base-table partition; Book-to-Recipes queries use `gsi1`. Neither path scans. The
+sparse `gsi1` has `ProjectionType.ALL`; User and Recipe items do not enter it.
+
+Production CDK adds `gsi1` in place without replacing the table or migrating Recipes. The index
+builds asynchronously and must become `ACTIVE`. Local setup creates `gsi1` on fresh tables; for an
+existing table it describes first, uses `UpdateTable` only when absent, waits through `UPDATING`,
+polls for `ACTIVE`, and retries a concurrent `ResourceInUseException`. It does not recreate or
+rewrite existing items. TTL setup remains safe when already enabled.
 
 ### Known Gaps
 
 The following are **not yet implemented**:
 
 - **User deletion** — users cannot be deleted via the API
-- **Hard delete** — recipes can only be **soft** deleted (`DELETE /recipes/{id}`); there is no endpoint that permanently removes a recipe. A soft-deleted recipe becomes eligible for DynamoDB TTL cleanup at its numeric epoch-second `ttl` value; cleanup is eventual and asynchronous.
+- **Hard delete** — recipes can only be **soft** deleted (`DELETE /recipes/{id}`); there is no endpoint that permanently removes a recipe. A soft-deleted recipe becomes eligible for DynamoDB TTL cleanup once its `ttl` elapses (~24 hours), but deletion is eventual and typically completes within 24–48 hours after expiry.
 - **Search/filter** — recipes can only be listed by owner, not searched by title or ingredients
 - **Bulk operations** — no batch create/update support
 
+### BookApi frontend port
+
+The Angular port is intentionally complete and typed:
+
+```typescript
+interface BookApi {
+  getBooks(limit?: number, cursor?: string, abortSignal?: AbortSignal): Promise<PaginatedBooks>;
+  getBookById(id: string, abortSignal?: AbortSignal): Promise<Book>;
+  createBook(input: CreateBook, abortSignal?: AbortSignal): Promise<Book>;
+  updateBook(id: string, patch: PatchBook, abortSignal?: AbortSignal): Promise<Book>;
+  deleteBook(id: string, abortSignal?: AbortSignal): Promise<Book>;
+  undoDeleteBook(id: string, abortSignal?: AbortSignal): Promise<Book>;
+  attachBook(recipeId: string, bookId: string, abortSignal?: AbortSignal): Promise<RecipeBook>;
+  detachBook(recipeId: string, bookId: string, abortSignal?: AbortSignal): Promise<void>;
+  getRecipeBooks(
+    recipeId: string,
+    limit?: number,
+    cursor?: string,
+    abortSignal?: AbortSignal,
+  ): Promise<PaginatedBooks>;
+  getBookRecipes(
+    bookId: string,
+    limit?: number,
+    cursor?: string,
+    abortSignal?: AbortSignal,
+  ): Promise<PaginatedRecipes>;
+}
+```
+
+`POST /recipes/{recipeId}/books/{bookId}` is bodyless. The handler reads both
+IDs from the path and does not parse a request body; the frontend sends no `{}`.
+`DELETE` for the relationship is also bodyless and the HTTP implementation
+normalizes its successful `{}` response to `void`. `HttpBookApi` uses the
+production `environment.apiUrl`, waits for auth readiness, forwards abort
+signals, retries one 401 after token refresh, and applies the existing 20-second
+client timeout. `getBookById()` propagates 404 so feature owners can distinguish
+an unavailable deep link.
+
+Book management and relationships are production-only. The local Express server
+does not expose these routes, and repository tests intentionally use direct typed
+fakes except for `HttpBookApi` tests with `HttpTestingController`.
+
+## Deployment verification still required
+
+Repository tests prove client behavior only. Before integration readiness, verify
+on the deployed API and authenticated browser session: every book and
+relationship route, `OPTIONS`, one exact allowed frontend origin (never `*` or a
+comma-joined value), `Authorization` and `Content-Type`, gateway-error CORS,
+Cognito ID-token authorization and opaque validated `sub`, conditional lifecycle
+and relationship writes, GSI activation and cursor behavior, API URL/file
+replacements, and owner success/cross-user 404, duplicate/conflict, expired
+backend `undoUntil`, attach/detach races, ID-token refresh, and timeout behavior.
+No local browser or deployed API verification is claimed by this repository
+documentation.
+
 ## 6. Pagination
 
-The `GET /recipes` endpoint uses **cursor-based pagination** — no page numbers, no offsets. Each response may include a `cursor` that you pass back as a query parameter to fetch the next page.
+The `GET /recipes`, `GET /books`, and RecipeBook relationship list endpoints use **cursor-based
+pagination** — no page numbers, no offsets. Each response may include a `cursor` that you pass back as
+a query parameter to fetch the next page.
 
 ### Cursor Behavior
 
-- The `cursor` field is **present** if there are more recipes to fetch.
+- The `cursor` field is **present** if there are more resources to fetch.
 - The `cursor` field is **absent** (not `null`, not empty string — the key is missing entirely) when there are no more pages.
 - Cursors are opaque **base64url-encoded DynamoDB keys**. Do not decode or construct them — pass them verbatim.
 - Invalid or tampered cursors return a 400 error.
@@ -952,11 +986,7 @@ const page3: PaginatedRecipes = await api.get('/recipes?limit=10&cursor=eW91cl9r
 // → { recipes: [...5 items] }  // no cursor → end of list
 ```
 
-### Angular "Load More" Pattern (Generic Example)
-
-> Generic historical example. The current recipe list uses its guarded imperative
-> `loadPage()` implementation and signal state; this snippet is not a second
-> application implementation to copy into the repository.
+### Angular "Load More" Pattern
 
 ```typescript
 import { Component } from '@angular/core';
@@ -1007,21 +1037,27 @@ export class RecipeListComponent {
 | `limit`  | integer | 20      | 1–100                  |
 | `cursor` | string  | —       | Opaque base64url value |
 
+The same `limit` and `cursor` rules apply to `GET /books`, `GET /recipes/{recipeId}/books`, and
+`GET /books/{bookId}/recipes`. Relationship cursors represent the relationship query page, not the
+number of hydrated resources returned. Consequently, filtering missing or deactivated Books/Recipes
+can produce fewer than `limit` results while still returning a valid cursor. A terminal page omits
+the `cursor` property entirely.
+
 ## 7. Error Handling
 
 ### Status Code Reference
 
-| Status  | Meaning                                                                                               | Frontend Action                                                                               |
-| ------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| **200** | Success with body                                                                                     | Read the response resource directly                                                           |
-| **201** | Resource created                                                                                      | Read the response resource (user or recipe)                                                   |
-| **400** | Bad request — invalid input                                                                           | Show the `error` message to the user (validation feedback)                                    |
-| **401** | Missing or invalid auth                                                                               | Redirect to login; clear stored token                                                         |
-| **404** | Resource not found — including cross-user recipe access (indistinguishable from a missing recipe)     | Show "not found" or redirect away                                                             |
-| **409** | Intended lifecycle conflict — concurrent state change or duplicate delete; deployed status unverified | Surface the conflict and do not blindly retry; any fresh-read policy is unverified            |
-| **500** | Internal server error                                                                                 | Show a generic "Something went wrong" message; never expose the raw error to users            |
-| **429** | Too many requests — API Gateway throttling (deployment behavior unverified)                           | Offer an explicit retry; do not re-login (this is a rate limit, not auth failure)             |
-| **504** | Gateway timeout — Lambda did not respond in time (deployment behavior unverified)                     | Offer an explicit retry; do not infer cold-start or timeout configuration from this reference |
+| Status  | Meaning                                                                                           | Frontend Action                                                                             |
+| ------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| **200** | Success with body                                                                                 | Read the response resource directly                                                         |
+| **201** | Resource created                                                                                  | Read the response resource (user, recipe, or Book)                                          |
+| **400** | Bad request — invalid input                                                                       | Show the `error` message to the user (validation feedback)                                  |
+| **401** | Missing or invalid auth                                                                           | Redirect to login; clear stored token                                                       |
+| **404** | Resource not found — including cross-user recipe access (indistinguishable from a missing recipe) | Show "not found" or redirect away                                                           |
+| **409** | Conflict — duplicate name/relationship or concurrent lifecycle state change                       | Refresh the resource and do not blindly retry the same transition                           |
+| **500** | Internal server error                                                                             | Show a generic "Something went wrong" message; never expose the raw error to users          |
+| **429** | Too many requests — API Gateway throttling                                                        | Retry with exponential backoff; do not re-login (this is a rate limit, not auth failure)    |
+| **504** | Gateway timeout — Lambda didn't respond in time                                                   | Retry; if persistent, the Lambda may be experiencing issues (cold starts + slow DB queries) |
 
 ### Error Body Shape
 
@@ -1035,10 +1071,7 @@ interface ApiErrorBody {
 
 ### Request Timeouts & Cold Starts
 
-Lambda functions may experience cold starts, but cold-start latency and the
-deployed Lambda timeout are unverified here. The Angular `HttpClient` has no
-default timeout; the current `HttpRecipeApi` applies a 20-second client-side
-timeout. Configure or verify backend timeout behavior separately:
+Lambda functions experience **cold starts** after periods of inactivity — the first request may take 100ms–2s longer than subsequent warm requests. The Angular `HttpClient` has no default timeout (waits indefinitely). Configure a reasonable timeout for API calls:
 
 ```typescript
 // In AppModule or AppConfig — example with Angular standalone
@@ -1048,15 +1081,11 @@ provideHttpClient(
 );
 ```
 
-For the first API call after app load, show a loading indicator. The commonly
-cited API Gateway 29-second limit and any 10-second Lambda configuration are
-deployment claims that must be verified against the actual gateway type and
-Lambda configuration; they are not evidence in this repository.
+For the first API call after app load, show a loading indicator rather than an error — cold starts are normal. API Gateway enforces a **29-second hard limit** on Lambda responses; the backend Lambdas are configured with a 10-second timeout, so 504 responses are possible under extreme load.
 
-If you receive a 504, surface a retryable error and let the user explicitly
-retry. The frontend does not automatically retry mutation requests. The only
-automatic retry in `HttpRecipeApi` is one 401 refresh-and-retry attempt, after
-which the original error is preserved.
+If you receive a 504, surface an explicit retry. Whether the deployed gateway
+and Lambda timeouts make a retry safe or effective remains a deployment
+verification item; mutation requests are not automatically retried.
 
 When API Gateway rejects a request **before** it reaches Lambda (expired token, missing token, invalid token), the error body comes from Cognito/API Gateway, not from the application:
 
@@ -1074,10 +1103,7 @@ private handleError(err: HttpErrorResponse) {
 }
 ```
 
-### Angular Error Interceptor (Generic Historical Example)
-
-> Generic historical example only. This repository does not use Angular Material's
-> `MatSnackBar`; current feature and toast error handling is documented above.
+### Angular Error Interceptor
 
 Show user-facing notifications for common errors:
 

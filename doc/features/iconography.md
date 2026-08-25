@@ -52,3 +52,25 @@ never replace the `role="status"`/`role="alert"` announcement.
 Existing custom inline SVG pencil icons in title/servings/steps are legacy
 instances of the same visual language. New actions use Lucide; migrate old
 icons only when the owning feature is intentionally changed.
+
+## Book icon and color set
+
+The Book modal exposes exactly these Lucide choices, in this order:
+`Wine`, `Martini`, `Utensils`, `Salad`, `CakeSlice`, `Croissant`, `Soup`,
+`GitFork`, `IceCreamBowl`, and `Cookie`. `GitFork` is intentional: it is the
+shared relationship/collection mark, not a generic replacement for the chosen
+book icon. Icons in labels and badges are decorative (`aria-hidden="true"`);
+the radio or link supplies the accessible name.
+
+The ten default colors are canonical uppercase values mapped to existing
+`@theme` tokens: Cream `#FAF8F5`, Cream deep `#F0EBE3`, Ink `#2C2416`, Ink
+muted `#5C5346`, Moss `#3F5C45`, Moss deep `#2A3D30`, Sage `#A8B5A0`, Leaf
+`#5B8A62`, Danger `#8B3A2F`, and Surface `#FFFCF8`. Custom input accepts only
+`#RRGGBB` and is uppercased before submission. Because custom colors are
+arbitrary, badge text and focus styling choose a contrast-safe foreground; the
+color alone never communicates attachment, loading, error, or pending state.
+
+Book badges are single 44px links. Book chips are separate native toggle
+controls with `aria-pressed`; picker choices are native checkboxes with a
+labelled group. Do not nest any badge, chip, checkbox, or action button inside
+another interactive element.
