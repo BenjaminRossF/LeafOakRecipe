@@ -4,7 +4,11 @@
 
 ### Architecture
 
-The backend is a **serverless REST API** hosted on AWS. The frontend Angular application is a **purely static SPA** served from S3 via CloudFront — there is no backend proxy or SSR layer.
+The documented backend target is a **serverless REST API** hosted on AWS. The
+REST/API Gateway topology and deployed behavior are intended contracts and
+deployment prerequisites, not evidence verified by this frontend repository.
+The frontend Angular application is a **purely static SPA** served from S3 via
+CloudFront — there is no backend proxy or SSR layer.
 
 ```
 Browser ──► CloudFront ──► S3 (static assets: HTML, JS, CSS)
@@ -16,15 +20,19 @@ Browser ──► CloudFront ──► S3 (static assets: HTML, JS, CSS)
             (auth only)      (single-table)
 ```
 
-| Service             | Role                                                                                                              |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **S3 + CloudFront** | Hosts the static Angular app                                                                                      |
-| **API Gateway**     | REST API frontend; routes requests to Lambda; enforces Cognito auth                                               |
-| **Cognito**         | User Pool authenticates users; API Gateway validates ID tokens before requests reach Lambda                       |
-| **Lambda**          | Dedicated API functions for each production endpoint, plus a Cognito PostConfirmation trigger (Node.js 22, ARM64) |
-| **DynamoDB**        | Single-table design via ElectroDB v3; stores users, recipes, books, and relationships                             |
+| Service             | Role                                                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **S3 + CloudFront** | Hosts the static Angular app                                                                                           |
+| **API Gateway**     | Intended REST API frontend; routes requests to Lambda; deployed Cognito auth remains to be verified                    |
+| **Cognito**         | Intended User Pool authentication and API authorizer; deployed issuer/token settings remain to be verified             |
+| **Lambda**          | Documented target: dedicated functions for production endpoints plus a PostConfirmation trigger; deployment unverified |
+| **DynamoDB**        | Intended single-table design via ElectroDB v3 for users, recipes, books, and relationships; deployment unverified      |
 
-Each API request follows the same path: API Gateway receives the HTTP call, validates the Authorization header (if the endpoint requires auth), then invokes the appropriate Lambda. The Lambda reads/writes DynamoDB and returns a JSON response. API Gateway proxies the response back with CORS headers.
+The intended request path is API Gateway receiving the HTTP call, validating the
+Authorization header when required, invoking the appropriate Lambda, and
+returning the Lambda JSON response with CORS headers. Route integrations,
+authorizer attachment, conditional writes, and response CORS remain deployment
+verification items.
 
 An architecture diagram is available in the frontend repository at `doc/OakRecipe.json`.
 
@@ -115,9 +123,10 @@ Every API call must include:
 | `Content-Type`  | `application/json`  | Yes (for requests with a body)   |
 | `Authorization` | `Bearer <id_token>` | Only for authenticated endpoints |
 
-### Angular HttpInterceptor
+### Angular HttpInterceptor (generic pattern)
 
-Use an interceptor to attach the Authorization header globally:
+The following is a generic reference pattern, not the current Angular 22
+implementation:
 
 ```typescript
 import { Injectable } from '@angular/core';
@@ -142,14 +151,35 @@ export class AuthInterceptor implements HttpInterceptor {
 
 Register it in `app.config.ts` or `app.module.ts` (depending on your Angular version) with `provideHttpClient(withInterceptorsFromDi())`.
 
-The Book and RecipeBook API has no local HTTP authentication mode. The deployed API uses API
-Gateway's Cognito authorizer.
+### Current Angular wiring
+
+The shipped app registers the functional interceptor with
+`provideHttpClient(withInterceptors([authInterceptor]))`. It first checks
+whether the request URL starts with `environment.apiUrl`; non-API requests,
+including the OIDC token exchange, bypass auth injection and avoid the
+`AuthService` circular dependency. For API URLs it calls `inject(AuthService)`
+inside the interceptor and adds `Authorization: Bearer <cached token>` only
+when `AuthService.getCachedToken()` returns a token.
+
+`HttpRecipeApi`, `HttpUserApi`, and `HttpBookApi` each await
+`AuthService.waitForReady()` before starting a request, pass through an
+`AbortSignal`, apply the 20-second client-side RxJS timeout, and convert HTTP
+errors to `ApiErrorResponse`. Each implementation performs at most one 401
+refresh-and-retry through `AuthService.refreshToken()`; no other status or
+network failure is retried automatically. `AuthService` caches the ID token
+(falling back to the access token), gates authenticated identity on token
+presence, and clears the cache when refresh fails or the user logs out.
+
+The Book and RecipeBook API has no local HTTP authentication mode. Cognito
+authorizer behavior and deployed route attachment remain deployment evidence,
+not verified frontend behavior.
 
 ## 3. Authentication
 
 ### Cognito Configuration
 
-The backend uses **Cognito User Pools** as the sole authentication provider. The frontend must configure:
+The documented target uses **Cognito User Pools** as the sole authentication
+provider. The frontend must configure:
 
 ```typescript
 // src/environments/environment.development.ts
@@ -222,7 +252,13 @@ const accessToken = session.tokens?.accessToken?.toString();
 | **Used by backend** | **Yes** — the `sub` claim becomes the user's ID | No |
 | **Sent to backend** | As `Authorization: Bearer <id_token>` | Not sent |
 
-**Always send the ID token.** The backend extracts `event.requestContext.authorizer.claims.sub` from the ID token and uses that value as the user's internal `id`. Sending the access token will fail because API Gateway's Cognito authorizer validates the `token_use` claim — and only `id` tokens pass that check.
+**Intended backend contract:** send the ID token. The target backend extracts
+`event.requestContext.authorizer.claims.sub` from the validated token and uses
+that value as the user's internal `id`. The deployed authorizer token type and
+claim configuration still require verification. The current frontend cache is
+ID-token-first with an access-token fallback, as documented under [Current
+Angular wiring](#current-angular-wiring); this repository does not claim that
+the fallback is accepted by the deployed authorizer.
 
 > **Important:** The `sub` format is a Cognito-specific opaque identifier. Do not strictly validate it as a UUID — AWS explicitly advises against this. It is a stable, unique string per user.
 
@@ -258,16 +294,25 @@ Alternatively, call `fetchAuthSession()` and let the interceptor retry on 401 wi
 | **Yes**       | `POST /users`, all `/recipes` endpoints, all `/books` endpoints, and all RecipeBook relationship endpoints |
 | **Public**    | `GET /users/{id}`                                                                                          |
 
-Unauthenticated requests to protected endpoints are rejected at the **API Gateway level** (before the Lambda runs). The response is a 401 with a Cognito-generated error body (e.g., `{"message": "Unauthorized"}`).
+The intended contract is that unauthenticated requests to protected endpoints
+are rejected at the API Gateway level (before the Lambda runs), with a 401 such
+as `{"message": "Unauthorized"}`. The deployed authorizer and response body
+remain verification prerequisites.
 
 > **Privacy note:** `GET /users/{id}` is intentionally public. Every `/recipes` endpoint is **authenticated** — only the recipe's owner can read or modify it. Cross-user access is enforced by the DynamoDB key shape and returns 404 (not 403). Do not rely on UUIDs being unguessable; treat any `/recipes/{id}` operation (GET, PATCH, DELETE, undo-delete) as owner-scoped.
 
-> In production, API Gateway's Cognito authorizer rejects invalid/missing tokens with `{"message": "Unauthorized"}` before the Lambda runs. Lambda validation errors use `{"error": "Missing or invalid Cognito claims"}`.
+> The intended production boundary is that API Gateway rejects invalid/missing tokens before Lambda, while Lambda validation failures use `{"error": "Missing or invalid Cognito claims"}`. Capture deployed evidence for both behaviors.
 
 The repository includes a local Express server for existing development interfaces, but Book and
 RecipeBook endpoints are production-only and are not exposed there.
 
 ## 4. Request/Response Patterns
+
+The endpoint paths, request shapes, response types, and status mappings below
+are the documented intended API contract. This repository contains the
+frontend ports and HTTP clients, not the API Gateway, Lambda, DynamoDB, or CORS
+deployment definitions; status behavior and backend concurrency claims remain
+to be verified against the deployed service.
 
 ### Response Envelope
 
@@ -1047,17 +1092,17 @@ the `cursor` property entirely.
 
 ### Status Code Reference
 
-| Status  | Meaning                                                                                           | Frontend Action                                                                             |
-| ------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| **200** | Success with body                                                                                 | Read the response resource directly                                                         |
-| **201** | Resource created                                                                                  | Read the response resource (user, recipe, or Book)                                          |
-| **400** | Bad request — invalid input                                                                       | Show the `error` message to the user (validation feedback)                                  |
-| **401** | Missing or invalid auth                                                                           | Redirect to login; clear stored token                                                       |
-| **404** | Resource not found — including cross-user recipe access (indistinguishable from a missing recipe) | Show "not found" or redirect away                                                           |
-| **409** | Conflict — duplicate name/relationship or concurrent lifecycle state change                       | Refresh the resource and do not blindly retry the same transition                           |
-| **500** | Internal server error                                                                             | Show a generic "Something went wrong" message; never expose the raw error to users          |
-| **429** | Too many requests — API Gateway throttling                                                        | Retry with exponential backoff; do not re-login (this is a rate limit, not auth failure)    |
-| **504** | Gateway timeout — Lambda didn't respond in time                                                   | Retry; if persistent, the Lambda may be experiencing issues (cold starts + slow DB queries) |
+| Status  | Meaning                                                                                                                  | Frontend Action                                                                    |
+| ------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| **200** | Success with body                                                                                                        | Read the response resource directly                                                |
+| **201** | Resource created                                                                                                         | Read the response resource (user, recipe, or Book)                                 |
+| **400** | Bad request — invalid input                                                                                              | Show the `error` message to the user (validation feedback)                         |
+| **401** | Missing or invalid auth                                                                                                  | Redirect to login; clear stored token                                              |
+| **404** | Resource not found — including cross-user recipe access (indistinguishable from a missing recipe)                        | Show "not found" or redirect away                                                  |
+| **409** | Intended conflict — duplicate name/relationship or concurrent lifecycle state change; deployed status remains unverified | Surface the conflict; do not automatically retry the mutation                      |
+| **500** | Internal server error                                                                                                    | Show a generic "Something went wrong" message; never expose the raw error to users |
+| **429** | Intended API Gateway throttling response; deployed behavior remains unverified                                           | Surface a retryable error; no automatic retry is implemented                       |
+| **504** | Intended gateway timeout response; deployed behavior remains unverified                                                  | Surface a retryable error; no automatic retry is implemented                       |
 
 ### Error Body Shape
 
@@ -1071,21 +1116,22 @@ interface ApiErrorBody {
 
 ### Request Timeouts & Cold Starts
 
-Lambda functions experience **cold starts** after periods of inactivity — the first request may take 100ms–2s longer than subsequent warm requests. The Angular `HttpClient` has no default timeout (waits indefinitely). Configure a reasonable timeout for API calls:
+Lambda cold-start behavior and deployed gateway/Lambda timeout settings are
+not verified here. The Angular HTTP implementations in this repository apply
+a 20-second client-side timeout to each attempt, including the single 401 retry:
 
 ```typescript
-// In AppModule or AppConfig — example with Angular standalone
-provideHttpClient(
-  withInterceptorsFromDi(),
-  // Add a timeout interceptor or set per-request timeout
-);
+// HttpRecipeApi, HttpUserApi, and HttpBookApi apply this internally.
+const REQUEST_TIMEOUT_MS = 20_000;
 ```
 
-For the first API call after app load, show a loading indicator rather than an error — cold starts are normal. API Gateway enforces a **29-second hard limit** on Lambda responses; the backend Lambdas are configured with a 10-second timeout, so 504 responses are possible under extreme load.
+For the first API call after app load, show a loading indicator. Any gateway
+hard limit, Lambda timeout, and cold-start latency remain deployment evidence.
 
-If you receive a 504, surface an explicit retry. Whether the deployed gateway
-and Lambda timeouts make a retry safe or effective remains a deployment
-verification item; mutation requests are not automatically retried.
+If a request times out or returns a deployed 504, surface an explicit retry.
+The current HTTP clients do not automatically retry timeouts, 504s, or other
+non-401 failures; mutation requests are never automatically retried. A safe
+read retry policy is not implemented.
 
 When API Gateway rejects a request **before** it reaches Lambda (expired token, missing token, invalid token), the error body comes from Cognito/API Gateway, not from the application:
 
