@@ -12,7 +12,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { RECIPE_API } from '@app/core/api/recipe-api';
+import { BOOK_API, BookApi } from '@app/core/api/book-api';
 import { AuthService } from '@app/core/auth/auth.service';
+import { BookCatalogService } from '@app/core/books/book-catalog.service';
+import { Book } from '@app/core/models/book';
 import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
 import { RecipeCard } from '@shared/ui/recipe-card/recipe-card';
 import { Recipe } from '@app/core/models/recipe';
@@ -25,6 +28,7 @@ import {
 } from '@lucide/angular';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { RecipeListBookManagement } from './recipe-list-book-management';
+import { BookFilterChip } from '@shared/ui/book-filter-chip/book-filter-chip';
 
 const PAGE_SIZE = 20;
 
@@ -35,6 +39,7 @@ const PAGE_SIZE = 20;
     RouterLink,
     RecipeCard,
     RecipeListBookManagement,
+    BookFilterChip,
     LucideLoaderCircle,
     LucideLogIn,
     LucidePlus,
@@ -45,6 +50,8 @@ const PAGE_SIZE = 20;
 })
 export default class RecipeList {
   private readonly api = inject(RECIPE_API);
+  private readonly bookApi = inject<BookApi>(BOOK_API);
+  readonly bookCatalog = inject(BookCatalogService);
   readonly auth = inject(AuthService);
   private readonly title = inject(Title);
   private readonly route = inject(ActivatedRoute);
@@ -52,6 +59,12 @@ export default class RecipeList {
   private readonly destroyRef = inject(DestroyRef);
   private readonly deletionCoordinator = inject(RecipeDeletionCoordinator);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('recipesHeading');
+  private requestController: AbortController | undefined;
+  private bookResolutionController: AbortController | undefined;
+  private initialQueryTransition!: Promise<void>;
+  private resolveInitialQueryTransition!: () => void;
+  private queryTransitionPending = false;
+  private queryTransitionGeneration = 0;
   private destroyed = false;
   private loadStarted = false;
   private authGeneration = 0;
@@ -61,6 +74,10 @@ export default class RecipeList {
 
   readonly search = signal('');
   readonly bookId = signal<string | null>(null);
+  readonly selectedBook = signal<Book | null>(null);
+  readonly bookFilterState = signal<'none' | 'resolving' | 'active' | 'pending' | 'unavailable'>(
+    'none',
+  );
   readonly allRecipes = signal<Recipe[]>([]);
   readonly cursor = signal<string | undefined>(undefined);
   readonly isLoadingMore = signal(false);
@@ -98,8 +115,18 @@ export default class RecipeList {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
     });
+    this.initialQueryTransition = new Promise(
+      (resolve) => (this.resolveInitialQueryTransition = resolve),
+    );
+    let initial = true;
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
-      this.bookId.set(params.get('bookId'));
+      const id = params.get('bookId');
+      if (initial) {
+        initial = false;
+        void this.transitionToBook(id, true);
+      } else if (id !== this.bookId()) {
+        void this.transitionToBook(id, false);
+      }
     });
     const removeRestorationListener = this.deletionCoordinator.onRestoration((restored) =>
       this.reconcileRestoration(restored),
@@ -116,6 +143,7 @@ export default class RecipeList {
         this.tombstones.clear();
         this.pendingDeleteIds.set(new Set());
         this.deleteError.set(null);
+        this.requestController?.abort();
       }
     });
     void this.initialize();
@@ -123,6 +151,7 @@ export default class RecipeList {
 
   private async initialize(): Promise<void> {
     await this.auth.waitForReady();
+    await this.initialQueryTransition;
     if (this.destroyed || this.loadStarted || !this.auth.isAuthenticated()) return;
     this.loadStarted = true;
     await this.loadPage();
@@ -132,12 +161,22 @@ export default class RecipeList {
 
   private async loadPage(): Promise<void> {
     if (this.destroyed || this.isLoadingMore() || !this.auth.isAuthenticated()) return;
+    if (this.bookId() && this.bookFilterState() === 'unavailable') return;
     const generation = this.authGeneration;
     const listGeneration = ++this.listGeneration;
+    const controller = new AbortController();
+    this.requestController = controller;
     this.isLoadingMore.set(true);
     this.pageError.set(null);
     try {
-      const page = await this.api.getRecipes(PAGE_SIZE, this.cursor());
+      const page = this.bookId()
+        ? await this.bookApi.getBookRecipes(
+            this.bookId()!,
+            PAGE_SIZE,
+            this.cursor(),
+            controller.signal,
+          )
+        : await this.api.getRecipes(PAGE_SIZE, this.cursor(), controller.signal);
       if (
         this.destroyed ||
         !this.auth.isAuthenticated() ||
@@ -170,6 +209,7 @@ export default class RecipeList {
         listGeneration === this.listGeneration
       )
         this.isLoadingMore.set(false);
+      if (this.requestController === controller) this.requestController = undefined;
     }
   }
 
@@ -185,6 +225,7 @@ export default class RecipeList {
     this.allRecipes.set([]);
     this.pageError.set(null);
     this.isLoadingMore.set(false);
+    this.requestController?.abort();
     void this.loadPage();
   }
 
@@ -193,6 +234,7 @@ export default class RecipeList {
   }
 
   reloadRecipes(): void {
+    if (this.queryTransitionPending) return;
     this.refresh();
   }
 
@@ -210,11 +252,27 @@ export default class RecipeList {
 
   clearBookFilter(): void {
     if (!this.bookId()) return;
-    void this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { bookId: null },
-      queryParamsHandling: 'merge',
-    });
+    void this.router
+      .navigate([], {
+        relativeTo: this.route,
+        queryParams: { bookId: null },
+        queryParamsHandling: 'merge',
+      })
+      .then(() => queueMicrotask(() => this.focusBookChip(null)));
+  }
+
+  selectBook(id: string, selected: boolean): void {
+    void this.router
+      .navigate([], {
+        relativeTo: this.route,
+        queryParams: { bookId: selected ? id : null },
+        queryParamsHandling: 'merge',
+      })
+      .then(() => queueMicrotask(() => this.focusBookChip(selected ? id : null)));
+  }
+
+  bookChipSelected(id: string): boolean {
+    return this.bookId() === id;
   }
 
   isOwner(recipe: Recipe): boolean {
@@ -304,7 +362,9 @@ export default class RecipeList {
     const listGeneration = ++this.listGeneration;
     this.isLoadingMore.set(true);
     try {
-      const page = await this.api.getRecipes(PAGE_SIZE);
+      const page = this.bookId()
+        ? await this.bookApi.getBookRecipes(this.bookId()!, PAGE_SIZE)
+        : await this.api.getRecipes(PAGE_SIZE);
       if (
         this.destroyed ||
         !this.auth.isAuthenticated() ||
@@ -328,6 +388,72 @@ export default class RecipeList {
       )
         this.isLoadingMore.set(false);
     }
+  }
+
+  private async transitionToBook(id: string | null, initial: boolean): Promise<void> {
+    const transitionGeneration = ++this.queryTransitionGeneration;
+    this.queryTransitionPending = true;
+    this.requestController?.abort();
+    this.bookResolutionController?.abort();
+    this.listGeneration++;
+    this.bookId.set(id);
+    this.selectedBook.set(null);
+    this.bookFilterState.set(id ? 'resolving' : 'none');
+    this.allRecipes.set([]);
+    this.cursor.set(undefined);
+    this.pageError.set(null);
+    this.isLoadingMore.set(false);
+
+    if (!id) {
+      this.queryTransitionPending = false;
+      if (initial) this.resolveInitialQueryTransition();
+      else if (this.auth.isAuthenticated()) void this.loadPage();
+      return;
+    }
+
+    await this.auth.waitForReady();
+    if (this.destroyed || !this.auth.isAuthenticated() || this.bookId() !== id) {
+      if (transitionGeneration === this.queryTransitionGeneration)
+        this.queryTransitionPending = false;
+      if (initial) this.resolveInitialQueryTransition();
+      return;
+    }
+    const controller = new AbortController();
+    this.bookResolutionController = controller;
+    try {
+      const book =
+        this.bookCatalog.getCachedBookById(id) ??
+        (await this.bookApi.getBookById(id, controller.signal));
+      if (
+        this.destroyed ||
+        this.bookId() !== id ||
+        transitionGeneration !== this.queryTransitionGeneration
+      )
+        return;
+      if (!book || (book.status === 'PENDING_DELETE' && (book.undoUntil ?? 0) <= Date.now())) {
+        this.bookFilterState.set('unavailable');
+      } else {
+        this.selectedBook.set(book);
+        this.bookFilterState.set(book.status === 'PENDING_DELETE' ? 'pending' : 'active');
+      }
+    } catch {
+      if (this.bookId() === id) this.bookFilterState.set('unavailable');
+    } finally {
+      if (this.bookId() === id) {
+        this.queryTransitionPending = false;
+        if (initial) this.resolveInitialQueryTransition();
+        else if (this.bookFilterState() !== 'unavailable') void this.loadPage();
+      }
+      if (this.bookResolutionController === controller) this.bookResolutionController = undefined;
+    }
+  }
+
+  private focusBookChip(id: string | null): void {
+    const root = this.heading()?.nativeElement.closest('app-root') ?? document;
+    const target = id
+      ? root.querySelector<HTMLElement>(`[data-test="book-chip-${id}"]`)
+      : root.querySelector<HTMLElement>('#recipe-search');
+    target?.focus();
   }
 
   private focusAfterRemoval(successorId?: string): void {

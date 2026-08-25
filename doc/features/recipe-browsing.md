@@ -23,6 +23,16 @@ header owns the authenticated **New recipe** action; it is not a header nav link
 uses the placeholder `Search recipes` and has a clear button. Results region is
 `aria-live="polite"`. Anonymous users do not trigger a recipe API request.
 
+**Books:** authenticated users see active results from `GET /books` as
+toggleable chips. Selecting a chip writes `bookId` while preserving other URL
+parameters and loads relationship pages from `GET /books/{bookId}/recipes`.
+Title search remains local and combines with the server-side book filter.
+Direct URLs resolve the selected book before loading recipes, including
+recoverable pending-delete books. Missing, foreign, or expired books show an
+unavailable state and are cleared only by explicit user action. Query changes
+abort and invalidate prior requests; the initial query transition completes
+before an unfiltered request can begin.
+
 Recipe cards retain the rounded geometry while clipping the moss left rail to
 the card corners; the link's visible keyboard focus remains outside the clipped
 rail treatment.

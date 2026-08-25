@@ -51,6 +51,38 @@
       (bookFilterCleared)="clearBookFilter()"
       (recipesReloadRequested)="reloadRecipes()"
     />
+    <div class="mb-6" aria-labelledby="book-filter-label">
+      <p id="book-filter-label" class="mb-2 text-sm font-semibold text-ink-muted">Filter by book</p>
+      @if (bookFilterState() === 'resolving') {
+        <p role="status" class="text-sm text-ink-muted">Finding that book...</p>
+      } @else if (bookFilterState() === 'pending') {
+        <p role="status" class="text-sm text-ink-muted">
+          This book is pending deletion. Recipes remain available until the undo window ends.
+        </p>
+      } @else if (bookFilterState() === 'unavailable') {
+        <div class="flex flex-wrap items-center gap-3" role="alert">
+          <p class="text-sm text-danger">This book is unavailable.</p>
+          <button
+            type="button"
+            (click)="clearBookFilter()"
+            class="min-h-11 rounded-lg border border-sage px-3 text-sm font-semibold text-moss focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf/50"
+          >
+            Clear book filter
+          </button>
+        </div>
+      } @else if (bookCatalog.books().length) {
+        <div class="flex flex-wrap gap-2" role="list">
+          @for (book of bookCatalog.books(); track book.id) {
+            <app-book-filter-chip
+              [attr.data-test]="'book-chip-' + book.id"
+              [book]="book"
+              [selected]="bookChipSelected(book.id)"
+              (toggled)="selectBook(book.id, $event)"
+            />
+          }
+        </div>
+      }
+    </div>
     @if (createError(); as message) {
       <div
         role="alert"

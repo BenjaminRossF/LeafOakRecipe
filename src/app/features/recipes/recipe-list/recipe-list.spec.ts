@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { By } from '@angular/platform-browser';
 import { RECIPE_API } from '@app/core/api/recipe-api';
@@ -54,6 +54,8 @@ class Away {}
 describe('RecipeList', () => {
   let auth: ReturnType<typeof createAuthMock>;
   let getRecipes: ReturnType<typeof vi.fn>;
+  let getBookRecipes: ReturnType<typeof vi.fn>;
+  let getBookById: ReturnType<typeof vi.fn>;
   let deleteRecipe: ReturnType<typeof vi.fn>;
   let undoDeleteRecipe: ReturnType<typeof vi.fn>;
   let deleteBook: ReturnType<typeof vi.fn>;
@@ -86,6 +88,8 @@ describe('RecipeList', () => {
   async function setup(result: unknown = { recipes, cursor: undefined }) {
     auth = createAuthMock();
     getRecipes = vi.fn().mockResolvedValue(result);
+    getBookRecipes = vi.fn().mockResolvedValue(result);
+    getBookById = vi.fn().mockResolvedValue(book);
     deleteRecipe = vi.fn().mockResolvedValue({ ...recipes[0], status: 'PENDING_DELETE' });
     undoDeleteRecipe = vi.fn().mockResolvedValue({ ...recipes[0], status: 'ACTIVE' });
     deleteBook = vi.fn().mockResolvedValue({ ...book, status: 'PENDING_DELETE' });
@@ -99,6 +103,8 @@ describe('RecipeList', () => {
           provide: BOOK_API,
           useValue: {
             getBooks: vi.fn().mockResolvedValue({ books: [book] }),
+            getBookById,
+            getBookRecipes,
             deleteBook,
             undoDeleteBook,
           },
@@ -243,7 +249,7 @@ describe('RecipeList', () => {
     component.loadMore();
     await harness.fixture.whenStable();
     expect(getRecipes).toHaveBeenCalledTimes(2);
-    expect(getRecipes).toHaveBeenLastCalledWith(20, 'next');
+    expect(getRecipes).toHaveBeenLastCalledWith(20, 'next', expect.any(AbortSignal));
   });
 
   it('shows a named icon in both load-more states', async () => {
@@ -522,5 +528,63 @@ describe('RecipeList', () => {
     expect(
       (harness.fixture.nativeElement as HTMLElement).querySelector('app-recipe-card'),
     ).toBeNull();
+  });
+
+  it('gates the initial book request and applies title search locally', async () => {
+    let resolveBook!: (value: Book) => void;
+    await setup();
+    getBookById.mockReturnValue(new Promise<Book>((resolve) => (resolveBook = resolve)));
+    const harness = await RouterTestingHarness.create();
+    const componentPromise = harness.navigateByUrl('/recipes?bookId=book-1', RecipeList);
+    await wait(0);
+    expect(getRecipes).not.toHaveBeenCalled();
+    expect(getBookRecipes).not.toHaveBeenCalled();
+    resolveBook(book);
+    const component = await componentPromise;
+    await harness.fixture.whenStable();
+    expect(getRecipes).not.toHaveBeenCalled();
+    expect(getBookRecipes).toHaveBeenCalledOnce();
+    component.search.set('bread');
+    await harness.fixture.whenStable();
+    expect(component.filteredRecipes().map((recipe) => recipe.id)).toEqual(['2']);
+  });
+
+  it('restores and changes the book query without recreating the component', async () => {
+    await setup({ recipes: [recipes[1]], cursor: 'sparse-next' });
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes?foo=bar&bookId=book-1', RecipeList);
+    await harness.fixture.whenStable();
+    expect(getBookRecipes).toHaveBeenCalledWith('book-1', 20, undefined, expect.any(AbortSignal));
+    getBookRecipes.mockResolvedValueOnce({ recipes: [], cursor: undefined });
+    await harness.navigateByUrl('/recipes?foo=bar');
+    await harness.fixture.whenStable();
+    expect(component.bookId()).toBeNull();
+    expect(getRecipes).toHaveBeenCalled();
+    expect(TestBed.inject(Router).url).toBe('/recipes?foo=bar');
+  });
+
+  it('shows an unavailable direct book without calling relationship recipes', async () => {
+    await setup();
+    getBookById.mockRejectedValueOnce(new Error('foreign or missing'));
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes?bookId=missing', RecipeList);
+    await harness.fixture.whenStable();
+    expect(getBookRecipes).not.toHaveBeenCalled();
+    expect((harness.fixture.nativeElement as HTMLElement).textContent).toContain(
+      'This book is unavailable.',
+    );
+    expect(TestBed.inject(Router).url).toContain('bookId=missing');
+  });
+
+  it('continues sparse book pages when the relationship returns a cursor', async () => {
+    await setup({ recipes: [recipes[0]], cursor: 'next' });
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes?bookId=book-1', RecipeList);
+    await harness.fixture.whenStable();
+    getBookRecipes.mockResolvedValueOnce({ recipes: [recipes[1]], cursor: undefined });
+    component.loadMore();
+    await harness.fixture.whenStable();
+    expect(getBookRecipes).toHaveBeenLastCalledWith('book-1', 20, 'next', expect.any(AbortSignal));
+    expect(component.allRecipes().map((recipe) => recipe.id)).toEqual(['1', '2']);
   });
 });
