@@ -8,6 +8,7 @@ import { RECIPE_API } from '@app/core/api/recipe-api';
 import { BOOK_API } from '@app/core/api/book-api';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { AuthService } from '@app/core/auth/auth.service';
+import { Book } from '@app/core/models/book';
 import { Recipe } from '@app/core/models/recipe';
 import { ToastService } from '@app/core/toast/toast.service';
 import { afterEach } from 'vitest';
@@ -35,6 +36,16 @@ const recipes: Recipe[] = [
   },
 ];
 
+const book: Book = {
+  id: 'book-1',
+  userId: 'u1',
+  bookName: 'Meals',
+  normalizedBookName: 'meals',
+  icon: 'Soup',
+  color: '#3F5C45',
+  status: 'ACTIVE',
+};
+
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 @Component({ template: '' })
@@ -45,6 +56,8 @@ describe('RecipeList', () => {
   let getRecipes: ReturnType<typeof vi.fn>;
   let deleteRecipe: ReturnType<typeof vi.fn>;
   let undoDeleteRecipe: ReturnType<typeof vi.fn>;
+  let deleteBook: ReturnType<typeof vi.fn>;
+  let undoDeleteBook: ReturnType<typeof vi.fn>;
 
   afterEach(async () => {
     try {
@@ -75,12 +88,21 @@ describe('RecipeList', () => {
     getRecipes = vi.fn().mockResolvedValue(result);
     deleteRecipe = vi.fn().mockResolvedValue({ ...recipes[0], status: 'PENDING_DELETE' });
     undoDeleteRecipe = vi.fn().mockResolvedValue({ ...recipes[0], status: 'ACTIVE' });
+    deleteBook = vi.fn().mockResolvedValue({ ...book, status: 'PENDING_DELETE' });
+    undoDeleteBook = vi.fn().mockResolvedValue({ ...book, status: 'ACTIVE' });
     await TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'recipes', component: RecipeList }]),
         { provide: AuthService, useValue: auth },
         { provide: RECIPE_API, useValue: { getRecipes, deleteRecipe, undoDeleteRecipe } },
-        { provide: BOOK_API, useValue: { getBooks: vi.fn().mockResolvedValue({ books: [] }) } },
+        {
+          provide: BOOK_API,
+          useValue: {
+            getBooks: vi.fn().mockResolvedValue({ books: [book] }),
+            deleteBook,
+            undoDeleteBook,
+          },
+        },
       ],
     }).compileComponents();
   }
@@ -127,6 +149,32 @@ describe('RecipeList', () => {
     await harness.fixture.whenStable();
     expect(component.bookId()).toBeNull();
     expect(getRecipes.mock.calls.length).toBeGreaterThan(callsBeforeReload);
+  });
+
+  it('clears a selected book only after the real book delete succeeds', async () => {
+    let resolveDelete!: (deleted: Book) => void;
+    await setup();
+    deleteBook.mockReturnValue(new Promise<Book>((resolve) => (resolveDelete = resolve)));
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes?bookId=book-1', RecipeList);
+    await harness.fixture.whenStable();
+    const management = harness.fixture.debugElement.query(By.directive(RecipeListBookManagement))
+      .componentInstance as RecipeListBookManagement;
+    management.catalog.reconcile(book);
+    expect(management.catalog.books()).toContainEqual(book);
+    const callsBeforeDelete = getRecipes.mock.calls.length;
+
+    const pendingDelete = management.delete(book);
+    await Promise.resolve();
+    expect(component.bookId()).toBe('book-1');
+    expect(getRecipes).toHaveBeenCalledTimes(callsBeforeDelete);
+
+    resolveDelete({ ...book, status: 'PENDING_DELETE' });
+    await pendingDelete;
+    await harness.fixture.whenStable();
+    expect(component.bookId()).toBeNull();
+    expect(getRecipes.mock.calls.length).toBeGreaterThan(callsBeforeDelete);
+    expect(management.catalog.books()).not.toContainEqual(book);
   });
 
   it('renders success, filters, and clears search accessibly', async () => {

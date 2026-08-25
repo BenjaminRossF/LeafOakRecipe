@@ -1,11 +1,13 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { BOOK_API } from '@app/core/api/book-api';
 import { Book } from '@app/core/models/book';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
 import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
+import { ToastService } from '@app/core/toast/toast.service';
+import { afterEach } from 'vitest';
 import { RecipeListBookManagement } from './recipe-list-book-management';
 
 const book: Book = {
@@ -19,6 +21,21 @@ const book: Book = {
 };
 
 describe('RecipeListBookManagement', () => {
+  const fixtures = new Set<ComponentFixture<RecipeListBookManagement>>();
+
+  afterEach(async () => {
+    for (const fixture of fixtures) fixture.destroy();
+    fixtures.clear();
+    try {
+      TestBed.inject(ToastService).invalidate();
+    } catch {
+      // This suite supplies a coordinator fake and may not instantiate ToastService.
+    }
+    await TestBed.resetTestingModule();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
   it('owns typed create, update, and delete API orchestration', async () => {
     const api = {
       createBook: vi.fn().mockResolvedValue(book),
@@ -49,6 +66,7 @@ describe('RecipeListBookManagement', () => {
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(RecipeListBookManagement);
+    fixtures.add(fixture);
     const created = vi.fn();
     const updated = vi.fn();
     const deleted = vi.fn();
@@ -108,6 +126,7 @@ describe('RecipeListBookManagement', () => {
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(RecipeListBookManagement);
+    fixtures.add(fixture);
     await fixture.componentInstance.delete(book);
     const message = fixture.componentInstance.error()!;
     expect(message).toContain('Meals');

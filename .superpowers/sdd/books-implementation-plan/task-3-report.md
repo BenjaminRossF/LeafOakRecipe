@@ -28,3 +28,11 @@ Book management now uses the coordinator, invalidates the catalog only after con
 - Added focused coverage for parent integration, contextual statuses, backend-expired Undo, typed restoration, and toast arbitration.
 
 Review-fix verification: 46 focused tests passed; full suite passed with 25 files and 365 tests; production build passed with a 542.35 kB initial-bundle warning.
+
+## Remaining Review Gaps
+
+- Added a parent-level RouterTestingHarness test that invokes the rendered management component's real `delete(book)` flow with a deferred Book API response, proving selected-filter clearing and recipe reload wait for server confirmation and catalog state reconciliation.
+- Added book-management focus restoration coverage through the actual toast outlet fallback target.
+- Added explicit management-spec fixture destruction, toast invalidation where available, TestBed reset, and real timer/mock restoration.
+
+Remaining-gap verification: focused recipe-list, management, and toast suites passed with 32 tests; full suite passed with 25 files and 367 tests; production build passed with a 542.35 kB initial-bundle warning.

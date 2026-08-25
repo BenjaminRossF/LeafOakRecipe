@@ -94,4 +94,29 @@ describe('ToastOutlet', () => {
     expect(document.activeElement).toBe(restoredLink);
     root.remove();
   });
+
+  it('returns focus to the book management control after book Undo resolves', async () => {
+    await TestBed.configureTestingModule({ imports: [ToastOutlet] }).compileComponents();
+    const fixture = TestBed.createComponent(ToastOutlet);
+    const toast = TestBed.inject(ToastService);
+    const root = document.createElement('app-root');
+    const managementControl = document.createElement('button');
+    managementControl.setAttribute('data-test', 'book-management-control');
+    root.append(fixture.nativeElement, managementControl);
+    document.body.append(root);
+    toast.show('Deleted “Meals”.', {
+      label: 'Undo',
+      callback: () => toast.resolveSuccess('Restored “Meals”'),
+    });
+    await fixture.whenStable();
+    const undo = fixture.nativeElement.querySelector(
+      '[data-test="toast-action"]',
+    ) as HTMLButtonElement;
+    undo.focus();
+    undo.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await fixture.whenStable();
+    expect(document.activeElement).toBe(managementControl);
+    root.remove();
+  });
 });
