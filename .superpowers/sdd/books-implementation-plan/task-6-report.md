@@ -9,7 +9,7 @@ browser verification is claimed.
 
 ## Verification
 
-- Focused Books/API, normalization, catalog, modal, picker, management, coordinator, list, detail, badge, and chip specs: passed, 11 test files and 306 tests.
+- Focused Books/API, normalization, catalog, modal, picker, management, coordinator, list, detail, badge, and chip specs: passed, 9 test files and 300 tests. Normalization is covered in the HTTP API spec.
 - Full `pnpm test`: passed, 25 test files and 396 tests.
 - `pnpm build`: passed; initial `545.79 kB`, lazy chunks emitted with hashed names.
 - `ng build --configuration development`: passed with the configured environment file replacement.
