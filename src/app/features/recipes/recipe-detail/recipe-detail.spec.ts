@@ -4224,4 +4224,161 @@ describe('RecipeDetail', () => {
     await wait(20);
     expect(api.updateRecipe).not.toHaveBeenCalled();
   });
+
+  it('hydrates attached books for an authenticated non-owner recipe view', async () => {
+    userId.set(OTHER_ID);
+    bookApi.getRecipeBooks.mockResolvedValueOnce({ books: [baseBook()], cursor: undefined });
+    const { fixture } = await render();
+
+    expect(bookApi.getRecipeBooks).toHaveBeenCalledWith('7', 20, undefined, expect.anything());
+    expect(fixture.nativeElement.querySelectorAll('[data-test="book-badge"]')).toHaveLength(1);
+    expect(fixture.nativeElement.querySelector('[data-test="recipe-actions-trigger"]')).toBeNull();
+  });
+
+  it('discards stale hydration after same-instance route replacement', async () => {
+    let resolveStale!: (page: { books: Book[]; cursor?: string }) => void;
+    bookApi.getRecipeBooks.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveStale = resolve)),
+    );
+    bookApi.getRecipeBooks.mockResolvedValue({ books: [], cursor: undefined });
+    const harness = await RouterTestingHarness.create();
+    const firstNavigation = harness.navigateByUrl('/recipes/7', RecipeDetail);
+    await vi.waitFor(() => expect(bookApi.getRecipeBooks).toHaveBeenCalled());
+    await harness.navigateByUrl('/recipes/8', RecipeDetail);
+    resolveStale({ books: [baseBook()], cursor: undefined });
+    await firstNavigation.catch(() => undefined);
+    await wait(50);
+    expect(
+      harness.fixture.nativeElement.querySelector(
+        '[data-test="recipe-detail"] [data-test="book-badge"]',
+      ),
+    ).toBeNull();
+  });
+
+  it('clears hydration synchronously on logout and ignores the late page', async () => {
+    let resolvePage!: (page: { books: Book[]; cursor?: string }) => void;
+    bookApi.getRecipeBooks.mockImplementationOnce(
+      () => new Promise((resolve) => (resolvePage = resolve)),
+    );
+    const harness = await RouterTestingHarness.create();
+    const navigation = harness.navigateByUrl('/recipes/7', RecipeDetail);
+    await vi.waitFor(() => expect(bookApi.getRecipeBooks).toHaveBeenCalled());
+    const auth = TestBed.inject(AuthService);
+    (auth.isAuthenticated as ReturnType<typeof signal>).set(false);
+    userId.set(null);
+    sessionGeneration.set(2);
+    expect(harness.fixture.nativeElement.querySelector('[data-test="book-badge"]')).toBeNull();
+    resolvePage({ books: [baseBook()], cursor: undefined });
+    await navigation.catch(() => undefined);
+    await wait(50);
+    expect(
+      harness.fixture.nativeElement.querySelector(
+        '[data-test="recipe-detail"] [data-test="book-badge"]',
+      ),
+    ).toBeNull();
+  });
+
+  it('clears hydration on ownership change without allowing the old page to land', async () => {
+    let resolvePage!: (page: { books: Book[]; cursor?: string }) => void;
+    bookApi.getRecipeBooks.mockImplementationOnce(
+      () => new Promise((resolve) => (resolvePage = resolve)),
+    );
+    bookApi.getRecipeBooks.mockResolvedValue({ books: [], cursor: undefined });
+    const harness = await RouterTestingHarness.create();
+    const navigation = harness.navigateByUrl('/recipes/7', RecipeDetail);
+    await vi.waitFor(() => expect(bookApi.getRecipeBooks).toHaveBeenCalled());
+    userId.set(OTHER_ID);
+    expect(harness.fixture.nativeElement.querySelector('[data-test="book-badge"]')).toBeNull();
+    resolvePage({ books: [baseBook()], cursor: undefined });
+    await navigation.catch(() => undefined);
+    await wait(50);
+    expect(
+      harness.fixture.nativeElement.querySelector(
+        '[data-test="recipe-detail"] [data-test="book-badge"]',
+      ),
+    ).toBeNull();
+  });
+
+  it('discards a late hydration result after the detail instance is destroyed', async () => {
+    let resolvePage!: (page: { books: Book[]; cursor?: string }) => void;
+    bookApi.getRecipeBooks.mockImplementationOnce(
+      () => new Promise((resolve) => (resolvePage = resolve)),
+    );
+    const harness = await RouterTestingHarness.create();
+    const navigation = harness.navigateByUrl('/recipes/7', RecipeDetail);
+    await vi.waitFor(() => expect(bookApi.getRecipeBooks).toHaveBeenCalled());
+    await harness.navigateByUrl('/recipes', RecipeList);
+    resolvePage({ books: [baseBook()], cursor: undefined });
+    await navigation.catch(() => undefined);
+    await wait(50);
+    expect(
+      harness.fixture.nativeElement.querySelector(
+        '[data-test="recipe-detail"] [data-test="book-badge"]',
+      ),
+    ).toBeNull();
+  });
+
+  it('waits for an attachment before DELETE and never refreshes after deletion starts', async () => {
+    let resolveAttach!: () => void;
+    const order: string[] = [];
+    bookApi.attachBook.mockImplementationOnce(async () => {
+      order.push('ATTACH');
+      await new Promise<void>((resolve) => (resolveAttach = resolve));
+    });
+    api.deleteRecipe.mockImplementationOnce(async () => {
+      order.push('DELETE');
+      return baseRecipe({ status: 'PENDING_DELETE' });
+    });
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const hydrationCalls = bookApi.getRecipeBooks.mock.calls.length;
+    component.onBookAttach('book-1');
+    await wait(10);
+    expect(bookApi.attachBook).toHaveBeenCalledOnce();
+    const deletion = component.deleteRecipe();
+    await wait(20);
+    expect(api.deleteRecipe).not.toHaveBeenCalled();
+    resolveAttach();
+    await deletion;
+    expect(order).toEqual(['ATTACH', 'DELETE']);
+    expect(bookApi.getRecipeBooks).toHaveBeenCalledTimes(hydrationCalls);
+  });
+
+  it('keeps a created book and shows its relationship error when automatic attach fails', async () => {
+    const created = baseBook({ id: 'book-created', bookName: 'Created shelf' });
+    bookApi.createBook.mockResolvedValueOnce(created);
+    bookApi.attachBook.mockRejectedValueOnce(new ApiErrorResponse(409, { error: 'conflict' }));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await component.createBook({ bookName: 'Created shelf', icon: 'Soup', color: '#3F5C45' });
+
+    expect(component.bookCatalog.getCachedBookById('book-created')).toEqual(created);
+    expect(component.relationshipErrors()['book-created']).toContain('changed');
+    expect(component.bookModalOpen()).toBe(false);
+  });
+
+  it('keeps the modal open and reports a create failure', async () => {
+    bookApi.createBook.mockRejectedValueOnce(new Error('offline'));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    component.onBookCreateIntent();
+    await component.createBook({ bookName: 'Unavailable', icon: 'Soup', color: '#3F5C45' });
+
+    expect(component.bookModalOpen()).toBe(true);
+    expect(component.bookModalError()).toBe("Couldn't create the book.");
+  });
+
+  it('restores focus after closing the recipe actions disclosure', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    const trigger = harness.fixture.nativeElement.querySelector(
+      '[data-test="recipe-actions-trigger"]',
+    ) as HTMLButtonElement;
+    trigger.focus();
+    component.toggleRecipeActions(trigger);
+    component.closeRecipeActions();
+    await wait(20);
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger.classList).toContain('min-h-11');
+  });
 });
