@@ -417,7 +417,8 @@ export default class RecipeList {
 
     if (!id) {
       this.queryTransitionPending = false;
-      if (initial) this.completeInitialQueryTransition();
+      if (initial && transitionGeneration === this.queryTransitionGeneration)
+        this.completeInitialQueryTransition();
       else if (this.auth.isAuthenticated()) void this.loadPage();
       this.scheduleQueryFocus();
       return;
@@ -432,7 +433,8 @@ export default class RecipeList {
     ) {
       if (transitionGeneration === this.queryTransitionGeneration)
         this.queryTransitionPending = false;
-      if (initial) this.completeInitialQueryTransition();
+      if (initial && transitionGeneration === this.queryTransitionGeneration)
+        this.completeInitialQueryTransition();
       return;
     }
     const controller = new AbortController();

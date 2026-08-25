@@ -616,6 +616,37 @@ describe('RecipeList', () => {
     await firstNavigation;
   });
 
+  it('does not release the initial gate from stale A readiness after navigating to B', async () => {
+    let releaseReady!: () => void;
+    const ready = new Promise<void>((resolve) => (releaseReady = resolve));
+    const resolvers = new Map<string, Array<(value: Book) => void>>();
+    await setup();
+    auth.waitForReady.mockReturnValue(ready);
+    getBookById.mockImplementation(
+      (id: string) =>
+        new Promise<Book>((resolve) => {
+          const pending = resolvers.get(id) ?? [];
+          pending.push(resolve);
+          resolvers.set(id, pending);
+        }),
+    );
+    const harness = await RouterTestingHarness.create();
+    const initialNavigation = harness.navigateByUrl('/recipes?bookId=A', RecipeList);
+    await wait(0);
+    const currentNavigation = harness.navigateByUrl('/recipes?bookId=B', RecipeList);
+    await wait(0);
+    releaseReady();
+    await vi.waitFor(() => expect(resolvers.get('B')).toHaveLength(1));
+    expect(getBookRecipes).not.toHaveBeenCalled();
+
+    resolvers.get('B')?.[0]({ ...book, id: 'B' });
+    await currentNavigation;
+    await harness.fixture.whenStable();
+    expect(getBookRecipes).toHaveBeenCalledWith('B', 20, undefined, expect.any(AbortSignal));
+    resolvers.get('A')?.[0]({ ...book, id: 'A' });
+    await initialNavigation;
+  });
+
   it('ignores stale A-to-B-to-A transition completions', async () => {
     const resolvers = new Map<string, Array<(value: Book) => void>>();
     await setup();

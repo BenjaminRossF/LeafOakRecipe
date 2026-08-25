@@ -58,3 +58,19 @@ Fixed stale A-to-B-to-A query transition completion handling.
 ## Verification
 
 - Focused recipe-list tests: 34 passed.
+
+# Task 4 Initial Readiness Race Fix
+
+## Status
+
+Fixed stale initial transitions releasing the initializer after delayed auth readiness.
+
+## Fixes
+
+- Carried transition generation through the awaited `waitForReady()` branch.
+- Allowed only the current initial transition to complete the initialization gate.
+- Added a delayed-readiness A-to-B RouterTestingHarness regression test proving no recipe load starts before B hydration completes.
+
+## Verification
+
+- Focused recipe-list tests: 35 passed.
