@@ -185,6 +185,44 @@ describe('RecipeListBookManagement', () => {
     expect(fixture.componentInstance.error()).toBe('A book with this name already exists.');
   });
 
+  it('resets pending state after client validation so a valid save can proceed', async () => {
+    const api = {
+      createBook: vi.fn().mockResolvedValue(book),
+      updateBook: vi.fn(),
+    };
+    const catalog = {
+      books: signal<readonly Book[]>([]),
+      error: signal<string | null>(null),
+      isLoading: signal(false),
+      loadFirstPage: vi.fn(),
+      refresh: vi.fn().mockResolvedValue(undefined),
+      invalidate: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    const deletionCoordinator = {
+      delete: vi.fn(),
+      onRestoration: vi.fn(() => () => undefined),
+      restoredResource: signal(null),
+    };
+    await TestBed.configureTestingModule({
+      imports: [RecipeListBookManagement],
+      providers: [
+        { provide: BOOK_API, useValue: api },
+        { provide: BookCatalogService, useValue: catalog },
+        { provide: RecipeDeletionCoordinator, useValue: deletionCoordinator },
+        provideRouter([]),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(RecipeListBookManagement);
+    fixtures.add(fixture);
+
+    await fixture.componentInstance.save({ bookName: '   ', icon: 'Soup', color: '#3F5C45' });
+    expect(fixture.componentInstance.pendingId()).toBeNull();
+    await fixture.componentInstance.save({ bookName: 'Meals', icon: 'Soup', color: '#3F5C45' });
+
+    expect(api.createBook).toHaveBeenCalledOnce();
+  });
+
   it.for([400, 404, 409] as const)('keeps book delete status %s contextual', async (status) => {
     const api = {
       deleteBook: vi.fn().mockRejectedValue(new ApiErrorResponse(status, { error: 'failure' })),

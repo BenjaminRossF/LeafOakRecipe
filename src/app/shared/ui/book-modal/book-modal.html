@@ -151,7 +151,7 @@
           >
           <button
             type="submit"
-            [disabled]="busy()"
+            [disabled]="busy() || !bookForm().valid()"
             class="inline-flex min-h-11 items-center rounded-lg bg-moss px-5 text-sm font-semibold text-cream hover:bg-moss-deep disabled:cursor-wait disabled:opacity-50"
           >
             {{ busy() ? 'Saving...' : 'Save book' }}

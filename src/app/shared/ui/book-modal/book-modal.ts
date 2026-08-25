@@ -10,7 +10,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { FormField, form, maxLength, required, submit } from '@angular/forms/signals';
+import { FormField, form, required, submit, validate } from '@angular/forms/signals';
 import {
   LucideCakeSlice,
   LucideCookie,
@@ -24,7 +24,7 @@ import {
   LucideWine,
   LucideX,
 } from '@lucide/angular';
-import { CreateBook, Book, normalizeBookName } from '@app/core/models/book';
+import { CreateBook } from '@app/core/models/book';
 
 export type BookModalMode = 'create' | 'edit';
 export type BookModalValue = CreateBook;
@@ -95,7 +95,11 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   readonly model = signal<BookModalValue>(this.initialValue());
   readonly bookForm = form(this.model, (schema) => {
     required(schema.bookName, { message: 'Book name is required.' });
-    maxLength(schema.bookName, 256, { message: 'Book names can be at most 256 characters.' });
+    validate(schema.bookName, ({ value }) =>
+      value().trim().length > 256
+        ? { kind: 'maxLength', message: 'Book names can be at most 256 characters.' }
+        : undefined,
+    );
     required(schema.icon, { message: 'Choose an icon.' });
     required(schema.color, { message: 'Choose a color.' });
   });
@@ -124,7 +128,7 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   onSubmit(): void {
     void submit(this.bookForm, async () => {
       const value = this.model();
-      const bookName = normalizeBookName(value.bookName);
+      const bookName = value.bookName.trim();
       if (!bookName || bookName.length > 256) return;
       this.submitted.emit({ ...value, bookName, color: value.color.toUpperCase() });
     });

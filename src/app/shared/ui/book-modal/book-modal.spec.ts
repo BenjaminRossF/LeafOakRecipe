@@ -46,6 +46,48 @@ describe('BookModal', () => {
     expect(fixture.componentInstance.model().color).toBe('#ABCDEF');
   });
 
+  it('accepts 256 trimmed characters without truncating the input', async () => {
+    await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
+    const fixture = TestBed.createComponent(BookModal);
+    const submitted = vi.fn();
+    fixture.componentInstance.submitted.subscribe(submitted);
+    await fixture.whenStable();
+    const value = `  ${'a'.repeat(256)}  `;
+    const name = fixture.nativeElement.querySelector('#book-name') as HTMLInputElement;
+    name.value = value;
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    await fixture.whenStable();
+    expect(fixture.componentInstance.model().bookName).toBe(value);
+    fixture.nativeElement.querySelector('form').requestSubmit();
+    await fixture.whenStable();
+    expect(submitted).toHaveBeenCalledWith({
+      bookName: 'a'.repeat(256),
+      icon: 'Utensils',
+      color: '#3F5C45',
+    });
+  });
+
+  it('rejects 257 trimmed characters with inline validation', async () => {
+    await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
+    const fixture = TestBed.createComponent(BookModal);
+    const submitted = vi.fn();
+    fixture.componentInstance.submitted.subscribe(submitted);
+    await fixture.whenStable();
+    const name = fixture.nativeElement.querySelector('#book-name') as HTMLInputElement;
+    name.value = `  ${'a'.repeat(257)}  `;
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('form').requestSubmit();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain(
+      'Book names can be at most 256 characters.',
+    );
+    expect((fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(submitted).not.toHaveBeenCalled();
+  });
+
   it('locks and restores document background, scroll, and launcher focus', async () => {
     const launcher = document.createElement('button');
     launcher.id = 'modal-launcher';
@@ -82,7 +124,9 @@ describe('BookModal', () => {
     fixture.componentInstance.cancelled.subscribe(cancelled);
     await fixture.whenStable();
     const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
-    const focusable = [...dialog.querySelectorAll<HTMLElement>('button, input:not([disabled])')];
+    const focusable = [
+      ...dialog.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled])'),
+    ];
     focusable.at(-1)?.focus();
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
     expect(document.activeElement).toBe(focusable[0]);

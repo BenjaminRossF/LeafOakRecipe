@@ -74,10 +74,12 @@ export class RecipeListBookManagement implements OnInit {
     const bookName = normalizeBookName(value.bookName);
     if (!bookName) {
       this.error.set('Book name is required.');
+      this.pendingId.set(null);
       return;
     }
     if (trimmedName.length > 256) {
       this.error.set('Book names can be at most 256 characters.');
+      this.pendingId.set(null);
       return;
     }
     const normalizedValue = { ...value, bookName };

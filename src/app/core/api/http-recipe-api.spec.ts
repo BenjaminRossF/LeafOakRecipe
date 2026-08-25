@@ -86,6 +86,47 @@ describe('HttpRecipeApi', () => {
     await expect(result).resolves.toEqual({ ...recipe, status: 'ACTIVE' });
   });
 
+  it('encodes special-character IDs in every item URL', async () => {
+    const id = 'recipe/a?b#c';
+    const encodedId = encodeURIComponent(id);
+    const operations = [
+      {
+        request: () => api.getRecipeById(id),
+        url: `${API_URL}/recipes/${encodedId}`,
+        method: 'GET',
+        body: undefined,
+      },
+      {
+        request: () => api.updateRecipe(id, { title: 'Updated' }),
+        url: `${API_URL}/recipes/${encodedId}`,
+        method: 'PATCH',
+        body: { title: 'Updated' },
+      },
+      {
+        request: () => api.deleteRecipe(id),
+        url: `${API_URL}/recipes/${encodedId}`,
+        method: 'DELETE',
+        body: undefined,
+      },
+      {
+        request: () => api.undoDeleteRecipe(id),
+        url: `${API_URL}/recipes/${encodedId}/undo-delete`,
+        method: 'POST',
+        body: undefined,
+      },
+    ] as const;
+
+    for (const operation of operations) {
+      const result = operation.request();
+      await settle();
+      const request = http.expectOne(operation.url);
+      expect(request.request.method).toBe(operation.method);
+      expect(request.request.body).toEqual(operation.body ?? null);
+      request.flush(recipe);
+      await expect(result).resolves.toEqual(recipe);
+    }
+  });
+
   it('does not start a request until auth readiness resolves', async () => {
     let resolveReady!: () => void;
     auth.waitForReady.mockImplementation(

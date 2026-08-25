@@ -9,6 +9,7 @@ import { environment } from '@environments/environment';
 
 const BASE = (path: string) => `${environment.apiUrl}${path}`;
 const REQUEST_TIMEOUT_MS = 20_000;
+const segment = (value: string): string => encodeURIComponent(value);
 
 @Service({ autoProvided: false })
 export class HttpRecipeApi implements RecipeApi {
@@ -26,7 +27,12 @@ export class HttpRecipeApi implements RecipeApi {
   }
 
   async getRecipeById(id: string, abortSignal?: AbortSignal): Promise<Recipe | undefined> {
-    return this.request<Recipe | undefined>('GET', BASE(`/recipes/${id}`), undefined, abortSignal);
+    return this.request<Recipe | undefined>(
+      'GET',
+      BASE(`/recipes/${segment(id)}`),
+      undefined,
+      abortSignal,
+    );
   }
 
   async createRecipe(abortSignal?: AbortSignal): Promise<Recipe> {
@@ -34,15 +40,20 @@ export class HttpRecipeApi implements RecipeApi {
   }
 
   async updateRecipe(id: string, patch: PatchRecipe, abortSignal?: AbortSignal): Promise<Recipe> {
-    return this.request<Recipe>('PATCH', BASE(`/recipes/${id}`), patch, abortSignal);
+    return this.request<Recipe>('PATCH', BASE(`/recipes/${segment(id)}`), patch, abortSignal);
   }
 
   async deleteRecipe(id: string, abortSignal?: AbortSignal): Promise<Recipe> {
-    return this.request<Recipe>('DELETE', BASE(`/recipes/${id}`), undefined, abortSignal);
+    return this.request<Recipe>('DELETE', BASE(`/recipes/${segment(id)}`), undefined, abortSignal);
   }
 
   async undoDeleteRecipe(id: string, abortSignal?: AbortSignal): Promise<Recipe> {
-    return this.request<Recipe>('POST', BASE(`/recipes/${id}/undo-delete`), undefined, abortSignal);
+    return this.request<Recipe>(
+      'POST',
+      BASE(`/recipes/${segment(id)}/undo-delete`),
+      undefined,
+      abortSignal,
+    );
   }
 
   private async request<T>(
