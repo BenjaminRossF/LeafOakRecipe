@@ -32,6 +32,9 @@ import {
   validate,
 } from '@angular/forms/signals';
 import { RECIPE_API, PatchRecipe } from '@app/core/api/recipe-api';
+import { BOOK_API, BookApi } from '@app/core/api/book-api';
+import { BookCatalogService } from '@app/core/books/book-catalog.service';
+import { Book } from '@app/core/models/book';
 import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { Recipe, Unit } from '@app/core/models/recipe';
@@ -43,6 +46,9 @@ import {
 import { ToastService } from '@app/core/toast/toast.service';
 import { SaveIndicator, SaveStatus } from '@shared/ui/save-indicator/save-indicator';
 import { UserBadge } from '@shared/ui/user-badge/user-badge';
+import { BookBadge } from '@shared/ui/book-badge/book-badge';
+import { BookPicker } from '@shared/ui/book-picker/book-picker';
+import { BookModal, BookModalValue } from '@shared/ui/book-modal/book-modal';
 
 const TITLE_MAX = 80;
 const INGREDIENT_NAME_MAX = 60;
@@ -79,6 +85,9 @@ type TouchActionsAnchor =
     FormField,
     SaveIndicator,
     UserBadge,
+    BookBadge,
+    BookPicker,
+    BookModal,
     LucideArrowDown,
     LucideArrowUp,
     LucideEllipsis,
@@ -97,6 +106,8 @@ type TouchActionsAnchor =
 })
 export default class RecipeDetail {
   private readonly api = inject(RECIPE_API);
+  private readonly bookApi = inject<BookApi>(BOOK_API);
+  readonly bookCatalog = inject(BookCatalogService);
   private readonly userApi = inject(USER_API);
   readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
@@ -111,6 +122,50 @@ export default class RecipeDetail {
   readonly recipeResource = resource({
     params: () => this.id(),
     loader: ({ params, abortSignal }) => this.api.getRecipeById(params, abortSignal),
+  });
+
+  readonly attachedBooksResource = resource({
+    params: () => ({
+      id: this.id(),
+      session: this.currentSessionGeneration(),
+      userId: this.auth.userId(),
+      owner:
+        !!this.recipeResource.value() && this.recipeResource.value()!.userId === this.auth.userId(),
+    }),
+    loader: async ({ params, abortSignal }) => {
+      await this.auth.waitForReady();
+      if (
+        abortSignal.aborted ||
+        !this.auth.isAuthenticated() ||
+        !params.owner ||
+        params.session !== this.currentSessionGeneration() ||
+        params.userId !== this.auth.userId()
+      )
+        return [];
+
+      const books = new Map<string, Book>();
+      let cursor: string | undefined;
+      try {
+        do {
+          const page = await this.bookApi.getRecipeBooks(params.id, 20, cursor, abortSignal);
+          if (
+            abortSignal.aborted ||
+            !this.auth.isAuthenticated() ||
+            params.session !== this.currentSessionGeneration() ||
+            params.userId !== this.auth.userId() ||
+            !this.isRecipeOwner() ||
+            this.id() !== params.id
+          )
+            return [];
+          for (const book of page.books) if (book.status === 'ACTIVE') books.set(book.id, book);
+          // Cursor presence, not the number of hydrated active books, controls pagination.
+          cursor = page.cursor;
+        } while (cursor !== undefined);
+      } catch {
+        return [];
+      }
+      return [...books.values()];
+    },
   });
 
   readonly authorResource = resource({
@@ -157,6 +212,19 @@ export default class RecipeDetail {
   readonly backendError = signal<string | null>(null);
   readonly touchActionsTarget = signal<TouchActionsTarget>(null);
   readonly touchActionsPosition = signal<TouchActionsPosition | null>(null);
+  readonly recipeActionsOpen = signal(false);
+  readonly recipeActionsPosition = signal<TouchActionsPosition | null>(null);
+  readonly bookModalOpen = signal(false);
+  readonly bookModalBusy = signal(false);
+  readonly bookModalError = signal<string | null>(null);
+  readonly relationshipErrors = signal<Readonly<Record<string, string>>>({});
+  readonly pendingBookIds = signal<ReadonlySet<string>>(new Set());
+  private readonly relationshipOperations = new Map<
+    string,
+    { desired: boolean; promise: Promise<void> }
+  >();
+  private relationshipGeneration = 0;
+  private recipeActionsTrigger: HTMLElement | null = null;
 
   /** 404 = missing recipe OR cross-user access — backend never distinguishes (doc/api-reference.md GET /recipes/{id}). */
   isNotFoundError(err: unknown): boolean {
@@ -408,12 +476,16 @@ export default class RecipeDetail {
       this.backendError.set(null);
       this.deleteError.set(null);
       this.isDeleting.set(false);
+      this.closeRecipeActions({ restoreFocus: false });
+      this.invalidateAttachedBooks();
     });
 
     // Authentication can change while an ingredient editor is open. Drop its
     // draft and pending debounce immediately so the next render is read-only.
     effect(() => {
       if (this.isOwner()) return;
+      this.closeRecipeActions({ restoreFocus: false });
+      this.invalidateAttachedBooks();
       if (this.touchActionsTarget() !== null) {
         this.closeTouchActions({ restoreFocus: false });
       }
@@ -431,14 +503,159 @@ export default class RecipeDetail {
       if (this.auth.isAuthenticated()) return;
       this.operationGeneration++;
       this.isDeleting.set(false);
+      this.invalidateAttachedBooks();
     });
 
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
       this.operationGeneration++;
+      this.relationshipGeneration++;
+      this.invalidateAttachedBooks();
       if (this.pendingSave) clearTimeout(this.pendingSave.timer);
       if (this.savedTimeout) clearTimeout(this.savedTimeout);
     });
+  }
+
+  readonly attachedBooks = computed(() => {
+    const value = this.attachedBooksResource.value();
+    return value ?? [];
+  });
+
+  readonly attachedBookIds = computed(() => new Set(this.attachedBooks().map((book) => book.id)));
+
+  private currentSessionGeneration(): number {
+    return typeof this.auth.sessionGeneration === 'function' ? this.auth.sessionGeneration() : 0;
+  }
+
+  toggleRecipeActions(anchor?: EventTarget | null): void {
+    if (!this.isRecipeOwner() || this.isDeleting()) return;
+    if (this.recipeActionsOpen()) {
+      this.closeRecipeActions();
+      return;
+    }
+    this.recipeActionsTrigger = anchor instanceof HTMLElement ? anchor : null;
+    this.recipeActionsOpen.set(true);
+    this.recipeActionsPosition.set(
+      anchor ? this.getTouchActionsPosition(anchor as HTMLElement) : null,
+    );
+    void this.bookCatalog.loadFirstPage();
+  }
+
+  closeRecipeActions(options: { restoreFocus?: boolean } = {}): void {
+    const trigger = this.recipeActionsTrigger;
+    this.recipeActionsOpen.set(false);
+    this.recipeActionsPosition.set(null);
+    this.recipeActionsTrigger = null;
+    if (trigger && options.restoreFocus !== false) setTimeout(() => trigger.focus());
+  }
+
+  openBookPicker(): void {
+    if (!this.isRecipeOwner() || this.isDeleting()) return;
+    void this.bookCatalog.loadFirstPage();
+  }
+
+  closeBookModal(): void {
+    if (!this.bookModalBusy()) this.bookModalOpen.set(false);
+  }
+
+  async createBook(value: BookModalValue): Promise<void> {
+    if (this.bookModalBusy() || !this.isRecipeOwner()) return;
+    const id = this.id();
+    const generation = this.relationshipGeneration;
+    this.bookModalBusy.set(true);
+    this.bookModalError.set(null);
+    try {
+      const book = await this.bookApi.createBook(value);
+      if (this.destroyed || generation !== this.relationshipGeneration || this.id() !== id) return;
+      this.bookCatalog.reconcile(book);
+      this.bookModalOpen.set(false);
+      await this.changeBookAttachment(book.id, true);
+      if (
+        generation === this.relationshipGeneration &&
+        !this.destroyed &&
+        !this.relationshipErrors()[book.id]
+      )
+        this.closeRecipeActions();
+    } catch {
+      if (!this.destroyed && generation === this.relationshipGeneration)
+        this.bookModalError.set("Couldn't create the book.");
+    } finally {
+      if (!this.destroyed && generation === this.relationshipGeneration)
+        this.bookModalBusy.set(false);
+    }
+  }
+
+  onBookCreateIntent(): void {
+    if (!this.isRecipeOwner()) return;
+    this.bookModalError.set(null);
+    this.bookModalOpen.set(true);
+  }
+
+  onBookAttach(bookId: string): void {
+    void this.changeBookAttachment(bookId, true);
+  }
+
+  onBookDetach(bookId: string): void {
+    void this.changeBookAttachment(bookId, false);
+  }
+
+  private changeBookAttachment(bookId: string, attach: boolean): Promise<void> {
+    if (!this.isRecipeOwner() || this.isDeleting()) return Promise.resolve();
+    const key = `${this.id()}:${bookId}`;
+    const current = this.relationshipOperations.get(key);
+    if (current?.desired === attach) return current.promise;
+    const generation = this.relationshipGeneration;
+    const id = this.id();
+    const previous = current?.promise ?? Promise.resolve();
+    const promise = previous
+      .catch(() => undefined)
+      .then(async () => {
+        if (this.destroyed || generation !== this.relationshipGeneration || this.id() !== id)
+          return;
+        this.pendingBookIds.update((ids) => new Set(ids).add(bookId));
+        this.relationshipErrors.update((errors) => {
+          const next = { ...errors };
+          delete next[bookId];
+          return next;
+        });
+        try {
+          if (attach) await this.bookApi.attachBook(id, bookId);
+          else await this.bookApi.detachBook(id, bookId);
+          if (this.destroyed || generation !== this.relationshipGeneration || this.id() !== id)
+            return;
+          await this.attachedBooksResource.reload();
+        } catch (error) {
+          if (this.destroyed || generation !== this.relationshipGeneration || this.id() !== id)
+            return;
+          const message =
+            error instanceof ApiErrorResponse && error.status === 404
+              ? 'This book or recipe is no longer available.'
+              : error instanceof ApiErrorResponse && error.status === 409
+                ? 'This book attachment has changed. Try again.'
+                : "Couldn't update this book attachment.";
+          this.relationshipErrors.update((errors) => ({ ...errors, [bookId]: message }));
+        } finally {
+          this.pendingBookIds.update((ids) => {
+            const next = new Set(ids);
+            next.delete(bookId);
+            return next;
+          });
+        }
+      });
+    this.relationshipOperations.set(key, { desired: attach, promise });
+    void promise.finally(() => {
+      if (this.relationshipOperations.get(key)?.promise === promise)
+        this.relationshipOperations.delete(key);
+    });
+    return promise;
+  }
+
+  private invalidateAttachedBooks(): void {
+    this.relationshipGeneration++;
+    this.relationshipOperations.clear();
+    this.pendingBookIds.set(new Set());
+    this.relationshipErrors.set({});
+    this.attachedBooksResource.reload();
   }
 
   toggleTouchActions(
@@ -466,9 +683,15 @@ export default class RecipeDetail {
 
   onTouchActionsScroll(): void {
     if (this.touchActionsTarget() !== null) this.closeTouchActions({ restoreFocus: false });
+    if (this.recipeActionsOpen()) this.closeRecipeActions({ restoreFocus: false });
   }
 
   onDocumentEscape(event: Event): void {
+    if (this.recipeActionsOpen()) {
+      event.preventDefault();
+      this.closeRecipeActions();
+      return;
+    }
     if (this.touchActionsTarget() === null) return;
     event.preventDefault();
     this.closeTouchActions();
@@ -476,7 +699,12 @@ export default class RecipeDetail {
 
   onDocumentPointerDown(event: PointerEvent): void {
     const target = event.target;
-    if (this.touchActionsTarget() === null || !(target instanceof Node)) return;
+    if (!(target instanceof Node)) return;
+    if (this.recipeActionsOpen() && !this.host.nativeElement.contains(target)) {
+      this.closeRecipeActions();
+      return;
+    }
+    if (this.touchActionsTarget() === null) return;
     if (this.host.nativeElement.contains(target)) return;
     this.closeTouchActions();
   }

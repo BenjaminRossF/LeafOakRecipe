@@ -168,24 +168,73 @@
               @if (isRecipeOwner() && recipe.status === 'ACTIVE') {
                 <button
                   type="button"
-                  data-test="delete-recipe"
-                  [disabled]="isDeleting()"
-                  [attr.aria-label]="'Delete “' + recipe.title + '”'"
-                  (click)="deleteRecipe()"
-                  class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-danger transition-colors hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf/50 disabled:cursor-wait disabled:opacity-50"
+                  data-test="recipe-actions-trigger"
+                  [attr.aria-expanded]="recipeActionsOpen()"
+                  aria-controls="recipe-actions-panel"
+                  aria-label="Recipe actions"
+                  (click)="toggleRecipeActions($event.currentTarget)"
+                  class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-cream-deep/70 hover:text-moss-deep focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf/50"
                 >
-                  @if (isDeleting()) {
-                    <span data-test="delete-pending" class="sr-only">Deleting</span>
-                    <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>
-                  } @else {
-                    <svg lucideTrash2 aria-hidden="true" class="h-4 w-4"></svg>
-                  }
+                  <svg lucideEllipsis aria-hidden="true" class="h-4 w-4"></svg>
                 </button>
+                <div
+                  id="recipe-actions-panel"
+                  data-test="recipe-actions-panel"
+                  role="group"
+                  aria-label="Recipe actions"
+                  [attr.hidden]="recipeActionsOpen() ? null : ''"
+                  [attr.inert]="recipeActionsOpen() ? null : ''"
+                  class="recipe-touch-actions-panel fixed z-20 inline-flex w-56 max-w-[calc(100vw-1rem)] flex-col gap-1 rounded-lg border border-sage/40 bg-surface p-1.5 shadow-card"
+                  [style.top.px]="recipeActionsPosition()?.top"
+                  [style.left.px]="recipeActionsPosition()?.left"
+                >
+                  <button
+                    type="button"
+                    data-test="delete-recipe"
+                    [disabled]="isDeleting()"
+                    [attr.aria-label]="'Delete “' + recipe.title + '”'"
+                    (click)="deleteRecipe()"
+                    class="inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-left text-sm font-semibold text-danger hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-leaf/50 disabled:cursor-wait disabled:opacity-50"
+                  >
+                    @if (isDeleting()) {
+                      <span data-test="delete-pending" class="sr-only">Deleting</span>
+                      <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>
+                    } @else {
+                      <svg lucideTrash2 aria-hidden="true" class="h-4 w-4"></svg>
+                    }
+                    Delete recipe
+                  </button>
+                  <app-book-picker
+                    [books]="bookCatalog.books()"
+                    [attachedIds]="attachedBookIds()"
+                    [isLoading]="bookCatalog.isLoading()"
+                    [hasMore]="bookCatalog.cursor() !== undefined"
+                    [error]="bookCatalog.error()"
+                    [pendingIds]="pendingBookIds()"
+                    [itemErrors]="relationshipErrors()"
+                    label="Add/remove books"
+                    (attach)="onBookAttach($event)"
+                    (detach)="onBookDetach($event)"
+                    (loadMore)="bookCatalog.loadMore()"
+                    (retry)="bookCatalog.refresh()"
+                    (createIntent)="onBookCreateIntent()"
+                  />
+                </div>
               }
             </div>
             @if (deleteError(); as message) {
               <div data-test="delete-error" role="alert" class="mt-2 text-sm text-danger">
                 {{ message }}
+              </div>
+            }
+          </div>
+
+          <div class="mt-3 min-h-11 max-w-2xl" aria-live="polite">
+            @if (attachedBooks().length > 0) {
+              <div data-test="attached-books" class="flex flex-wrap items-center gap-2">
+                @for (book of attachedBooks(); track book.id) {
+                  <app-book-badge [book]="book" />
+                }
               </div>
             }
           </div>
@@ -934,4 +983,13 @@
       </div>
     }
   </div>
+  @if (bookModalOpen()) {
+    <app-book-modal
+      [open]="bookModalOpen()"
+      [busy]="bookModalBusy()"
+      [error]="bookModalError()"
+      (submitted)="createBook($event)"
+      (cancelled)="closeBookModal()"
+    />
+  }
 </div>

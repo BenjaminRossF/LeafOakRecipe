@@ -13,6 +13,7 @@ import { AuthService } from '@app/core/auth/auth.service';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { ToastService } from '@app/core/toast/toast.service';
 import { Recipe, Unit } from '@app/core/models/recipe';
+import { Book } from '@app/core/models/book';
 import RecipeDetail from './recipe-detail';
 import RecipeList from '../recipe-list/recipe-list';
 
@@ -77,15 +78,42 @@ function plainIngredients(patch: Record<string, unknown>): Recipe['ingredients']
   }));
 }
 
+function baseBook(overrides: Partial<Book> = {}): Book {
+  return {
+    id: 'book-1',
+    userId: OWNER_ID,
+    bookName: 'Weeknight meals',
+    normalizedBookName: 'weeknight meals',
+    icon: 'Soup',
+    color: '#3F5C45',
+    status: 'ACTIVE',
+    ...overrides,
+  };
+}
+
 describe('RecipeDetail', () => {
   let api: ReturnType<typeof fakeApi>;
   let userId: ReturnType<typeof signal<string | null>>;
   let sessionGeneration: ReturnType<typeof signal<number>>;
+  let bookApi: {
+    getBooks: ReturnType<typeof vi.fn>;
+    getRecipeBooks: ReturnType<typeof vi.fn>;
+    attachBook: ReturnType<typeof vi.fn>;
+    detachBook: ReturnType<typeof vi.fn>;
+    createBook: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(async () => {
     api = fakeApi(baseRecipe());
     userId = signal(OWNER_ID);
     sessionGeneration = signal(1);
+    bookApi = {
+      getBooks: vi.fn().mockResolvedValue({ books: [baseBook()], cursor: undefined }),
+      getRecipeBooks: vi.fn().mockResolvedValue({ books: [], cursor: undefined }),
+      attachBook: vi.fn().mockResolvedValue({ userId: OWNER_ID, recipeId: '7', bookId: 'book-1' }),
+      detachBook: vi.fn().mockResolvedValue(undefined),
+      createBook: vi.fn().mockResolvedValue(baseBook()),
+    };
     await TestBed.configureTestingModule({
       providers: [
         provideRouter(
@@ -97,7 +125,7 @@ describe('RecipeDetail', () => {
         ),
         provideHttpClient(),
         { provide: RECIPE_API, useValue: api },
-        { provide: BOOK_API, useValue: { getBooks: vi.fn().mockResolvedValue({ books: [] }) } },
+        { provide: BOOK_API, useValue: bookApi },
         { provide: USER_API, useValue: { getUserById: async () => undefined } },
         {
           provide: AuthService,
@@ -4113,5 +4141,87 @@ describe('RecipeDetail', () => {
     const styles = readFileSync('src/styles.css', 'utf8');
     expect(styles).toContain('.group:hover .recipe-desktop-actions');
     expect(styles).toContain('.group:focus-within .recipe-desktop-actions');
+  });
+
+  it('hydrates active attached books across sparse cursor pages and omits pending books', async () => {
+    const first = baseBook();
+    const second = baseBook({ id: 'book-2', bookName: 'Baking', normalizedBookName: 'baking' });
+    bookApi.getRecipeBooks
+      .mockResolvedValueOnce({ books: [baseBook({ status: 'PENDING_DELETE' })], cursor: 'next' })
+      .mockResolvedValueOnce({ books: [first, second], cursor: undefined });
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(bookApi.getRecipeBooks).toHaveBeenNthCalledWith(
+      1,
+      '7',
+      20,
+      undefined,
+      expect.anything(),
+    );
+    expect(bookApi.getRecipeBooks).toHaveBeenNthCalledWith(2, '7', 20, 'next', expect.anything());
+    expect(el.querySelectorAll('[data-test="book-badge"]')).toHaveLength(2);
+    expect(el.querySelector('[data-test="book-badge"]')?.getAttribute('href')).toContain(
+      'bookId=book-1',
+    );
+  });
+
+  it('only exposes recipe actions to the owner and preserves the empty attached section', async () => {
+    const { fixture } = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-test="recipe-actions-trigger"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="attached-books"]')).toBeNull();
+    userId.set(OTHER_ID);
+    await fixture.whenStable();
+    expect(el.querySelector('[data-test="recipe-actions-trigger"]')).toBeNull();
+    expect(el.querySelector('[data-test="attached-books"]')).toBeNull();
+  });
+
+  it('serializes opposite attachment intents and suppresses duplicate clicks', async () => {
+    let resolveAttach!: () => void;
+    bookApi.attachBook.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveAttach = () => resolve(undefined))),
+    );
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    component.onBookAttach('book-1');
+    component.onBookAttach('book-1');
+    component.onBookDetach('book-1');
+    await wait(20);
+    expect(bookApi.attachBook).toHaveBeenCalledTimes(1);
+    expect(bookApi.detachBook).not.toHaveBeenCalled();
+    resolveAttach();
+    await wait(20);
+    expect(bookApi.detachBook).toHaveBeenCalledWith('7', 'book-1');
+  });
+
+  it.for([404, 409] as const)('shows inline relationship errors for %s', async (status) => {
+    bookApi.attachBook.mockRejectedValueOnce(new ApiErrorResponse(status, { error: 'failure' }));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    component.onBookAttach('book-1');
+    await wait(20);
+    expect(component.relationshipErrors()['book-1']).toContain(
+      status === 404 ? 'no longer available' : 'changed',
+    );
+  });
+
+  it('creates a book and attaches it automatically', async () => {
+    const created = baseBook({ id: 'book-new', bookName: 'New shelf' });
+    bookApi.createBook.mockResolvedValueOnce(created);
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    component.onBookCreateIntent();
+    await component.createBook({ bookName: 'New shelf', icon: 'Soup', color: '#3F5C45' });
+    expect(bookApi.createBook).toHaveBeenCalledOnce();
+    expect(bookApi.attachBook).toHaveBeenCalledWith('7', 'book-new');
+    expect(component.bookModalOpen()).toBe(false);
+  });
+
+  it('does not issue a recipe PATCH from the books disclosure', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    component.onBookAttach('book-1');
+    await wait(20);
+    expect(api.updateRecipe).not.toHaveBeenCalled();
   });
 });

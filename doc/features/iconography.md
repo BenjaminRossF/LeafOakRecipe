@@ -17,6 +17,8 @@ accessible name.
 | Move earlier/later  | `ArrowUp` / `ArrowDown`   | Icon-only labels identify the row number and direction.                                                 |
 | Remove row          | `X`                       | Icon-only label identifies the row; disabled when the minimum row guard applies.                        |
 | Row actions         | `Ellipsis`                | Owner-only touch disclosure trigger; its contextual label identifies the ingredient or step row.        |
+| Recipe actions      | `Ellipsis`                | Owner-only disclosure beside the title; contains Delete and Add/remove books actions.                   |
+| Books               | Book-specific icon        | `BookBadge` is a 44 px router link to the matching `bookId` recipe filter.                              |
 | Clear or dismiss    | `X`                       | Icon-only `Clear search` or `Dismiss` control, depending on context.                                    |
 | Retry load          | `RotateCcw`               | Text button with retry wording and a visible retry icon.                                                |
 | Loading             | `LoaderCircle`            | Decorative spinner; `aria-hidden="true"`, never the only loading announcement.                          |

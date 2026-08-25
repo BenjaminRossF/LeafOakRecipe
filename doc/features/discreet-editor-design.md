@@ -169,6 +169,14 @@ rolling out the discreet style:
   route, ownership, or structural-save changes so an index cannot become stale.
   Every action remains a 44 px keyboard target, and reduced motion collapses the
   transitions without changing the layout contract.
+- **Recipe actions and books:** the title-adjacent owner action slot remains a
+  stable 44 px disclosure trigger. Its fixed, touch-safe panel combines the
+  existing soft-delete action with the multi-select BookPicker. Attached active
+  books occupy a reserved slot between the title and servings; loading, sparse
+  cursor pages, and relationship errors never move the title editor's focus
+  geometry. Book relationship changes are server-confirmed and serialized per
+  recipe/book pair, while the create modal closes only after create and attach
+  complete successfully.
 - **Lifecycle feedback:** saving is announced by the scoped save indicator;
   deletion and Undo use the eager global toast boundary. The toast owns
   status/pending/success/error presentation, while the coordinator owns the
