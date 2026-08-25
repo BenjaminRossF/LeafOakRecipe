@@ -129,7 +129,7 @@ Added behavior-level DOM tests for picker Escape/outside/scroll dismissal, launc
 
 ### Commit
 
-- Commit: pending
+- Commit: `6fe4f70` (`test(books): cover picker and modal interactions`)
 
 ### Concerns
 
