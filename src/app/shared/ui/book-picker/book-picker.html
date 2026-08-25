@@ -18,7 +18,9 @@
       [id]="panelId"
       #panel
       aria-label="Book choices"
-      class="absolute left-0 top-[calc(100%+0.5rem)] z-30 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-sage/60 bg-surface shadow-[var(--shadow-card-hover)]"
+      [style.top.px]="panelPosition()?.top"
+      [style.left.px]="panelPosition()?.left"
+      class="fixed z-30 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-sage/60 bg-surface shadow-[var(--shadow-card-hover)]"
     >
       <div class="max-h-[70vh] overflow-y-auto p-3">
         <div class="mb-3 flex items-center justify-between gap-2">

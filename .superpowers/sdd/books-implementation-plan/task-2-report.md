@@ -135,3 +135,31 @@ Added behavior-level DOM tests for picker Escape/outside/scroll dismissal, launc
 
 - Viewport geometry is covered through stable clamping and internal-scroll contracts rather than exact pixel measurements.
 - Production build was not required for this test-only scoped review; prior build warning remains documented above.
+
+## Task 2 Focused Fix Report
+
+### Status
+
+Resolved the remaining picker review findings. Destruction now preserves unrelated focus and only restores or falls back when an open picker owns focus. The non-modal panel now measures trigger/panel geometry, clamps to an 8px viewport margin, and flips above the trigger when the lower edge has insufficient room. Mobile internal scrolling and coarse-pointer trigger sizing remain unchanged.
+
+### Files
+
+- `src/app/shared/ui/book-picker/book-picker.ts`
+- `src/app/shared/ui/book-picker/book-picker.html`
+- `src/app/shared/ui/book-picker/book-picker.spec.ts`
+
+### Tests and Commands
+
+- Focused picker target: **PASS**, 1 file and 9 tests passed.
+- `pnpm test`: **PASS**, 25 files and 358 tests passed.
+- `pnpm build`: **PASS**. Initial bundle is 542.13 kB and emits the configured 500 kB warning budget warning; no build errors.
+- `git diff --check`: **PASS**.
+
+### Commit
+
+- Fix commit: pending
+
+### Concerns
+
+- The initial bundle remains 42.13 kB over the configured warning budget.
+- Viewport geometry is deterministic DOM-rectangle behavior coverage; browser-level authenticated API and AXE verification remain outside repository tests.
