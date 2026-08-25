@@ -2,7 +2,7 @@ import { Component, DestroyRef, OnInit, inject, input, output, signal } from '@a
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { BOOK_API, BookApi } from '@app/core/api/book-api';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
-import { Book } from '@app/core/models/book';
+import { Book, normalizeBookName } from '@app/core/models/book';
 import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
 import { BookModal, BookModalMode, BookModalValue } from '@shared/ui/book-modal/book-modal';
 import { BookBadge } from '@shared/ui/book-badge/book-badge';
@@ -70,16 +70,31 @@ export class RecipeListBookManagement implements OnInit {
     const book = this.editingBook();
     this.pendingId.set(book?.id ?? 'new');
     this.error.set(null);
+    const trimmedName = value.bookName.trim();
+    const bookName = normalizeBookName(value.bookName);
+    if (!bookName) {
+      this.error.set('Book name is required.');
+      return;
+    }
+    if (trimmedName.length > 256) {
+      this.error.set('Book names can be at most 256 characters.');
+      return;
+    }
+    const normalizedValue = { ...value, bookName };
     try {
       const saved = book
-        ? await this.api.updateBook(book.id, value)
-        : await this.api.createBook(value);
+        ? await this.api.updateBook(book.id, normalizedValue)
+        : await this.api.createBook(normalizedValue);
       if (book) this.updated.emit(saved);
       else this.created.emit(saved);
       this.modalOpen.set(false);
       await this.catalog.refresh();
-    } catch {
-      this.error.set(book ? "Couldn't update the book." : "Couldn't create the book.");
+    } catch (error) {
+      if (error instanceof ApiErrorResponse && error.status === 409) {
+        this.error.set('A book with this name already exists.');
+      } else {
+        this.error.set(book ? "Couldn't update the book." : "Couldn't create the book.");
+      }
     } finally {
       this.pendingId.set(null);
     }

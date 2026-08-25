@@ -87,6 +87,24 @@ describe('HttpBookApi', () => {
     await expect(missing).rejects.toMatchObject({ status: 404, body: { error: 'Book not found' } });
   });
 
+  it('encodes every book and relationship path segment', async () => {
+    const id = 'book/a?b';
+    const recipeId = 'recipe/a?b';
+    const result = api.getBookById(id);
+    await settle();
+    http.expectOne(`${API_URL}/books/book%2Fa%3Fb`).flush(book);
+    await result;
+
+    const attached = api.attachBook(recipeId, id);
+    await settle();
+    http.expectOne(`${API_URL}/recipes/recipe%2Fa%3Fb/books/book%2Fa%3Fb`).flush({
+      userId: 'user-1',
+      recipeId,
+      bookId: id,
+    });
+    await attached;
+  });
+
   it('sends create and patch bodies exactly as supplied', async () => {
     const created = api.createBook({ bookName: 'Meals', icon: 'Soup', color: '#AABBCC' });
     await settle();

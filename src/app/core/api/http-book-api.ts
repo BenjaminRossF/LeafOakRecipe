@@ -10,6 +10,7 @@ import { PaginatedRecipes } from './recipe-api';
 
 const BASE = (path: string) => `${environment.apiUrl}${path}`;
 const REQUEST_TIMEOUT_MS = 20_000;
+const segment = (value: string): string => encodeURIComponent(value);
 
 @Service({ autoProvided: false })
 export class HttpBookApi implements BookApi {
@@ -26,7 +27,7 @@ export class HttpBookApi implements BookApi {
   }
 
   async getBookById(id: string, abortSignal?: AbortSignal): Promise<Book> {
-    return this.request<Book>('GET', BASE(`/books/${id}`), undefined, abortSignal);
+    return this.request<Book>('GET', BASE(`/books/${segment(id)}`), undefined, abortSignal);
   }
 
   async createBook(input: CreateBook, abortSignal?: AbortSignal): Promise<Book> {
@@ -34,15 +35,20 @@ export class HttpBookApi implements BookApi {
   }
 
   async updateBook(id: string, patch: PatchBook, abortSignal?: AbortSignal): Promise<Book> {
-    return this.request<Book>('PATCH', BASE(`/books/${id}`), patch, abortSignal);
+    return this.request<Book>('PATCH', BASE(`/books/${segment(id)}`), patch, abortSignal);
   }
 
   async deleteBook(id: string, abortSignal?: AbortSignal): Promise<Book> {
-    return this.request<Book>('DELETE', BASE(`/books/${id}`), undefined, abortSignal);
+    return this.request<Book>('DELETE', BASE(`/books/${segment(id)}`), undefined, abortSignal);
   }
 
   async undoDeleteBook(id: string, abortSignal?: AbortSignal): Promise<Book> {
-    return this.request<Book>('POST', BASE(`/books/${id}/undo-delete`), undefined, abortSignal);
+    return this.request<Book>(
+      'POST',
+      BASE(`/books/${segment(id)}/undo-delete`),
+      undefined,
+      abortSignal,
+    );
   }
 
   async attachBook(
@@ -53,7 +59,7 @@ export class HttpBookApi implements BookApi {
     // The handler takes both IDs from the path and does not parse a request body.
     return this.request<RecipeBook>(
       'POST',
-      BASE(`/recipes/${recipeId}/books/${bookId}`),
+      BASE(`/recipes/${segment(recipeId)}/books/${segment(bookId)}`),
       undefined,
       abortSignal,
     );
@@ -62,7 +68,7 @@ export class HttpBookApi implements BookApi {
   async detachBook(recipeId: string, bookId: string, abortSignal?: AbortSignal): Promise<void> {
     await this.request<unknown>(
       'DELETE',
-      BASE(`/recipes/${recipeId}/books/${bookId}`),
+      BASE(`/recipes/${segment(recipeId)}/books/${segment(bookId)}`),
       undefined,
       abortSignal,
     );
@@ -76,7 +82,7 @@ export class HttpBookApi implements BookApi {
   ): Promise<PaginatedBooks> {
     return this.request<PaginatedBooks>(
       'GET',
-      this.collectionUrl(`/recipes/${recipeId}/books`, limit, cursor),
+      this.collectionUrl(`/recipes/${segment(recipeId)}/books`, limit, cursor),
       undefined,
       abortSignal,
     );
@@ -90,7 +96,7 @@ export class HttpBookApi implements BookApi {
   ): Promise<PaginatedRecipes> {
     return this.request<PaginatedRecipes>(
       'GET',
-      this.collectionUrl(`/books/${bookId}/recipes`, limit, cursor),
+      this.collectionUrl(`/books/${segment(bookId)}/recipes`, limit, cursor),
       undefined,
       abortSignal,
     );

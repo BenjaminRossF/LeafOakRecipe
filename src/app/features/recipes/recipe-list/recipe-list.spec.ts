@@ -584,6 +584,37 @@ describe('RecipeList', () => {
     expect(TestBed.inject(Router).url).toContain('bookId=missing');
   });
 
+  it('clears active and pending direct-book links while preserving other query params', async () => {
+    await setup({ recipes: [], cursor: undefined });
+    getBookById.mockResolvedValueOnce({ ...book, id: 'uncached-active' });
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes?keep=yes&bookId=uncached-active', RecipeList);
+    await harness.fixture.whenStable();
+    const activeClear = [...harness.fixture.nativeElement.querySelectorAll('button')].find(
+      (button: HTMLButtonElement) => button.textContent?.includes('Clear book filter'),
+    ) as HTMLButtonElement;
+    expect(activeClear).toBeDefined();
+    activeClear.click();
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/recipes?keep=yes');
+
+    getBookById.mockResolvedValueOnce({
+      ...book,
+      id: 'uncached-pending',
+      status: 'PENDING_DELETE',
+      undoUntil: Date.now() + 60_000,
+    });
+    await harness.navigateByUrl('/recipes?keep=yes&bookId=uncached-pending');
+    await harness.fixture.whenStable();
+    const pendingClear = [...harness.fixture.nativeElement.querySelectorAll('button')].find(
+      (button: HTMLButtonElement) => button.textContent?.includes('Clear book filter'),
+    ) as HTMLButtonElement;
+    expect(pendingClear).toBeDefined();
+    pendingClear.click();
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/recipes?keep=yes');
+  });
+
   it('continues sparse book pages when the relationship returns a cursor', async () => {
     await setup({ recipes: [recipes[0]], cursor: 'next' });
     const harness = await RouterTestingHarness.create();

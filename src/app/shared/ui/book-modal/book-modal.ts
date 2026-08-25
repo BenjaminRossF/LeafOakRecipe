@@ -24,7 +24,7 @@ import {
   LucideWine,
   LucideX,
 } from '@lucide/angular';
-import { CreateBook, Book } from '@app/core/models/book';
+import { CreateBook, Book, normalizeBookName } from '@app/core/models/book';
 
 export type BookModalMode = 'create' | 'edit';
 export type BookModalValue = CreateBook;
@@ -123,7 +123,10 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
 
   onSubmit(): void {
     void submit(this.bookForm, async () => {
-      this.submitted.emit({ ...this.model(), color: this.model().color.toUpperCase() });
+      const value = this.model();
+      const bookName = normalizeBookName(value.bookName);
+      if (!bookName || bookName.length > 256) return;
+      this.submitted.emit({ ...value, bookName, color: value.color.toUpperCase() });
     });
   }
 

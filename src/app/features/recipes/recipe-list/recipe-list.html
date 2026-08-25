@@ -56,9 +56,18 @@
       @if (bookFilterState() === 'resolving') {
         <p role="status" class="text-sm text-ink-muted">Finding that book...</p>
       } @else if (bookFilterState() === 'pending') {
-        <p role="status" class="text-sm text-ink-muted">
-          This book is pending deletion. Recipes remain available until the undo window ends.
-        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <p role="status" class="text-sm text-ink-muted">
+            This book is pending deletion. Recipes remain available until the undo window ends.
+          </p>
+          <button
+            type="button"
+            (click)="clearBookFilter()"
+            class="min-h-11 rounded-lg border border-sage px-3 text-sm font-semibold text-moss focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf/50"
+          >
+            Clear book filter
+          </button>
+        </div>
       } @else if (bookFilterState() === 'unavailable') {
         <div class="flex flex-wrap items-center gap-3" role="alert">
           <p class="text-sm text-danger">This book is unavailable.</p>
@@ -81,6 +90,15 @@
             />
           }
         </div>
+      }
+      @if (bookId() && bookFilterState() === 'active' && selectedBookNotInCatalog()) {
+        <button
+          type="button"
+          (click)="clearBookFilter()"
+          class="mt-2 min-h-11 rounded-lg border border-sage px-3 text-sm font-semibold text-moss focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf/50"
+        >
+          Clear book filter
+        </button>
       }
     </div>
     @if (createError(); as message) {

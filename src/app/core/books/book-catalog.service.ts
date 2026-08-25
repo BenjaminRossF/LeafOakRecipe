@@ -1,4 +1,4 @@
-import { Service, inject, signal } from '@angular/core';
+import { Service, effect, inject, signal } from '@angular/core';
 import { BOOK_API, BookApi } from '@app/core/api/book-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { Book } from '@app/core/models/book';
@@ -11,7 +11,9 @@ export class BookCatalogService {
   private readonly auth = inject(AuthService);
   private readonly booksById = new Map<string, Book>();
   private abortController: AbortController | undefined;
+  private readonly lookupControllers = new Set<AbortController>();
   private generation = 0;
+  private sessionGeneration = -1;
 
   readonly books = signal<readonly Book[]>([]);
   readonly cursor = signal<string | undefined>(undefined);
@@ -20,6 +22,18 @@ export class BookCatalogService {
 
   constructor() {
     this.auth.onLogout(() => this.invalidate());
+    effect(() => {
+      const sessionGeneration =
+        typeof this.auth.sessionGeneration === 'function' ? this.auth.sessionGeneration() : 0;
+      if (this.sessionGeneration === -1) {
+        this.sessionGeneration = sessionGeneration;
+        return;
+      }
+      if (sessionGeneration !== this.sessionGeneration) {
+        this.sessionGeneration = sessionGeneration;
+        this.invalidate();
+      }
+    });
   }
 
   async loadFirstPage(): Promise<void> {
@@ -62,6 +76,7 @@ export class BookCatalogService {
     if (!(await this.canLoad())) return undefined;
     const generation = this.generation;
     const controller = new AbortController();
+    this.lookupControllers.add(controller);
     try {
       const book = await this.api.getBookById(id, controller.signal);
       if (this.isCurrent(generation) && book.status === 'ACTIVE') {
@@ -70,6 +85,8 @@ export class BookCatalogService {
       }
     } catch {
       // A missing or stale URL book is resolved as unavailable by the feature owner.
+    } finally {
+      this.lookupControllers.delete(controller);
     }
     return undefined;
   }
@@ -78,6 +95,8 @@ export class BookCatalogService {
     this.generation++;
     this.abortController?.abort();
     this.abortController = undefined;
+    for (const controller of this.lookupControllers) controller.abort();
+    this.lookupControllers.clear();
     if (id) this.booksById.delete(id);
     else this.booksById.clear();
     this.books.set([...this.booksById.values()].filter((book) => book.status === 'ACTIVE'));

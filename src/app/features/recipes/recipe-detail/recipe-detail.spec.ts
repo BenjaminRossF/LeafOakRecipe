@@ -4368,6 +4368,25 @@ describe('RecipeDetail', () => {
     expect(component.bookModalError()).toBe("Couldn't create the book.");
   });
 
+  it('exposes attached-book hydration failures with an accessible retry', async () => {
+    bookApi.getRecipeBooks.mockRejectedValueOnce(new Error('offline'));
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    await harness.fixture.whenStable();
+
+    expect(component.attachedBooksError()).toBe('Could not load attached books.');
+    const retry = harness.fixture.nativeElement.querySelector(
+      '[data-test="retry-attached-books"]',
+    ) as HTMLButtonElement;
+    expect(retry).not.toBeNull();
+    expect(retry.textContent).toContain('Retry');
+    bookApi.getRecipeBooks.mockResolvedValueOnce({ books: [baseBook()], cursor: undefined });
+    retry.click();
+    await harness.fixture.whenStable();
+    expect(component.attachedBooksError()).toBeNull();
+    expect(component.attachedBooks()).toHaveLength(1);
+  });
+
   it('restores focus after closing the recipe actions disclosure', async () => {
     const harness = await render();
     const component = harness.routeDebugElement?.componentInstance as RecipeDetail;

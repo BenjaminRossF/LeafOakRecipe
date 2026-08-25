@@ -282,6 +282,14 @@ export default class RecipeList {
     return this.bookId() === id;
   }
 
+  isSelectedBook(book: { id: string }): boolean {
+    return book.id === this.bookId();
+  }
+
+  selectedBookNotInCatalog(): boolean {
+    return !this.bookCatalog.books().some((book) => this.isSelectedBook(book));
+  }
+
   isOwner(recipe: Recipe): boolean {
     return recipe.userId === this.auth.userId();
   }

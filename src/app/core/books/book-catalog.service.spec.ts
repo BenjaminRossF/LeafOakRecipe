@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
 import { BookApi, BOOK_API } from '@app/core/api/book-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { Book } from '@app/core/models/book';
@@ -21,6 +22,7 @@ describe('BookCatalogService', () => {
     isAuthenticated: ReturnType<typeof vi.fn>;
     waitForReady: ReturnType<typeof vi.fn>;
     onLogout: ReturnType<typeof vi.fn>;
+    sessionGeneration: ReturnType<typeof signal<number>>;
   };
   let logout!: () => void;
 
@@ -33,6 +35,7 @@ describe('BookCatalogService', () => {
         logout = listener;
         return () => undefined;
       }),
+      sessionGeneration: signal(1),
     };
     TestBed.configureTestingModule({
       providers: [
@@ -85,5 +88,18 @@ describe('BookCatalogService', () => {
     api.getBooks.mockResolvedValue({ books: [{ ...book, id: 'new-session-book' }] });
     await catalog.loadFirstPage();
     expect(catalog.books().map((item) => item.id)).toEqual(['new-session-book']);
+  });
+
+  it('invalidates cache and aborts in-flight lookups when identity changes without logout', async () => {
+    api.getBookById.mockReturnValue(new Promise(() => undefined));
+    const lookup = catalog.getBookById('book-1');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const controller = api.getBookById.mock.calls[0][1] as AbortSignal;
+    expect(controller.aborted).toBe(false);
+    auth.sessionGeneration.set(2);
+    TestBed.flushEffects();
+    expect(controller.aborted).toBe(true);
+    expect(catalog.books()).toEqual([]);
+    void lookup;
   });
 });

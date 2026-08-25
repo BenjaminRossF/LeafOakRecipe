@@ -34,7 +34,7 @@ import {
 import { RECIPE_API, PatchRecipe } from '@app/core/api/recipe-api';
 import { BOOK_API, BookApi } from '@app/core/api/book-api';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
-import { Book } from '@app/core/models/book';
+import { Book, normalizeBookName } from '@app/core/models/book';
 import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { Recipe, Unit } from '@app/core/models/recipe';
@@ -120,6 +120,7 @@ export default class RecipeDetail {
   readonly id = input.required<string>();
 
   private readonly attachedBooksState = signal<readonly Book[]>([]);
+  readonly attachedBooksError = signal<string | null>(null);
   private attachedHydrationGeneration = 0;
   private readonly attachedHydrationWaiters = new Map<number, () => void>();
   private relationshipMutationsBlocked = false;
@@ -167,10 +168,15 @@ export default class RecipeDetail {
             // Cursor presence, not the number of hydrated active books, controls pagination.
             cursor = page.cursor;
           } while (cursor !== undefined);
-        } catch {
+        } catch (error) {
+          if (error instanceof ApiErrorResponse && error.status === 404) return [];
+          if (!abortSignal.aborted && generation === this.attachedHydrationGeneration) {
+            this.attachedBooksError.set('Could not load attached books.');
+          }
           return [];
         }
         if (generation !== this.attachedHydrationGeneration) return [];
+        this.attachedBooksError.set(null);
         this.attachedBooksState.set([...books.values()]);
         return [...books.values()];
       } finally {
@@ -599,10 +605,20 @@ export default class RecipeDetail {
     if (this.bookModalBusy() || !this.isRecipeOwner()) return;
     const id = this.id();
     const generation = this.relationshipGeneration;
+    const trimmedName = value.bookName.trim();
+    const bookName = normalizeBookName(value.bookName);
+    if (!bookName) {
+      this.bookModalError.set('Book name is required.');
+      return;
+    }
+    if (trimmedName.length > 256) {
+      this.bookModalError.set('Book names can be at most 256 characters.');
+      return;
+    }
     this.bookModalBusy.set(true);
     this.bookModalError.set(null);
     try {
-      const book = await this.bookApi.createBook(value);
+      const book = await this.bookApi.createBook({ ...value, bookName });
       if (this.destroyed || generation !== this.relationshipGeneration || this.id() !== id) return;
       this.bookCatalog.reconcile(book);
       this.bookModalOpen.set(false);
@@ -613,9 +629,14 @@ export default class RecipeDetail {
         !this.relationshipErrors()[book.id]
       )
         this.closeRecipeActions();
-    } catch {
-      if (!this.destroyed && generation === this.relationshipGeneration)
-        this.bookModalError.set("Couldn't create the book.");
+    } catch (error) {
+      if (!this.destroyed && generation === this.relationshipGeneration) {
+        this.bookModalError.set(
+          error instanceof ApiErrorResponse && error.status === 409
+            ? 'A book with this name already exists.'
+            : "Couldn't create the book.",
+        );
+      }
     } finally {
       if (!this.destroyed && generation === this.relationshipGeneration)
         this.bookModalBusy.set(false);
@@ -707,11 +728,16 @@ export default class RecipeDetail {
     if (this.destroyed) return Promise.resolve();
     const generation = ++this.attachedHydrationGeneration;
     this.attachedBooksState.set([]);
+    this.attachedBooksError.set(null);
     let resolveRefresh!: () => void;
     const refresh = new Promise<void>((resolve) => (resolveRefresh = resolve));
     this.attachedHydrationWaiters.set(generation, resolveRefresh);
     this.attachedBooksResource.reload();
     return refresh;
+  }
+
+  retryAttachedBooks(): void {
+    void this.refreshAttachedBooks();
   }
 
   private finishAttachedHydration(generation: number): void {
