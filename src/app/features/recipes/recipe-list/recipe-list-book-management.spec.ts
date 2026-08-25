@@ -95,7 +95,55 @@ describe('RecipeListBookManagement', () => {
     expect(deleted).toHaveBeenCalledWith(expect.objectContaining({ status: 'PENDING_DELETE' }));
     expect(catalog.invalidate).toHaveBeenCalledWith('book-1');
     expect(filterCleared).toHaveBeenCalledOnce();
-    expect(reloadRequested).toHaveBeenCalledOnce();
+    expect(reloadRequested).not.toHaveBeenCalled();
+  });
+
+  it('reconciles an active book restored through the Undo coordinator', async () => {
+    let restorationListener!: (event: {
+      kind: 'book';
+      id: string;
+      operationId: string;
+      resource: Book;
+    }) => void;
+    const catalog = {
+      books: signal<readonly Book[]>([]),
+      error: signal<string | null>(null),
+      isLoading: signal(false),
+      loadFirstPage: vi.fn(),
+      refresh: vi.fn().mockResolvedValue(undefined),
+      invalidate: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    const deletionCoordinator = {
+      delete: vi.fn(),
+      onRestoration: vi.fn((listener: typeof restorationListener) => {
+        restorationListener = listener;
+        return () => undefined;
+      }),
+      restoredResource: signal(null),
+      consumeRestoration: vi.fn(),
+    };
+    await TestBed.configureTestingModule({
+      imports: [RecipeListBookManagement],
+      providers: [
+        { provide: BOOK_API, useValue: {} },
+        { provide: BookCatalogService, useValue: catalog },
+        { provide: RecipeDeletionCoordinator, useValue: deletionCoordinator },
+        provideRouter([]),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(RecipeListBookManagement);
+    fixtures.add(fixture);
+    await fixture.whenStable();
+    const restored = { ...book, status: 'ACTIVE' as const };
+    restorationListener({
+      kind: 'book',
+      id: book.id,
+      operationId: 'restore-1',
+      resource: restored,
+    });
+    expect(catalog.reconcile).toHaveBeenCalledWith(restored);
+    expect(deletionCoordinator.consumeRestoration).toHaveBeenCalledWith('restore-1');
   });
 
   it.for([400, 404, 409] as const)('keeps book delete status %s contextual', async (status) => {

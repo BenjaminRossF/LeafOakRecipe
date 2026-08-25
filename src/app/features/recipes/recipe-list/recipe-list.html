@@ -71,12 +71,12 @@
           </button>
         </div>
       } @else if (bookCatalog.books().length) {
-        <div class="flex flex-wrap gap-2" role="list">
+        <div class="flex flex-wrap gap-2">
           @for (book of bookCatalog.books(); track book.id) {
             <app-book-filter-chip
-              [attr.data-test]="'book-chip-' + book.id"
               [book]="book"
               [selected]="bookChipSelected(book.id)"
+              [testId]="'book-chip-' + book.id"
               (toggled)="selectBook(book.id, $event)"
             />
           }

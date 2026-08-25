@@ -24,3 +24,21 @@ book filtering. Recipe detail attachment was not changed.
 
 - The full build remains over the configured initial bundle warning budget; it is not a build error.
 - Existing unrelated worktree changes in `doc/api-reference.md` and `doc/books-implementation-plan.md` were preserved and not included.
+
+# Task 4 Review Fixes
+
+## Status
+
+Addressed all Task 4 review findings.
+
+## Fixes
+
+- Made initial query-transition completion one-shot and owned by the latest rapid URL transition, preventing initialization hangs.
+- Removed the management-side duplicate reload after selected-book deletion; clearing the query parameter now owns the single unfiltered load.
+- Removed the invalid list role around button chips and added stable button test IDs for focus restoration.
+- Added pending-delete, expired/missing, rapid transition, stale resolution, logout, focus, duplicate-call, Undo reconciliation, route, and badge coverage.
+- Passed AbortSignal through restoration reloads and aborts request and book-resolution controllers on transition, logout, and destroy.
+
+## Verification
+
+- Focused review suites: 51 passed.

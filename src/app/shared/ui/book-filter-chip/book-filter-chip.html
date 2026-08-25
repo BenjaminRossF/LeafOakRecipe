@@ -3,7 +3,7 @@
   [attr.aria-pressed]="selected()"
   [attr.aria-label]="(selected() ? 'Remove ' : 'Filter by ') + book().bookName"
   (click)="toggled.emit(!selected())"
-  data-test="book-filter-chip"
+  [attr.data-test]="testId() ?? 'book-filter-chip'"
   class="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border px-3 py-2 text-sm font-semibold text-ink outline-2 outline-offset-2 outline-transparent transition hover:bg-cream-deep focus-visible:outline-leaf/50"
   [class.border-moss]="selected()"
   [class.bg-cream-deep]="selected()"

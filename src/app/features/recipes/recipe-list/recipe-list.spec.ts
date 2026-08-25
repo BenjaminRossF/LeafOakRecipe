@@ -9,6 +9,7 @@ import { BOOK_API } from '@app/core/api/book-api';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { AuthService } from '@app/core/auth/auth.service';
 import { Book } from '@app/core/models/book';
+import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
 import { Recipe } from '@app/core/models/recipe';
 import { ToastService } from '@app/core/toast/toast.service';
 import { afterEach } from 'vitest';
@@ -188,6 +189,13 @@ describe('RecipeList', () => {
     const harness = await RouterTestingHarness.create();
     const component = await harness.navigateByUrl('/recipes', RecipeList);
     await harness.fixture.whenStable();
+    await vi.waitFor(() =>
+      expect(
+        (harness.fixture.nativeElement as HTMLElement).querySelector(
+          'button[data-test="book-chip-book-1"]',
+        ),
+      ).not.toBeNull(),
+    );
     const el = harness.fixture.nativeElement as HTMLElement;
     expect(el.querySelector('input[placeholder="Search recipes"]')).not.toBeNull();
     expect(el.querySelector('label.sr-only')?.textContent).toContain('Search recipes');
@@ -536,7 +544,7 @@ describe('RecipeList', () => {
     getBookById.mockReturnValue(new Promise<Book>((resolve) => (resolveBook = resolve)));
     const harness = await RouterTestingHarness.create();
     const componentPromise = harness.navigateByUrl('/recipes?bookId=book-1', RecipeList);
-    await wait(0);
+    await wait(10);
     expect(getRecipes).not.toHaveBeenCalled();
     expect(getBookRecipes).not.toHaveBeenCalled();
     resolveBook(book);
@@ -586,5 +594,124 @@ describe('RecipeList', () => {
     await harness.fixture.whenStable();
     expect(getBookRecipes).toHaveBeenLastCalledWith('book-1', 20, 'next', expect.any(AbortSignal));
     expect(component.allRecipes().map((recipe) => recipe.id)).toEqual(['1', '2']);
+  });
+
+  it('settles the initial gate once when the URL changes before book hydration finishes', async () => {
+    const resolvers = new Map<string, (value: Book) => void>();
+    await setup();
+    getBookById.mockImplementation(
+      (id: string) => new Promise<Book>((resolve) => resolvers.set(id, resolve)),
+    );
+    const harness = await RouterTestingHarness.create();
+    const firstNavigation = harness.navigateByUrl('/recipes?bookId=first', RecipeList);
+    await wait(10);
+    const secondNavigation = harness.navigateByUrl('/recipes?bookId=second', RecipeList);
+    await wait(0);
+    resolvers.get('second')?.({ ...book, id: 'second' });
+    const component = await secondNavigation;
+    await harness.fixture.whenStable();
+    expect(component.bookId()).toBe('second');
+    expect(getBookRecipes).toHaveBeenCalledWith('second', 20, undefined, expect.any(AbortSignal));
+    resolvers.get('first')?.({ ...book, id: 'first' });
+    await firstNavigation;
+  });
+
+  it('does not load recipes after logout during book hydration', async () => {
+    let resolveBook!: (value: Book) => void;
+    await setup();
+    getBookById.mockReturnValue(new Promise<Book>((resolve) => (resolveBook = resolve)));
+    const harness = await RouterTestingHarness.create();
+    const navigation = harness.navigateByUrl('/recipes?bookId=outside-catalog', RecipeList);
+    await wait(0);
+    auth.isAuthenticated.set(false);
+    resolveBook({ ...book, id: 'outside-catalog' });
+    await navigation;
+    await harness.fixture.whenStable();
+    expect(getBookRecipes).not.toHaveBeenCalled();
+    expect(getRecipes).not.toHaveBeenCalled();
+  });
+
+  it('marks an expired pending book unavailable without clearing the URL', async () => {
+    await setup();
+    getBookById.mockResolvedValueOnce({
+      ...book,
+      id: 'expired',
+      status: 'PENDING_DELETE',
+      undoUntil: 1,
+    });
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes?bookId=expired', RecipeList);
+    await harness.fixture.whenStable();
+    expect(getBookRecipes).not.toHaveBeenCalled();
+    expect((harness.fixture.nativeElement as HTMLElement).textContent).toContain(
+      'This book is unavailable.',
+    );
+    expect(TestBed.inject(Router).url).toContain('bookId=expired');
+  });
+
+  it('loads a pending-delete book and reconciles its undo restoration', async () => {
+    await setup({ recipes: [], cursor: undefined });
+    const pending = { ...book, status: 'PENDING_DELETE' as const, undoUntil: Date.now() + 10_000 };
+    getBookById.mockResolvedValueOnce({ ...pending, id: 'pending-id' });
+    getBookRecipes.mockResolvedValueOnce({ recipes: [], cursor: undefined });
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes?bookId=pending-id', RecipeList);
+    await harness.fixture.whenStable();
+    expect(component.bookFilterState()).toBe('pending');
+    expect(getBookRecipes).toHaveBeenCalledWith(
+      'pending-id',
+      20,
+      undefined,
+      expect.any(AbortSignal),
+    );
+    const restored = { ...book, status: 'ACTIVE' as const };
+    TestBed.inject(RecipeDeletionCoordinator).restoredResource.set({
+      kind: 'book',
+      id: book.id,
+      operationId: 'book-restore',
+      resource: restored,
+    });
+    await harness.fixture.whenStable();
+    expect(component.bookCatalog.books()).toContainEqual(restored);
+  });
+
+  it('uses one unfiltered load when the selected book is deleted', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes?bookId=book-1', RecipeList);
+    await harness.fixture.whenStable();
+    const management = harness.fixture.debugElement.query(By.directive(RecipeListBookManagement))
+      .componentInstance as RecipeListBookManagement;
+    const before = getRecipes.mock.calls.length;
+    await management.delete(book);
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/recipes');
+    expect(getRecipes.mock.calls.length - before).toBe(1);
+    expect(getBookRecipes.mock.calls.length).toBe(1);
+  });
+
+  it('restores focus to the selected chip and then the search field when cleared', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    await vi.waitFor(() =>
+      expect(
+        (harness.fixture.nativeElement as HTMLElement).querySelector(
+          'button[data-test="book-chip-book-1"]',
+        ),
+      ).not.toBeNull(),
+    );
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    component.selectBook('book-1', true);
+    await harness.fixture.whenStable();
+    await wait(20);
+    expect(focus).toHaveBeenCalled();
+    const callsAfterSelect = focus.mock.calls.length;
+    component.clearBookFilter();
+    await harness.fixture.whenStable();
+    await wait(20);
+    expect(focus.mock.calls.length).toBeGreaterThan(callsAfterSelect);
+    focus.mockRestore();
   });
 });

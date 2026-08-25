@@ -101,7 +101,6 @@ export class RecipeListBookManagement implements OnInit {
       if (this.selectedBookId() === book.id) {
         this.announcement.set(`${book.bookName} was deleted. Showing all recipes.`);
         this.bookFilterCleared.emit();
-        this.recipesReloadRequested.emit();
       }
     } catch (error) {
       this.error.set(this.deleteErrorMessage(error, book.bookName));
