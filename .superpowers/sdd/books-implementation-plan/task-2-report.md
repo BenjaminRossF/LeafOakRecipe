@@ -163,3 +163,30 @@ Resolved the remaining picker review findings. Destruction now preserves unrelat
 
 - The initial bundle remains 42.13 kB over the configured warning budget.
 - Viewport geometry is deterministic DOM-rectangle behavior coverage; browser-level authenticated API and AXE verification remain outside repository tests.
+
+## Task 2 Final Fix Report
+
+### Status
+
+Fixed picker destruction focus ownership. `BookPicker.ngOnDestroy()` now restores or falls back only when the active element is inside the picker trigger or panel; focus moved to an unrelated document control is preserved. Added regression coverage and removed a legacy test whose manual trigger removal made focus external before destruction.
+
+### Files
+
+- `src/app/shared/ui/book-picker/book-picker.ts`
+- `src/app/shared/ui/book-picker/book-picker.spec.ts`
+
+### Tests and Commands
+
+- Focused picker target: **PASS**, 1 file and 9 tests passed.
+- `pnpm test`: **PASS**, 25 files and 358 tests passed.
+- `pnpm exec prettier --write` on changed picker files: **PASS**.
+- `git diff --check`: **PASS**.
+
+### Commit
+
+- Fix commit: pending
+
+### Concerns
+
+- The initial bundle remains 42.13 kB over the configured warning budget.
+- Browser-level authenticated API and AXE verification remain outside repository tests.

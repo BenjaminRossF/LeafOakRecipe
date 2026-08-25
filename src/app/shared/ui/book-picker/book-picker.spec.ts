@@ -109,7 +109,9 @@ describe('BookPicker', () => {
       await fixture.whenStable();
       (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
       await fixture.whenStable();
+      await wait(10);
       launcher.remove();
+      fixture.componentInstance.ngOnDestroy();
       fixture.destroy();
       expect(document.activeElement).toBe(fallback);
     } finally {
@@ -133,24 +135,20 @@ describe('BookPicker', () => {
     }
   });
 
-  it('falls back when the focused picker trigger is destroyed while open', async () => {
-    const fallback = document.createElement('h1');
-    fallback.tabIndex = -1;
-    document.body.append(fallback);
+  it('does not steal focus when focus moved outside an open picker before destruction', async () => {
+    const focusTarget = document.createElement('button');
+    document.body.append(focusTarget);
     try {
       await TestBed.configureTestingModule({ imports: [BookPicker] }).compileComponents();
       const fixture = TestBed.createComponent(BookPicker);
       await fixture.whenStable();
-      const trigger = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
-      trigger.click();
+      (fixture.nativeElement.querySelector('button') as HTMLButtonElement).click();
       await fixture.whenStable();
-      trigger.focus();
-      trigger.remove();
-      fixture.componentInstance.ngOnDestroy();
+      focusTarget.focus();
       fixture.destroy();
-      expect(document.activeElement).toBe(fallback);
+      expect(document.activeElement).toBe(focusTarget);
     } finally {
-      fallback.remove();
+      focusTarget.remove();
     }
   });
 

@@ -148,7 +148,12 @@ export class BookPicker implements OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
-    const ownsFocus = this.expanded() && this.focusOwned;
+    const activeElement = document.activeElement;
+    const focusIsInPicker =
+      activeElement instanceof HTMLElement &&
+      (this.trigger?.nativeElement.contains(activeElement) ||
+        this.panel?.nativeElement.contains(activeElement));
+    const ownsFocus = this.expanded() && this.focusOwned && focusIsInPicker;
     this.expanded.set(false);
     this.focusOwned = false;
     if (!ownsFocus) return;
@@ -159,9 +164,9 @@ export class BookPicker implements OnDestroy {
       !this.host.nativeElement.contains(this.previouslyFocused) &&
       document.contains(this.previouslyFocused)
         ? this.previouslyFocused
-        : [...document.querySelectorAll<HTMLElement>('h1, main')]
-              .reverse()
-              .find((element) => element.tabIndex >= -1) ?? null;
+        : ([...document.querySelectorAll<HTMLElement>('h1, main')]
+            .reverse()
+            .find((element) => element.tabIndex >= -1) ?? null);
     fallback?.focus();
   }
 }
