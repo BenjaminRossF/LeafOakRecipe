@@ -63,12 +63,21 @@ book icon. Icons in labels and badges are decorative (`aria-hidden="true"`);
 the radio or link supplies the accessible name.
 
 The ten default colors are canonical uppercase values mapped to existing
-`@theme` tokens: Cream `#FAF8F5`, Cream deep `#F0EBE3`, Ink `#2C2416`, Ink
-muted `#5C5346`, Moss `#3F5C45`, Moss deep `#2A3D30`, Sage `#A8B5A0`, Leaf
-`#5B8A62`, Danger `#8B3A2F`, and Surface `#FFFCF8`. Custom input accepts only
-`#RRGGBB` and is uppercased before submission. Because custom colors are
-arbitrary, badge text and focus styling choose a contrast-safe foreground; the
-color alone never communicates attachment, loading, error, or pending state.
+`@theme` tokens: Cream `#FAF8F5`, Cream deep `#F0EBE3`, Ink `#2C2416`, Moss
+`#3F5C45`, Moss deep `#2A3D30`, Sage `#A8B5A0`, Leaf `#5B8A62`, Blue `#2F5D8C`,
+Orange `#B4532A`, and Surface `#FFFCF8`. `Ink muted` and `Danger` remain global
+design tokens but are no longer book presets. The modal renders these as ten
+native preset radios plus a separate custom `#RRGGBB` color input, which is
+uppercased before submission. The modal preview and book badges share the pure
+`readableForeground` helper; arbitrary colors use its deterministic invalid
+fallback, and the color alone never communicates attachment, loading, error, or
+pending state.
+
+Decorative modal icons and swatches do not intercept pointer events, so the
+44px label remains the activation target. Native radio semantics and visible
+keyboard focus are preserved for every preset and the custom input. The shared
+foreground choices are contrast-safe for the documented palette and representative
+custom colors.
 
 Book badges are single 44px links. Book chips are separate native toggle
 controls with `aria-pressed`; picker choices are native checkboxes with a

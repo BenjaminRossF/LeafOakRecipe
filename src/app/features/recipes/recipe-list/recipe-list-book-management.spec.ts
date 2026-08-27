@@ -98,6 +98,120 @@ describe('RecipeListBookManagement', () => {
     expect(reloadRequested).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['Blue', '#2F5D8C'],
+    ['Orange', '#B4532A'],
+  ] as const)('submits the selected %s color through the create flow', async (label, color) => {
+    let resolveCreate!: (value: Book) => void;
+    const createResult = new Promise<Book>((resolve) => (resolveCreate = resolve));
+    const api = { createBook: vi.fn(() => createResult) };
+    const catalog = {
+      books: signal<readonly Book[]>([]),
+      error: signal<string | null>(null),
+      isLoading: signal(false),
+      loadFirstPage: vi.fn(),
+      refresh: vi.fn().mockResolvedValue(undefined),
+      invalidate: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    const deletionCoordinator = {
+      delete: vi.fn(),
+      onRestoration: vi.fn(() => () => undefined),
+      restoredResource: signal(null),
+    };
+    await TestBed.configureTestingModule({
+      imports: [RecipeListBookManagement],
+      providers: [
+        { provide: BOOK_API, useValue: api },
+        { provide: BookCatalogService, useValue: catalog },
+        { provide: RecipeDeletionCoordinator, useValue: deletionCoordinator },
+        provideRouter([]),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(RecipeListBookManagement);
+    fixtures.add(fixture);
+    fixture.componentInstance.openCreate();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const colorInput = fixture.nativeElement.querySelector(
+      `input[type="radio"][value="${color}"]`,
+    ) as HTMLInputElement;
+    colorInput.checked = true;
+    colorInput.dispatchEvent(new Event('change', { bubbles: true }));
+    await fixture.whenStable();
+    expect(colorInput.checked).toBe(true);
+    const savePromise = fixture.componentInstance.save({
+      bookName: 'Summer meals',
+      icon: 'Utensils',
+      color,
+    });
+    await fixture.whenStable();
+
+    expect(api.createBook).toHaveBeenCalledWith({
+      bookName: 'Summer meals',
+      icon: 'Utensils',
+      color,
+    });
+    expect(fixture.nativeElement.querySelector('[data-test="book-modal"]')).not.toBeNull();
+
+    resolveCreate({ ...book, bookName: 'Summer meals', color });
+    await savePromise;
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[data-test="book-modal"]')).toBeNull();
+    expect(catalog.refresh).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['Blue', '#2F5D8C', 'rgb(47, 93, 140)'],
+    ['Orange', '#B4532A', 'rgb(180, 83, 42)'],
+  ] as const)(
+    'hydrates the %s edit selection and readable preview',
+    async (label, color, background) => {
+      await TestBed.configureTestingModule({
+        imports: [RecipeListBookManagement],
+        providers: [
+          { provide: BOOK_API, useValue: {} },
+          {
+            provide: BookCatalogService,
+            useValue: {
+              books: signal<readonly Book[]>([]),
+              error: signal<string | null>(null),
+              isLoading: signal(false),
+              loadFirstPage: vi.fn(),
+              refresh: vi.fn().mockResolvedValue(undefined),
+              invalidate: vi.fn(),
+              reconcile: vi.fn(),
+            },
+          },
+          {
+            provide: RecipeDeletionCoordinator,
+            useValue: {
+              delete: vi.fn(),
+              onRestoration: vi.fn(() => () => undefined),
+              restoredResource: signal(null),
+            },
+          },
+          provideRouter([]),
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(RecipeListBookManagement);
+      fixtures.add(fixture);
+      fixture.componentInstance.openEdit({ ...book, color });
+      await fixture.whenStable();
+
+      const selected = fixture.nativeElement.querySelector(
+        `input[type="radio"][value="${color}"]`,
+      ) as HTMLInputElement;
+      const preview = fixture.nativeElement.querySelector(
+        '[data-test="book-preview"]',
+      ) as HTMLElement;
+      expect(selected.checked).toBe(true);
+      expect(preview.style.backgroundColor).toBe(background);
+      expect(preview.style.color).toBe('rgb(255, 255, 255)');
+    },
+  );
+
   it('reconciles an active book restored through the Undo coordinator', async () => {
     let restorationListener!: (event: {
       kind: 'book';
