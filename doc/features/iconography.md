@@ -62,10 +62,11 @@ shared relationship/collection mark, not a generic replacement for the chosen
 book icon. Icons in labels and badges are decorative (`aria-hidden="true"`);
 the radio or link supplies the accessible name.
 
-The ten default colors are canonical uppercase values mapped to existing
-`@theme` tokens: Cream `#FAF8F5`, Cream deep `#F0EBE3`, Ink `#2C2416`, Moss
+The ten default colors are canonical uppercase hex values: Cream `#FAF8F5`, Cream
+deep `#F0EBE3`, Ink `#2C2416`, Moss
 `#3F5C45`, Moss deep `#2A3D30`, Sage `#A8B5A0`, Leaf `#5B8A62`, Blue `#2F5D8C`,
-Orange `#B4532A`, and Surface `#FFFCF8`. `Ink muted` and `Danger` remain global
+Orange `#B4532A`, and Surface `#FFFCF8`. Global `@theme` tokens remain unchanged
+and are not implied for every book color. `Ink muted` and `Danger` remain global
 design tokens but are no longer book presets. The modal renders these as ten
 native preset radios plus a separate custom `#RRGGBB` color input, which is
 uppercased before submission. The modal preview and book badges share the pure

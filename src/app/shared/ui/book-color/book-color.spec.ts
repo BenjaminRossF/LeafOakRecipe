@@ -36,7 +36,7 @@ describe('readableForeground', () => {
     expect(readableForeground(color)).toBe(foreground);
   });
 
-  it.each(['', '#fff', '#12345', '#1234567', 'not-a-color'])(
+  it.each(['', '#fff', '#12345', '#1234567', '123456', 'not-a-color'])(
     'returns black for invalid color %s',
     (color) => {
       expect(readableForeground(color)).toBe('#000000');

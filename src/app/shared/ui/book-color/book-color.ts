@@ -12,8 +12,8 @@ export const BOOK_COLORS = [
 ] as const;
 
 export function readableForeground(color: string): '#000000' | '#FFFFFF' {
-  const hex = color.replace('#', '');
-  if (!/^[0-9a-f]{6}$/i.test(hex)) return '#000000';
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return '#000000';
+  const hex = color.slice(1);
 
   const luminance = relativeLuminance(hex);
   const contrast = (foreground: string): number => {

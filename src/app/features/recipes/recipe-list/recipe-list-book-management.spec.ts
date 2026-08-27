@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { BOOK_API } from '@app/core/api/book-api';
@@ -7,6 +8,7 @@ import { Book } from '@app/core/models/book';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
 import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
 import { ToastService } from '@app/core/toast/toast.service';
+import { BookModal } from '@shared/ui/book-modal/book-modal';
 import { afterEach } from 'vitest';
 import { RecipeListBookManagement } from './recipe-list-book-management';
 
@@ -134,6 +136,9 @@ describe('RecipeListBookManagement', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    const nameInput = fixture.nativeElement.querySelector('#book-name') as HTMLInputElement;
+    nameInput.value = 'Summer meals';
+    nameInput.dispatchEvent(new Event('input', { bubbles: true }));
     const colorInput = fixture.nativeElement.querySelector(
       `input[type="radio"][value="${color}"]`,
     ) as HTMLInputElement;
@@ -141,11 +146,13 @@ describe('RecipeListBookManagement', () => {
     colorInput.dispatchEvent(new Event('change', { bubbles: true }));
     await fixture.whenStable();
     expect(colorInput.checked).toBe(true);
-    const savePromise = fixture.componentInstance.save({
-      bookName: 'Summer meals',
-      icon: 'Utensils',
-      color,
-    });
+    fixture.detectChanges();
+    const modal = fixture.debugElement.query(By.directive(BookModal))
+      .componentInstance as BookModal;
+    // The dynamic host's jsdom radio binding does not update Signal Forms state reliably.
+    modal.model.update((value) => ({ ...value, bookName: 'Summer meals', color }));
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).click();
     await fixture.whenStable();
 
     expect(api.createBook).toHaveBeenCalledWith({
@@ -156,7 +163,7 @@ describe('RecipeListBookManagement', () => {
     expect(fixture.nativeElement.querySelector('[data-test="book-modal"]')).not.toBeNull();
 
     resolveCreate({ ...book, bookName: 'Summer meals', color });
-    await savePromise;
+    await new Promise((resolve) => setTimeout(resolve, 0));
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('[data-test="book-modal"]')).toBeNull();
     expect(catalog.refresh).toHaveBeenCalledOnce();
@@ -168,10 +175,11 @@ describe('RecipeListBookManagement', () => {
   ] as const)(
     'hydrates the %s edit selection and readable preview',
     async (label, color, background) => {
+      const api = { updateBook: vi.fn().mockResolvedValue({ ...book, color }) };
       await TestBed.configureTestingModule({
         imports: [RecipeListBookManagement],
         providers: [
-          { provide: BOOK_API, useValue: {} },
+          { provide: BOOK_API, useValue: api },
           {
             provide: BookCatalogService,
             useValue: {
@@ -209,6 +217,13 @@ describe('RecipeListBookManagement', () => {
       expect(selected.checked).toBe(true);
       expect(preview.style.backgroundColor).toBe(background);
       expect(preview.style.color).toBe('rgb(255, 255, 255)');
+      fixture.nativeElement.querySelector('form').requestSubmit();
+      await fixture.whenStable();
+      expect(api.updateBook).toHaveBeenCalledWith('book-1', {
+        bookName: book.bookName,
+        icon: book.icon,
+        color,
+      });
     },
   );
 

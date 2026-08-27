@@ -30,3 +30,22 @@ Book color documentation. The management component itself was not changed.
   change contract, while real tile-click behavior remains covered by the modal
   spec.
 - Unrelated pre-existing worktree changes were left untouched.
+
+## Review Fixes
+
+- Reworked Blue and Orange create coverage to submit the rendered modal and assert
+  the exact `createBook` payload; the deferred API result still verifies the modal
+  remains open until success.
+- Edit coverage now submits each rendered Blue/Orange form and asserts the exact
+  `updateBook` payload.
+- Corrected book color documentation to describe canonical hex values without
+  implying Blue or Orange are existing `@theme` tokens; global tokens remain
+  unchanged.
+- `readableForeground` now accepts only `#RRGGBB` input, with explicit no-hash
+  invalid fallback coverage.
+
+## Review Fix Verification
+
+- Command: `pnpm exec ng test --include='src/app/features/recipes/recipe-list/recipe-list-book-management.spec.ts'`
+- Focused management and color-helper run: 2 test files passed, 31 tests passed.
+- Prettier check: passed for all modified Task 4 files.
