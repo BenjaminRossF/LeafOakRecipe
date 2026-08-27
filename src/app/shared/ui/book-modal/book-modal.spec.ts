@@ -104,10 +104,26 @@ describe('BookModal', () => {
     await fixture.whenStable();
     expect(colorInputs[7].checked).toBe(true);
     expect(fixture.componentInstance.model().color).toBe('#2F5D8C');
+    expect(
+      (fixture.nativeElement.querySelector('[data-test="book-preview"]') as HTMLElement).style
+        .backgroundColor,
+    ).toBe('rgb(47, 93, 140)');
+    expect(
+      (fixture.nativeElement.querySelector('[data-test="book-preview"]') as HTMLElement).style
+        .color,
+    ).toBe('rgb(255, 255, 255)');
     colorLabels[8]?.click();
     await fixture.whenStable();
     expect(colorInputs[8].checked).toBe(true);
     expect(fixture.componentInstance.model().color).toBe('#B4532A');
+    expect(
+      (fixture.nativeElement.querySelector('[data-test="book-preview"]') as HTMLElement).style
+        .backgroundColor,
+    ).toBe('rgb(180, 83, 42)');
+    expect(
+      (fixture.nativeElement.querySelector('[data-test="book-preview"]') as HTMLElement).style
+        .color,
+    ).toBe('rgb(255, 255, 255)');
   });
 
   it.each([
