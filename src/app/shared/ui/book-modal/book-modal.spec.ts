@@ -1,6 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { BookModal } from './book-modal';
 
+function cssColor(hex: string): string {
+  const channels = [0, 2, 4].map((offset) =>
+    Number.parseInt(hex.slice(offset + 1, offset + 3), 16),
+  );
+  return `rgb(${channels.join(', ')})`;
+}
+
 describe('BookModal', () => {
   it('renders the dialog controls and emits normalized submitted values', async () => {
     await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
@@ -23,7 +30,7 @@ describe('BookModal', () => {
     });
   });
 
-  it('validates required names and keeps radio and custom color semantics', async () => {
+  it('validates required names and updates icon and color through their user-facing tiles', async () => {
     await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
     const fixture = TestBed.createComponent(BookModal);
     const submitted = vi.fn();
@@ -34,16 +41,104 @@ describe('BookModal', () => {
     expect(submitted).not.toHaveBeenCalled();
     expect(fixture.nativeElement.textContent).toContain('Book name is required.');
 
-    const icon = fixture.nativeElement.querySelector(
-      'input[type="radio"][value="Wine"]',
-    ) as HTMLInputElement;
-    icon.click();
+    const iconLabel = [...fixture.nativeElement.querySelectorAll('label')].find((label) =>
+      label.querySelector('input[value="Wine"]'),
+    ) as HTMLLabelElement;
+    iconLabel.click();
     const color = fixture.nativeElement.querySelector('#custom-book-color') as HTMLInputElement;
     color.value = '#abcdef';
     color.dispatchEvent(new Event('input', { bubbles: true }));
     await fixture.whenStable();
+    const icon = fixture.nativeElement.querySelector(
+      'input[type="radio"][value="Wine"]',
+    ) as HTMLInputElement;
     expect(icon.checked).toBe(true);
+    expect(fixture.componentInstance.model().icon).toBe('Wine');
     expect(fixture.componentInstance.model().color).toBe('#ABCDEF');
+    const preview = fixture.nativeElement.querySelector(
+      '[data-test="book-preview"]',
+    ) as HTMLElement;
+    expect(preview.style.backgroundColor).toBe('rgb(171, 205, 239)');
+    expect(preview.style.color).toBe('rgb(0, 0, 0)');
+  });
+
+  it('renders the ten preset colors in order and selects Blue and Orange by label', async () => {
+    await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
+    const fixture = TestBed.createComponent(BookModal);
+    await fixture.whenStable();
+    const colorInputs = [
+      ...fixture.nativeElement.querySelectorAll('fieldset:nth-of-type(2) input[type="radio"]'),
+    ] as HTMLInputElement[];
+    const colorLabels = colorInputs.map((input) => input.closest('label'));
+    expect(colorInputs).toHaveLength(10);
+    expect(colorInputs.map((input) => input.value)).toEqual([
+      '#FAF8F5',
+      '#F0EBE3',
+      '#2C2416',
+      '#3F5C45',
+      '#2A3D30',
+      '#A8B5A0',
+      '#5B8A62',
+      '#2F5D8C',
+      '#B4532A',
+      '#FFFCF8',
+    ]);
+    expect(colorInputs.map((input) => input.getAttribute('aria-label'))).toEqual([
+      'Cream',
+      'Cream deep',
+      'Ink',
+      'Moss',
+      'Moss deep',
+      'Sage',
+      'Leaf',
+      'Blue',
+      'Orange',
+      'Surface',
+    ]);
+    expect(fixture.nativeElement.querySelector('#custom-book-color')).not.toBeNull();
+
+    colorLabels[7]?.click();
+    await fixture.whenStable();
+    expect(colorInputs[7].checked).toBe(true);
+    expect(fixture.componentInstance.model().color).toBe('#2F5D8C');
+    colorLabels[8]?.click();
+    await fixture.whenStable();
+    expect(colorInputs[8].checked).toBe(true);
+    expect(fixture.componentInstance.model().color).toBe('#B4532A');
+  });
+
+  it.each([
+    ['#FAF8F5', '#000000'],
+    ['#FFFCF8', '#000000'],
+    ['#2C2416', '#FFFFFF'],
+    ['#2F5D8C', '#FFFFFF'],
+    ['#B4532A', '#FFFFFF'],
+    ['#abcdef', '#000000'],
+  ])('updates preview background and foreground for %s', async (color, foreground) => {
+    await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
+    const fixture = TestBed.createComponent(BookModal);
+    fixture.componentRef.setInput('initialValue', {
+      bookName: '',
+      icon: 'Utensils',
+      color,
+    });
+    await fixture.whenStable();
+    const preview = fixture.nativeElement.querySelector(
+      '[data-test="book-preview"]',
+    ) as HTMLElement;
+    expect(preview.style.backgroundColor).toBe(cssColor(color));
+    expect(preview.style.color).toBe(cssColor(foreground));
+  });
+
+  it('keeps hidden radios focusable and exposes tile focus styling', async () => {
+    await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
+    const fixture = TestBed.createComponent(BookModal);
+    await fixture.whenStable();
+    const icon = fixture.nativeElement.querySelector('input[type="radio"]') as HTMLInputElement;
+    const labels = fixture.nativeElement.querySelectorAll('fieldset label');
+    expect(icon.tabIndex).toBe(0);
+    expect(labels[0].className).toContain('has-[:focus-visible]:outline-2');
+    expect(labels[1].className).toContain('has-[:focus-visible]:outline-2');
   });
 
   it('accepts 256 trimmed characters without truncating the input', async () => {
@@ -82,9 +177,9 @@ describe('BookModal', () => {
     expect(fixture.nativeElement.textContent).toContain(
       'Book names can be at most 256 characters.',
     );
-    expect((fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).disabled).toBe(
-      true,
-    );
+    expect(
+      (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).disabled,
+    ).toBe(true);
     expect(submitted).not.toHaveBeenCalled();
   });
 

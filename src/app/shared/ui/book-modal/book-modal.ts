@@ -6,6 +6,7 @@ import {
   OnDestroy,
   SimpleChanges,
   ViewChild,
+  computed,
   input,
   output,
   signal,
@@ -25,7 +26,7 @@ import {
   LucideX,
 } from '@lucide/angular';
 import { CreateBook } from '@app/core/models/book';
-import { BOOK_COLORS } from '@shared/ui/book-color/book-color';
+import { BOOK_COLORS, readableForeground } from '@shared/ui/book-color/book-color';
 
 export type BookModalMode = 'create' | 'edit';
 export type BookModalValue = CreateBook;
@@ -93,6 +94,7 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   });
   readonly icons = BOOK_ICONS;
   readonly colors = BOOK_COLORS;
+  readonly foreground = computed(() => readableForeground(this.model().color));
   private previouslyFocused: HTMLElement | null = null;
   private bodyOverflow = '';
   private bodyTabIndex: string | null = null;
