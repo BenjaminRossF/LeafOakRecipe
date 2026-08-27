@@ -102,7 +102,8 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   private active = false;
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['initialValue'] && !this.busy()) this.model.set({ ...this.initialValue() });
+    if (changes['initialValue'] && !this.busy() && !this.active)
+      this.model.set({ ...this.initialValue() });
     if (changes['open'] && this.open()) queueMicrotask(() => this.activate());
     if (changes['open'] && !this.open()) this.deactivate(true);
   }

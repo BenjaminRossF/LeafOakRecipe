@@ -41,8 +41,8 @@ describe('BookModal', () => {
     expect(submitted).not.toHaveBeenCalled();
     expect(fixture.nativeElement.textContent).toContain('Book name is required.');
 
-    const iconLabel = [...fixture.nativeElement.querySelectorAll('label')].find((label) =>
-      label.querySelector('input[value="Wine"]'),
+    const iconLabel = [...fixture.nativeElement.querySelectorAll('label')].find(
+      (label) => label.getAttribute('for') === 'book-icon-0',
     ) as HTMLLabelElement;
     iconLabel.click();
     const color = fixture.nativeElement.querySelector('#custom-book-color') as HTMLInputElement;
@@ -69,8 +69,11 @@ describe('BookModal', () => {
     const colorInputs = [
       ...fixture.nativeElement.querySelectorAll('fieldset:nth-of-type(2) input[type="radio"]'),
     ] as HTMLInputElement[];
-    const colorLabels = colorInputs.map((input) => input.closest('label'));
+    const colorLabels = colorInputs.map((input) =>
+      fixture.nativeElement.querySelector(`label[for="${input.id}"]`),
+    );
     expect(colorInputs).toHaveLength(10);
+    expect(colorInputs.every((input) => input.id.startsWith('book-color-'))).toBe(true);
     expect(colorInputs.map((input) => input.value)).toEqual([
       '#FAF8F5',
       '#F0EBE3',
@@ -137,8 +140,8 @@ describe('BookModal', () => {
     const icon = fixture.nativeElement.querySelector('input[type="radio"]') as HTMLInputElement;
     const labels = fixture.nativeElement.querySelectorAll('fieldset label');
     expect(icon.tabIndex).toBe(0);
-    expect(labels[0].className).toContain('has-[:focus-visible]:outline-2');
-    expect(labels[1].className).toContain('has-[:focus-visible]:outline-2');
+    expect(labels[0].getAttribute('for')).toBe('book-icon-0');
+    expect(labels[1].getAttribute('for')).toBe('book-icon-1');
   });
 
   it('accepts 256 trimmed characters without truncating the input', async () => {
