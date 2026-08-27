@@ -25,6 +25,7 @@ import {
   LucideX,
 } from '@lucide/angular';
 import { CreateBook } from '@app/core/models/book';
+import { BOOK_COLORS } from '@shared/ui/book-color/book-color';
 
 export type BookModalMode = 'create' | 'edit';
 export type BookModalValue = CreateBook;
@@ -40,19 +41,6 @@ export const BOOK_ICONS = [
   'GitFork',
   'IceCreamBowl',
   'Cookie',
-] as const;
-
-export const BOOK_COLORS = [
-  ['Cream', '#FAF8F5'],
-  ['Cream deep', '#F0EBE3'],
-  ['Ink', '#2C2416'],
-  ['Ink muted', '#5C5346'],
-  ['Moss', '#3F5C45'],
-  ['Moss deep', '#2A3D30'],
-  ['Sage', '#A8B5A0'],
-  ['Leaf', '#5B8A62'],
-  ['Danger', '#8B3A2F'],
-  ['Surface', '#FFFCF8'],
 ] as const;
 
 @Component({
