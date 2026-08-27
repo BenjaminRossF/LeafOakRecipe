@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { test } from 'vitest';
 import { BookBadge } from './book-badge';
 import { Book } from '@app/core/models/book';
 
@@ -21,30 +22,36 @@ describe('BookBadge', () => {
     }).compileComponents();
   });
 
-  it('is a linked, labelled badge with a decorative literal icon', async () => {
+  it('renders the badge content with the computed foreground', async () => {
     const fixture = TestBed.createComponent(BookBadge);
     fixture.componentRef.setInput('book', book);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-test="book-badge"]')?.getAttribute('href')).toBe(
-      '/recipes?bookId=b1',
-    );
-    expect(el.querySelector('svg[lucidewine][aria-hidden="true"]')).not.toBeNull();
-    expect(el.querySelector('[data-test="book-badge"]')?.getAttribute('aria-label')).toContain(
-      book.bookName,
-    );
+    const badge = el.querySelector('[data-test="book-badge"]') as HTMLAnchorElement;
+    const icon = badge.querySelector('svg[lucidewine]');
+
+    expect(badge.textContent).toContain(book.bookName);
+    expect(badge.className).toContain('text-[color:var(--book-foreground)]');
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    expect(badge.href).toContain('/recipes?bookId=b1');
+    expect(badge.getAttribute('aria-label')).toBe(`Filter recipes by ${book.bookName}`);
   });
-  it.each([
-    ['#777777', '#000000'],
-    ['#EEEEEE', '#000000'],
-    ['#111111', '#FFFFFF'],
-    ['#3F5C45', '#FFFFFF'],
-  ])('chooses the higher-contrast canonical foreground for %s', async (color, foreground) => {
+
+  test.for([
+    ['#FAF8F5', '#000000'],
+    ['#2C2416', '#FFFFFF'],
+    ['#2F5D8C', '#FFFFFF'],
+    ['#B4532A', '#FFFFFF'],
+    ['#abcdef', '#000000'],
+    ['not-a-color', '#000000'],
+  ])('renders the expected foreground for %s', async ([color, foreground]) => {
     const fixture = TestBed.createComponent(BookBadge);
     fixture.componentRef.setInput('book', { ...book, color });
     await fixture.whenStable();
     const badge = fixture.nativeElement.querySelector('[data-test="book-badge"]') as HTMLElement;
     expect(badge.style.getPropertyValue('--book-foreground')).toBe(foreground);
+    expect(badge.className).toContain('text-[color:var(--book-foreground)]');
     expect(badge.className).toContain('focus-visible:ring-2');
   });
 });

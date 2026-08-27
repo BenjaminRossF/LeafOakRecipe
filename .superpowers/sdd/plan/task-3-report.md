@@ -1,0 +1,27 @@
+# Task 3 Report
+
+## Implementation
+
+- Confirmed `BookBadge.foreground` uses the shared `readableForeground` helper while remaining a computed signal feeding `--book-foreground`.
+- Updated `book-badge.spec.ts` to use a `test.for` foreground matrix covering light and dark palette presets, Blue, Orange, lowercase custom hex, and invalid fallback colors.
+- Added rendered assertions for badge text, inherited foreground class, decorative icon rendering, focus styling, router-link URL/query parameter, and exact accessible label.
+
+## Verification
+
+Command:
+
+```text
+pnpm exec ng test --include='src/app/shared/ui/book-badge/book-badge.spec.ts'
+```
+
+Result:
+
+```text
+Application bundle generation complete.
+Test Files  1 passed (1)
+Tests       7 passed (7)
+```
+
+## Concerns
+
+- Existing unrelated worktree changes were preserved and are not included in the Task 3 commit.
