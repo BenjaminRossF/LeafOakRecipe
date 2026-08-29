@@ -211,7 +211,7 @@
         "bash": false,
         "edit": true,
       },
-      "permissions": {
+      "permission": {
         "edit": {
           "*": "deny",
           "doc/**/*": "allow",

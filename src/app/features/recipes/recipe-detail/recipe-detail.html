@@ -45,7 +45,7 @@
           >
         </div>
       }
-    } @else if (!recipeResource.value()) {
+    } @else if (!recipeResource.hasValue()) {
       <div class="rounded-2xl border border-sage/40 bg-surface p-6">
         <h1
           data-test="recipe-detail-heading"
@@ -77,7 +77,7 @@
         >
       </div>
     } @else {
-      @let recipe = recipeResource.value()!;
+      @let recipe = recipeResource.value();
 
       <div class="md:grid md:grid-cols-5 md:gap-10">
         <section class="md:col-span-3">
@@ -230,23 +230,7 @@
           </div>
 
           <div class="mt-3 min-h-11 max-w-2xl" aria-live="polite">
-            @if (attachedBooksError(); as message) {
-              <div
-                data-test="attached-books-error"
-                role="alert"
-                class="flex flex-wrap items-center gap-3"
-              >
-                <p class="text-sm text-danger">{{ message }}</p>
-                <button
-                  type="button"
-                  data-test="retry-attached-books"
-                  (click)="retryAttachedBooks()"
-                  class="inline-flex min-h-11 items-center rounded-lg border border-sage px-3 text-sm font-semibold text-moss focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf/50"
-                >
-                  Retry attached books
-                </button>
-              </div>
-            } @else if (attachedBooks().length > 0) {
+            @if (attachedBooks().length > 0) {
               <div data-test="attached-books" class="flex flex-wrap items-center gap-2">
                 @for (book of attachedBooks(); track book.id) {
                   <app-book-badge [book]="book" />

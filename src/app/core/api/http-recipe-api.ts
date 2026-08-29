@@ -1,7 +1,7 @@
 import { Service, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { timeout } from 'rxjs';
-import { Recipe } from '@app/core/models/recipe';
+import { Recipe, RecipeDetail } from '@app/core/models/recipe';
 import { RecipeApi, PaginatedRecipes, PatchRecipe } from './recipe-api';
 import { ApiErrorResponse } from './api-error';
 import { AuthService } from '@app/core/auth/auth.service';
@@ -9,6 +9,8 @@ import { environment } from '@environments/environment';
 
 const BASE = (path: string) => `${environment.apiUrl}${path}`;
 const REQUEST_TIMEOUT_MS = 20_000;
+const RETRY_DELAYS_MS = [250, 500] as const;
+const MAX_ATTEMPTS = 3;
 const segment = (value: string): string => encodeURIComponent(value);
 
 @Service({ autoProvided: false })
@@ -26,8 +28,8 @@ export class HttpRecipeApi implements RecipeApi {
     return this.request<PaginatedRecipes>('GET', url, undefined, abortSignal);
   }
 
-  async getRecipeById(id: string, abortSignal?: AbortSignal): Promise<Recipe | undefined> {
-    return this.request<Recipe | undefined>(
+  async getRecipeById(id: string, abortSignal?: AbortSignal): Promise<RecipeDetail | undefined> {
+    return this.request<RecipeDetail | undefined>(
       'GET',
       BASE(`/recipes/${segment(id)}`),
       undefined,
@@ -75,10 +77,14 @@ export class HttpRecipeApi implements RecipeApi {
     return new Promise<T>((resolve, reject) => {
       let settled = false;
       let refreshAttempted = false;
+      let attempts = 0;
+      let transientRetries = 0;
       let activeSub: { unsubscribe: () => void } | undefined;
+      let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
       const cleanup = () => {
         if (signal) signal.removeEventListener('abort', onAbort);
+        if (retryTimer !== undefined) clearTimeout(retryTimer);
       };
       const settle = (action: () => void) => {
         if (settled) return;
@@ -88,13 +94,22 @@ export class HttpRecipeApi implements RecipeApi {
       };
       const onAbort = () => {
         activeSub?.unsubscribe();
+        if (retryTimer !== undefined) clearTimeout(retryTimer);
         settle(() => reject(abortError()));
+      };
+      const retryTransient = () => {
+        const delay = RETRY_DELAYS_MS[transientRetries++];
+        retryTimer = setTimeout(() => {
+          retryTimer = undefined;
+          startRequest();
+        }, delay);
       };
       const startRequest = () => {
         if (settled || signal?.aborted) {
           onAbort();
           return;
         }
+        attempts++;
         activeSub = this.http
           .request<T>(method, url, {
             body: method !== 'GET' && body !== undefined ? body : undefined,
@@ -104,7 +119,7 @@ export class HttpRecipeApi implements RecipeApi {
             next: (value) => settle(() => resolve(value)),
             error: async (err) => {
               const apiErr = ApiErrorResponse.fromHttp(err);
-              if (apiErr.status === 401 && !refreshAttempted) {
+              if (apiErr.status === 401 && !refreshAttempted && attempts < MAX_ATTEMPTS) {
                 if (signal?.aborted || settled) return onAbort();
                 refreshAttempted = true;
                 let refreshed = false;
@@ -117,6 +132,10 @@ export class HttpRecipeApi implements RecipeApi {
                 }
                 if (signal?.aborted || settled) return onAbort();
                 if (refreshed) return startRequest();
+              }
+              if ((apiErr.status === 429 || apiErr.status === 504) && attempts < MAX_ATTEMPTS) {
+                retryTransient();
+                return;
               }
               settle(() => reject(apiErr));
             },

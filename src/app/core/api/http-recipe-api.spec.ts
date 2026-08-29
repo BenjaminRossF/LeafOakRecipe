@@ -19,6 +19,8 @@ const recipe = {
 };
 
 const settle = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+const wait = (milliseconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 describe('HttpRecipeApi', () => {
   let api: HttpRecipeApi;
@@ -72,6 +74,39 @@ describe('HttpRecipeApi', () => {
       ttl: 456,
     });
     expect(auth.waitForReady).toHaveBeenCalledOnce();
+  });
+
+  it('returns embedded books from a recipe detail response unchanged', async () => {
+    const detail = {
+      ...recipe,
+      books: [
+        {
+          id: 'book-1',
+          userId: 'user-1',
+          bookName: 'Weeknight meals',
+          normalizedBookName: 'weeknight meals',
+          icon: 'sun',
+          color: '#789ABC',
+          status: 'ACTIVE' as const,
+        },
+      ],
+    };
+    const result = api.getRecipeById('recipe-1');
+    await settle();
+    const request = http.expectOne(`${API_URL}/recipes/recipe-1`);
+
+    request.flush(detail);
+
+    await expect(result).resolves.toEqual(detail);
+    http.expectNone(`${API_URL}/recipes/recipe-1/books?limit=20`);
+  });
+
+  it('preserves an empty embedded books array', async () => {
+    const result = api.getRecipeById('recipe-1');
+    await settle();
+    http.expectOne(`${API_URL}/recipes/recipe-1`).flush({ ...recipe, books: [] });
+
+    await expect(result).resolves.toEqual({ ...recipe, books: [] });
   });
 
   it('sends undo-delete as a bodyless POST', async () => {
@@ -305,5 +340,84 @@ describe('HttpRecipeApi', () => {
       body: { error: 'Still unauthorized' },
     });
     expect(auth.refreshToken).toHaveBeenCalledOnce();
+  });
+
+  it.each([429, 504])('retries %s twice with bounded backoff', async (status) => {
+    const result = api.getRecipeById('recipe-1');
+    await settle();
+    http.expectOne(`${API_URL}/recipes/recipe-1`).flush({}, { status, statusText: 'Transient' });
+
+    await wait(275);
+    http.expectOne(`${API_URL}/recipes/recipe-1`).flush({}, { status, statusText: 'Transient' });
+
+    await wait(525);
+    const finalRequest = http.expectOne(`${API_URL}/recipes/recipe-1`);
+    finalRequest.flush({ ...recipe, books: [] });
+
+    await expect(result).resolves.toEqual({ ...recipe, books: [] });
+  });
+
+  it.each([429, 504])('caps mixed 401 then %s recovery at three total requests', async (status) => {
+    auth.refreshToken.mockResolvedValue(true);
+    const result = api.getRecipeById('recipe-1');
+    await settle();
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1`)
+      .flush({ error: 'Expired token' }, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    http.expectOne(`${API_URL}/recipes/recipe-1`).flush({}, { status, statusText: 'Transient' });
+
+    await wait(275);
+    http.expectOne(`${API_URL}/recipes/recipe-1`).flush({ ...recipe, books: [] });
+    await expect(result).resolves.toEqual({ ...recipe, books: [] });
+    expect(auth.refreshToken).toHaveBeenCalledOnce();
+  });
+
+  it.each([429, 504])('caps %s then 401 recovery at three total requests', async (status) => {
+    auth.refreshToken.mockResolvedValue(true);
+    const result = api.getRecipeById('recipe-1');
+    await settle();
+    http.expectOne(`${API_URL}/recipes/recipe-1`).flush({}, { status, statusText: 'Transient' });
+
+    await wait(275);
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1`)
+      .flush({ error: 'Expired token' }, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1`)
+      .flush({ error: 'Still unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+
+    await expect(result).rejects.toMatchObject({
+      status: 401,
+      body: { error: 'Still unauthorized' },
+    });
+    expect(auth.refreshToken).toHaveBeenCalledOnce();
+    http.expectNone(`${API_URL}/recipes/recipe-1`);
+  });
+
+  it('rejects and does not retry when aborted during transient backoff', async () => {
+    const controller = new AbortController();
+    const result = api.getRecipeById('recipe-1', controller.signal);
+    await settle();
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1`)
+      .flush({}, { status: 429, statusText: 'Too Many Requests' });
+
+    controller.abort();
+
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    await wait(275);
+    http.expectNone(`${API_URL}/recipes/recipe-1`);
+  });
+
+  it.each([400, 404, 409, 500, 501, 599])('does not retry HTTP %s', async (status) => {
+    const result = api.getRecipeById('recipe-1');
+    await settle();
+    http.expectOne(`${API_URL}/recipes/recipe-1`).flush({}, { status, statusText: 'API error' });
+
+    await expect(result).rejects.toMatchObject({ status });
+    await wait(275);
+    http.expectNone(`${API_URL}/recipes/recipe-1`);
   });
 });

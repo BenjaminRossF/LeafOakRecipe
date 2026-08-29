@@ -67,6 +67,10 @@ readonly recipeResource = resource({
 });
 ```
 
+`getRecipeById()` returns `RecipeDetail | undefined`. A detail response embeds up to five
+active books in `books`; collection reads still return plain `Recipe` objects. The detail
+resource is the only recipe read needed to render attached book badges.
+
 - `params` is a reactive function. When `id` changes (new route), the resource re-fires.
 - `abortSignal` is passed through to the API. If the user navigates before the previous load completes, the request is aborted and the resource settles without overwriting the new view.
 
@@ -244,13 +248,20 @@ hydrated recipes: missing, pending, or deactivated recipes may produce an empty
 page with another cursor, so loading continues based on cursor presence. Title
 search remains a local `computed()` over the server-filtered recipe results.
 
-Detail book hydration uses a guarded `resource()` with route ID and authenticated
-session generation. It omits pending/missing books, retains relationship cursors
-when hydration is sparse, and invalidates after route reuse, logout, ownership
-loss, destruction, or a new relationship generation. Attach/detach is immediate
-but server-confirmed: operations serialize per `(recipeId, bookId)`, suppress a
-duplicate same intent, and queue an opposite intent behind the first rather than
-issuing conflicting requests. Late create/attach results are discarded.
+Recipe detail derives `attachedBooks` and `attachedBookIds` from the embedded `RecipeDetail.books`
+array and filters out pending books supplied by the backend. It does not start
+`GET /recipes/{recipeId}/books`; that relationship collection endpoint remains available
+to other consumers. Attach and detach are bodyless requests with direct responses. Operations
+serialize per `(recipeId, bookId)`, suppress a duplicate same intent, and queue an opposite
+intent behind the first rather than issuing conflicting requests. After a successful mutation,
+detail reloads `GET /recipes/{recipeId}` and replaces the resource only with the server-confirmed
+`RecipeDetail`; stale route, session, ownership, or destruction results are discarded.
+
+Transport handling is separate from business behavior. A 401 is replayed once by the API layer
+after `AuthService.refreshToken()`; a surviving 401 follows the normal auth failure path. 429
+and 504 receive bounded transport backoff retries. Detail has no relationship retry control or
+relationship-specific retry resource. The BookPicker/catalog keeps its separate `GET /books`
+recovery path.
 
 No book fetch, catalog load, relationship mutation, or autosave is started by a
 data-fetching `effect()`. Effects remain limited to side effects such as title

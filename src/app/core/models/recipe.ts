@@ -1,3 +1,5 @@
+import type { Book } from './book';
+
 /** Unit enum matching backend validation. */
 export type Unit = 'g' | 'kg' | 'mg' | 'cup' | 'tsp' | 'tbsp' | 'u' | 'l' | 'ml';
 
@@ -20,4 +22,8 @@ export interface Recipe {
   status: RecipeStatus;
   undoUntil?: number;
   ttl?: number;
+}
+
+export interface RecipeDetail extends Recipe {
+  books: Book[];
 }

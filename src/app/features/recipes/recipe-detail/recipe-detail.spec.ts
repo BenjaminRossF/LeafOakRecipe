@@ -12,7 +12,7 @@ import { USER_API } from '@app/core/api/user-api';
 import { AuthService } from '@app/core/auth/auth.service';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { ToastService } from '@app/core/toast/toast.service';
-import { Recipe, Unit } from '@app/core/models/recipe';
+import { Recipe, RecipeDetail as RecipeDetailModel, Unit } from '@app/core/models/recipe';
 import { Book } from '@app/core/models/book';
 import RecipeDetail from './recipe-detail';
 import RecipeList from '../recipe-list/recipe-list';
@@ -31,7 +31,7 @@ async function settleDisclosureFocus(): Promise<void> {
   await wait(0);
 }
 
-function baseRecipe(overrides: Partial<Recipe> = {}): Recipe {
+function baseRecipe(overrides: Partial<RecipeDetailModel> = {}): RecipeDetailModel {
   return {
     id: '7',
     userId: OWNER_ID,
@@ -43,29 +43,35 @@ function baseRecipe(overrides: Partial<Recipe> = {}): Recipe {
     ],
     steps: ['Toast the bread.', 'Add mushrooms.'],
     status: 'ACTIVE',
+    books: [],
     ...overrides,
   };
 }
 
-function fakeApi(initial: Recipe) {
-  let recipe = initial;
+function fakeApi(initial: RecipeDetailModel) {
+  let detail = initial;
   return {
-    getRecipeById: vi.fn(async (id: string) => (id === recipe.id ? recipe : undefined)),
+    getRecipeById: vi.fn(async (id: string, _abortSignal?: AbortSignal) =>
+      id === detail.id ? structuredClone(detail) : undefined,
+    ),
     getRecipes: vi.fn(async () => ({
-      recipes: recipe.status === 'ACTIVE' ? [recipe] : [],
+      recipes: detail.status === 'ACTIVE' ? [detail] : [],
       cursor: undefined,
     })),
     updateRecipe: vi.fn(async (id: string, patch: Record<string, unknown>) => {
-      recipe = { ...recipe, ...patch };
-      return recipe;
+      detail = { ...detail, ...patch };
+      const saved: Recipe = detail;
+      return saved;
     }),
     deleteRecipe: vi.fn(async () => {
-      recipe = { ...recipe, status: 'PENDING_DELETE' as const };
-      return recipe;
+      detail = { ...detail, status: 'PENDING_DELETE' as const };
+      const deleted: Recipe = detail;
+      return deleted;
     }),
     undoDeleteRecipe: vi.fn(async () => {
-      recipe = { ...recipe, status: 'ACTIVE' as const };
-      return recipe;
+      detail = { ...detail, status: 'ACTIVE' as const };
+      const restored: Recipe = detail;
+      return restored;
     }),
   };
 }
@@ -221,7 +227,7 @@ describe('RecipeDetail', () => {
     component.closeTouchActions();
 
     expect(document.activeElement).not.toBe(trigger);
-    await wait(50);
+    await settleDisclosureFocus();
     expect(document.activeElement).toBe(trigger);
   });
 
@@ -1005,8 +1011,7 @@ describe('RecipeDetail', () => {
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
     );
     fixture.detectChanges();
-    await wait(50);
-    fixture.detectChanges();
+    await settleDisclosureFocus();
     expect(document.activeElement).toBe(el.querySelectorAll('[data-test="edit-ingredient"]')[0]);
   });
 
@@ -4143,29 +4148,22 @@ describe('RecipeDetail', () => {
     expect(styles).toContain('.group:focus-within .recipe-desktop-actions');
   });
 
-  it('hydrates active attached books across sparse cursor pages and omits pending books', async () => {
+  it('renders embedded active books, omits pending books, and links badges to the catalog', async () => {
     const first = baseBook();
     const second = baseBook({ id: 'book-2', bookName: 'Baking', normalizedBookName: 'baking' });
-    bookApi.getRecipeBooks
-      .mockResolvedValueOnce({ books: [baseBook({ status: 'PENDING_DELETE' })], cursor: 'next' })
-      .mockResolvedValueOnce({ books: [first, second], cursor: undefined });
+    api.getRecipeById.mockResolvedValueOnce(
+      baseRecipe({ books: [first, second, baseBook({ id: 'pending', status: 'PENDING_DELETE' })] }),
+    );
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
-    expect(bookApi.getRecipeBooks).toHaveBeenNthCalledWith(
-      1,
-      '7',
-      20,
-      undefined,
-      expect.anything(),
-    );
-    expect(bookApi.getRecipeBooks).toHaveBeenNthCalledWith(2, '7', 20, 'next', expect.anything());
     expect(el.querySelectorAll('[data-test="book-badge"]')).toHaveLength(2);
     expect(el.querySelector('[data-test="book-badge"]')?.getAttribute('href')).toContain(
       'bookId=book-1',
     );
+    expect(bookApi.getRecipeBooks).not.toHaveBeenCalled();
   });
 
-  it('only exposes recipe actions to the owner and preserves the empty attached section', async () => {
+  it('does not render an empty attached-books section and keeps picker actions owner-only', async () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[data-test="recipe-actions-trigger"]')).not.toBeNull();
@@ -4191,7 +4189,78 @@ describe('RecipeDetail', () => {
     expect(bookApi.detachBook).not.toHaveBeenCalled();
     resolveAttach();
     await wait(20);
-    expect(bookApi.detachBook).toHaveBeenCalledWith('7', 'book-1');
+    expect(bookApi.detachBook).toHaveBeenCalledWith('7', 'book-1', expect.any(AbortSignal));
+  });
+
+  it('keeps pending state until attach and detach refreshes confirm embedded books', async () => {
+    const attached = baseBook();
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    let resolveAttachRefresh!: (recipe: RecipeDetailModel) => void;
+    api.getRecipeById.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveAttachRefresh = resolve)),
+    );
+
+    const attach = component.onBookAttach(attached.id);
+    await vi.waitFor(() =>
+      expect(bookApi.attachBook).toHaveBeenCalledWith('7', attached.id, expect.any(AbortSignal)),
+    );
+    expect(component.pendingBookIds()).toContain(attached.id);
+    expect(component.attachedBookIds()).not.toContain(attached.id);
+
+    resolveAttachRefresh(baseRecipe({ books: [attached] }));
+    await attach;
+    await harness.fixture.whenStable();
+    expect(component.pendingBookIds()).not.toContain(attached.id);
+    expect(component.attachedBookIds()).toContain(attached.id);
+
+    let resolveDetachRefresh!: (recipe: RecipeDetailModel) => void;
+    api.getRecipeById.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveDetachRefresh = resolve)),
+    );
+    const detach = component.onBookDetach(attached.id);
+    await vi.waitFor(() =>
+      expect(bookApi.detachBook).toHaveBeenCalledWith('7', attached.id, expect.any(AbortSignal)),
+    );
+    expect(component.pendingBookIds()).toContain(attached.id);
+    resolveDetachRefresh(baseRecipe({ books: [] }));
+    await detach;
+    await harness.fixture.whenStable();
+    expect(component.pendingBookIds()).not.toContain(attached.id);
+    expect(component.attachedBookIds()).not.toContain(attached.id);
+  });
+
+  it('settles pending state and reports an error when the post-attach refresh fails', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    api.getRecipeById.mockRejectedValueOnce(new Error('refresh failed'));
+
+    await component.onBookAttach('book-1');
+
+    expect(component.pendingBookIds()).not.toContain('book-1');
+    expect(component.relationshipErrors()['book-1']).toBe("Couldn't update this book attachment.");
+    expect(component.attachedBookIds()).not.toContain('book-1');
+  });
+
+  it('runs a queued opposite intent after the first relationship refresh fails', async () => {
+    const harness = await render();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    api.getRecipeById
+      .mockRejectedValueOnce(new Error('first refresh failed'))
+      .mockResolvedValueOnce(baseRecipe({ books: [] }));
+
+    const attach = component.onBookAttach('book-1');
+    const detach = component.onBookDetach('book-1');
+    await attach;
+    expect(component.relationshipErrors()['book-1']).toContain("Couldn't update");
+    await detach;
+
+    expect(bookApi.attachBook).toHaveBeenCalledOnce();
+    expect(bookApi.detachBook).toHaveBeenCalledWith('7', 'book-1', expect.any(AbortSignal));
+    expect(component.pendingBookIds()).not.toContain('book-1');
+    expect(component.relationshipErrors()['book-1']).toBeUndefined();
+    expect(component.attachedBookIds()).not.toContain('book-1');
+    await harness.fixture.whenStable();
   });
 
   it.for([404, 409] as const)('shows inline relationship errors for %s', async (status) => {
@@ -4210,10 +4279,18 @@ describe('RecipeDetail', () => {
     bookApi.createBook.mockResolvedValueOnce(created);
     const harness = await render();
     const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ books: [created] }));
     component.onBookCreateIntent();
     await component.createBook({ bookName: 'New shelf', icon: 'Soup', color: '#3F5C45' });
     expect(bookApi.createBook).toHaveBeenCalledOnce();
-    expect(bookApi.attachBook).toHaveBeenCalledWith('7', 'book-new');
+    expect(bookApi.attachBook).toHaveBeenCalledWith('7', 'book-new', expect.any(AbortSignal));
+    expect(api.getRecipeById).toHaveBeenCalledWith('7', expect.any(AbortSignal));
+    expect(component.attachedBookIds()).toContain('book-new');
+    await harness.fixture.whenStable();
+    harness.fixture.detectChanges();
+    expect(harness.fixture.nativeElement.querySelectorAll('[data-test="book-badge"]')).toHaveLength(
+      1,
+    );
     expect(component.bookModalOpen()).toBe(false);
   });
 
@@ -4225,28 +4302,31 @@ describe('RecipeDetail', () => {
     expect(api.updateRecipe).not.toHaveBeenCalled();
   });
 
-  it('hydrates attached books for an authenticated non-owner recipe view', async () => {
+  it('renders embedded books for an authenticated non-owner recipe view', async () => {
     userId.set(OTHER_ID);
-    bookApi.getRecipeBooks.mockResolvedValueOnce({ books: [baseBook()], cursor: undefined });
+    api.getRecipeById.mockResolvedValueOnce(baseRecipe({ books: [baseBook()] }));
     const { fixture } = await render();
 
-    expect(bookApi.getRecipeBooks).toHaveBeenCalledWith('7', 20, undefined, expect.anything());
     expect(fixture.nativeElement.querySelectorAll('[data-test="book-badge"]')).toHaveLength(1);
     expect(fixture.nativeElement.querySelector('[data-test="recipe-actions-trigger"]')).toBeNull();
+    expect(bookApi.getRecipeBooks).not.toHaveBeenCalled();
   });
 
-  it('discards stale hydration after same-instance route replacement', async () => {
-    let resolveStale!: (page: { books: Book[]; cursor?: string }) => void;
-    bookApi.getRecipeBooks.mockImplementationOnce(
+  it('discards a stale relationship refresh after same-instance route replacement', async () => {
+    let resolveStale!: (recipe: RecipeDetailModel) => void;
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes/7', RecipeDetail);
+    await wait(50);
+    await harness.fixture.whenStable();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    api.getRecipeById.mockImplementationOnce(
       () => new Promise((resolve) => (resolveStale = resolve)),
     );
-    bookApi.getRecipeBooks.mockResolvedValue({ books: [], cursor: undefined });
-    const harness = await RouterTestingHarness.create();
-    const firstNavigation = harness.navigateByUrl('/recipes/7', RecipeDetail);
-    await vi.waitFor(() => expect(bookApi.getRecipeBooks).toHaveBeenCalled());
+    bookApi.attachBook.mockResolvedValueOnce({ userId: OWNER_ID, recipeId: '7', bookId: 'book-1' });
+    component.onBookAttach('book-1');
+    await vi.waitFor(() => expect(api.getRecipeById).toHaveBeenCalledTimes(2));
     await harness.navigateByUrl('/recipes/8', RecipeDetail);
-    resolveStale({ books: [baseBook()], cursor: undefined });
-    await firstNavigation.catch(() => undefined);
+    resolveStale(baseRecipe({ id: '7', books: [baseBook()] }));
     await wait(50);
     expect(
       harness.fixture.nativeElement.querySelector(
@@ -4255,21 +4335,24 @@ describe('RecipeDetail', () => {
     ).toBeNull();
   });
 
-  it('clears hydration synchronously on logout and ignores the late page', async () => {
-    let resolvePage!: (page: { books: Book[]; cursor?: string }) => void;
-    bookApi.getRecipeBooks.mockImplementationOnce(
+  it('ignores a late relationship refresh after logout', async () => {
+    let resolvePage!: (recipe: RecipeDetailModel) => void;
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes/7', RecipeDetail);
+    await wait(50);
+    await harness.fixture.whenStable();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    api.getRecipeById.mockImplementationOnce(
       () => new Promise((resolve) => (resolvePage = resolve)),
     );
-    const harness = await RouterTestingHarness.create();
-    const navigation = harness.navigateByUrl('/recipes/7', RecipeDetail);
-    await vi.waitFor(() => expect(bookApi.getRecipeBooks).toHaveBeenCalled());
+    component.onBookAttach('book-1');
+    await vi.waitFor(() => expect(api.getRecipeById).toHaveBeenCalledTimes(2));
     const auth = TestBed.inject(AuthService);
     (auth.isAuthenticated as ReturnType<typeof signal>).set(false);
     userId.set(null);
     sessionGeneration.set(2);
     expect(harness.fixture.nativeElement.querySelector('[data-test="book-badge"]')).toBeNull();
-    resolvePage({ books: [baseBook()], cursor: undefined });
-    await navigation.catch(() => undefined);
+    resolvePage(baseRecipe({ books: [baseBook()] }));
     await wait(50);
     expect(
       harness.fixture.nativeElement.querySelector(
@@ -4278,19 +4361,21 @@ describe('RecipeDetail', () => {
     ).toBeNull();
   });
 
-  it('clears hydration on ownership change without allowing the old page to land', async () => {
-    let resolvePage!: (page: { books: Book[]; cursor?: string }) => void;
-    bookApi.getRecipeBooks.mockImplementationOnce(
+  it('ignores a late relationship refresh after ownership changes', async () => {
+    let resolvePage!: (recipe: RecipeDetailModel) => void;
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes/7', RecipeDetail);
+    await wait(50);
+    await harness.fixture.whenStable();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    api.getRecipeById.mockImplementationOnce(
       () => new Promise((resolve) => (resolvePage = resolve)),
     );
-    bookApi.getRecipeBooks.mockResolvedValue({ books: [], cursor: undefined });
-    const harness = await RouterTestingHarness.create();
-    const navigation = harness.navigateByUrl('/recipes/7', RecipeDetail);
-    await vi.waitFor(() => expect(bookApi.getRecipeBooks).toHaveBeenCalled());
+    component.onBookAttach('book-1');
+    await vi.waitFor(() => expect(api.getRecipeById).toHaveBeenCalledTimes(2));
     userId.set(OTHER_ID);
     expect(harness.fixture.nativeElement.querySelector('[data-test="book-badge"]')).toBeNull();
-    resolvePage({ books: [baseBook()], cursor: undefined });
-    await navigation.catch(() => undefined);
+    resolvePage(baseRecipe({ books: [baseBook()] }));
     await wait(50);
     expect(
       harness.fixture.nativeElement.querySelector(
@@ -4299,17 +4384,23 @@ describe('RecipeDetail', () => {
     ).toBeNull();
   });
 
-  it('discards a late hydration result after the detail instance is destroyed', async () => {
-    let resolvePage!: (page: { books: Book[]; cursor?: string }) => void;
-    bookApi.getRecipeBooks.mockImplementationOnce(
-      () => new Promise((resolve) => (resolvePage = resolve)),
-    );
+  it('discards a late relationship refresh after the detail instance is destroyed', async () => {
+    let resolvePage!: (recipe: RecipeDetailModel) => void;
+    let refreshSignal!: AbortSignal;
     const harness = await RouterTestingHarness.create();
-    const navigation = harness.navigateByUrl('/recipes/7', RecipeDetail);
-    await vi.waitFor(() => expect(bookApi.getRecipeBooks).toHaveBeenCalled());
+    await harness.navigateByUrl('/recipes/7', RecipeDetail);
+    await wait(50);
+    await harness.fixture.whenStable();
+    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
+    api.getRecipeById.mockImplementationOnce((_id: string, signal?: AbortSignal) => {
+      refreshSignal = signal!;
+      return new Promise((resolve) => (resolvePage = resolve));
+    });
+    component.onBookAttach('book-1');
+    await vi.waitFor(() => expect(api.getRecipeById).toHaveBeenCalledTimes(2));
     await harness.navigateByUrl('/recipes', RecipeList);
-    resolvePage({ books: [baseBook()], cursor: undefined });
-    await navigation.catch(() => undefined);
+    expect(refreshSignal.aborted).toBe(true);
+    resolvePage(baseRecipe({ books: [baseBook()] }));
     await wait(50);
     expect(
       harness.fixture.nativeElement.querySelector(
@@ -4331,7 +4422,6 @@ describe('RecipeDetail', () => {
     });
     const harness = await render();
     const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
-    const hydrationCalls = bookApi.getRecipeBooks.mock.calls.length;
     component.onBookAttach('book-1');
     await wait(10);
     expect(bookApi.attachBook).toHaveBeenCalledOnce();
@@ -4341,7 +4431,7 @@ describe('RecipeDetail', () => {
     resolveAttach();
     await deletion;
     expect(order).toEqual(['ATTACH', 'DELETE']);
-    expect(bookApi.getRecipeBooks).toHaveBeenCalledTimes(hydrationCalls);
+    expect(api.getRecipeById).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a created book and shows its relationship error when automatic attach fails', async () => {
@@ -4368,23 +4458,13 @@ describe('RecipeDetail', () => {
     expect(component.bookModalError()).toBe("Couldn't create the book.");
   });
 
-  it('exposes attached-book hydration failures with an accessible retry', async () => {
-    bookApi.getRecipeBooks.mockRejectedValueOnce(new Error('offline'));
-    const harness = await render();
-    const component = harness.routeDebugElement?.componentInstance as RecipeDetail;
-    await harness.fixture.whenStable();
-
-    expect(component.attachedBooksError()).toBe('Could not load attached books.');
-    const retry = harness.fixture.nativeElement.querySelector(
-      '[data-test="retry-attached-books"]',
-    ) as HTMLButtonElement;
-    expect(retry).not.toBeNull();
-    expect(retry.textContent).toContain('Retry');
-    bookApi.getRecipeBooks.mockResolvedValueOnce({ books: [baseBook()], cursor: undefined });
-    retry.click();
-    await harness.fixture.whenStable();
-    expect(component.attachedBooksError()).toBeNull();
-    expect(component.attachedBooks()).toHaveLength(1);
+  it('shows the normal recipe error without an attached-books retry or second relationship GET', async () => {
+    api.getRecipeById.mockRejectedValueOnce(new Error('offline'));
+    const harness = await renderResourceError('/recipes/7');
+    const el = harness.fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain("Couldn't load this recipe.");
+    expect(el.querySelector('[data-test="retry-attached-books"]')).toBeNull();
+    expect(bookApi.getRecipeBooks).not.toHaveBeenCalled();
   });
 
   it('restores focus after closing the recipe actions disclosure', async () => {

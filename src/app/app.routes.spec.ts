@@ -142,7 +142,7 @@ describe('recipe route guards', () => {
     let status: Recipe['status'] = 'ACTIVE';
     const auth = createAuth(true, false);
     const api = {
-      getRecipeById: vi.fn().mockImplementation(async () => ({ ...recipe, status })),
+      getRecipeById: vi.fn().mockImplementation(async () => ({ ...recipe, status, books: [] })),
       getRecipes: vi.fn().mockImplementation(async () => ({
         recipes: status === 'ACTIVE' ? [{ ...recipe, status }] : [],
         cursor: undefined,

@@ -31,6 +31,8 @@ const recipe = {
   status: 'ACTIVE' as const,
 };
 const settle = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+const wait = (milliseconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 describe('HttpBookApi', () => {
   let api: HttpBookApi;
@@ -177,10 +179,10 @@ describe('HttpBookApi', () => {
       .flush({ books: [book] });
     await expect(books).resolves.toEqual({ books: [book] });
 
-    const recipes = api.getBookRecipes('book-1');
+    const recipes = api.getBookRecipes('book-1', 7, 'cursor+/=');
     await settle();
     http
-      .expectOne(`${API_URL}/books/book-1/recipes?limit=20`)
+      .expectOne(`${API_URL}/books/book-1/recipes?limit=7&cursor=cursor%2B%2F%3D`)
       .flush({ recipes: [recipe], cursor: 'more' });
     await expect(recipes).resolves.toEqual({ recipes: [recipe], cursor: 'more' });
   });
@@ -229,14 +231,121 @@ describe('HttpBookApi', () => {
     http.expectNone(`${API_URL}/recipes/recipe-1/books/book-1`);
   });
 
-  it.each([400, 404, 409])('preserves API status %s', async (status) => {
+  it('propagates a second 401 without refreshing again', async () => {
+    auth.refreshToken.mockResolvedValue(true);
+    const result = api.detachBook('recipe-1', 'book-1');
+    await settle();
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1/books/book-1`)
+      .flush({ error: 'Expired token' }, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1/books/book-1`)
+      .flush({ error: 'Still unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+
+    await expect(result).rejects.toMatchObject({
+      status: 401,
+      body: { error: 'Still unauthorized' },
+    });
+    expect(auth.refreshToken).toHaveBeenCalledOnce();
+  });
+
+  it.each([429, 504])('retries %s twice with bounded backoff', async (status) => {
+    const result = api.getRecipeBooks('recipe-1');
+    await settle();
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1/books?limit=20`)
+      .flush({}, { status, statusText: 'Transient' });
+
+    await wait(275);
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1/books?limit=20`)
+      .flush({}, { status, statusText: 'Transient' });
+
+    await wait(525);
+    const finalRequest = http.expectOne(`${API_URL}/recipes/recipe-1/books?limit=20`);
+    finalRequest.flush({ books: [book] });
+
+    await expect(result).resolves.toEqual({ books: [book] });
+  });
+
+  it.each([429, 504])('caps mixed 401 then %s recovery at three total requests', async (status) => {
+    auth.refreshToken.mockResolvedValue(true);
+    const result = api.getBooks();
+    await settle();
+    http
+      .expectOne(`${API_URL}/books?limit=20`)
+      .flush({ error: 'Expired token' }, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    http.expectOne(`${API_URL}/books?limit=20`).flush({}, { status, statusText: 'Transient' });
+
+    await wait(275);
+    http.expectOne(`${API_URL}/books?limit=20`).flush({ books: [book] });
+    await expect(result).resolves.toEqual({ books: [book] });
+    expect(auth.refreshToken).toHaveBeenCalledOnce();
+  });
+
+  it.each([429, 504])('caps %s then 401 recovery at three total requests', async (status) => {
+    auth.refreshToken.mockResolvedValue(true);
+    const result = api.getBooks();
+    await settle();
+    http.expectOne(`${API_URL}/books?limit=20`).flush({}, { status, statusText: 'Transient' });
+
+    await wait(275);
+    http
+      .expectOne(`${API_URL}/books?limit=20`)
+      .flush({ error: 'Expired token' }, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    http
+      .expectOne(`${API_URL}/books?limit=20`)
+      .flush({ error: 'Still unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+
+    await expect(result).rejects.toMatchObject({
+      status: 401,
+      body: { error: 'Still unauthorized' },
+    });
+    expect(auth.refreshToken).toHaveBeenCalledOnce();
+    http.expectNone(`${API_URL}/books?limit=20`);
+  });
+
+  it.each([429, 504])(
+    'aborts during %s backoff without starting another request',
+    async (status) => {
+      const controller = new AbortController();
+      const result = api.getBooks(20, undefined, controller.signal);
+      await settle();
+      http.expectOne(`${API_URL}/books?limit=20`).flush({}, { status, statusText: 'Transient' });
+
+      controller.abort();
+      await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+      await wait(275);
+      http.expectNone(`${API_URL}/books?limit=20`);
+    },
+  );
+
+  it.each([400, 404, 409, 500, 501, 599])('does not retry HTTP %s', async (status) => {
     const result = api.deleteBook('book-1');
     await settle();
     http
       .expectOne(`${API_URL}/books/book-1`)
       .flush({ error: 'API failure' }, { status, statusText: 'API error' });
     await expect(result).rejects.toMatchObject({ status, body: { error: 'API failure' } });
+    await wait(275);
+    http.expectNone(`${API_URL}/books/book-1`);
     expect(auth.refreshToken).not.toHaveBeenCalled();
+  });
+
+  it.each([404, 409])('does not retry relationship failure %s', async (status) => {
+    const result = api.attachBook('recipe-1', 'book-1');
+    await settle();
+    http
+      .expectOne(`${API_URL}/recipes/recipe-1/books/book-1`)
+      .flush({ error: 'Relationship failure' }, { status, statusText: 'API error' });
+
+    await expect(result).rejects.toMatchObject({ status, body: { error: 'Relationship failure' } });
+    await wait(275);
+    http.expectNone(`${API_URL}/recipes/recipe-1/books/book-1`);
   });
 });
 
