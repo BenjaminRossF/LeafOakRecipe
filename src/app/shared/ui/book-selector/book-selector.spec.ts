@@ -319,7 +319,7 @@ describe('BookSelector', () => {
     await fixture.whenStable();
     await new Promise((resolve) => setTimeout(resolve, 10));
     const panel = fixture.nativeElement.querySelector('section') as HTMLElement;
-    expect(panel.className).toContain('w-[min(22rem,calc(100vw-1rem))]');
+    expect(panel.className).toContain('w-[min(16.5rem,calc(100vw-1rem))]');
     expect(panel.querySelector('.max-h-\\[70vh\\]')).not.toBeNull();
     expect(Number.parseFloat(panel.style.left)).toBeGreaterThanOrEqual(8);
     const keydownRemove = vi.spyOn(document, 'removeEventListener');

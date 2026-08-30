@@ -105,8 +105,8 @@ export class RecipeListBookManagement
     else this.deactivateDrawer(false);
   }
 
-  openCreate(event?: Event): void {
-    this.openDrawer();
+  openCreate(event?: Event, showDrawer = true): void {
+    if (showDrawer) this.openDrawer();
     this.invalidateSession();
     this.modalFocusOrigin.set(this.eventOrigin(event));
     this.error.set(null);
@@ -224,6 +224,7 @@ export class RecipeListBookManagement
       else this.created.emit(saved);
       this.closeModal(false);
       if (this.isCurrentSession(session) && this.drawerOpen()) await this.catalog.refresh();
+      if (!book && this.isCurrentSession(session) && this.drawerOpen()) this.closeDrawer();
     } catch (error) {
       if (error instanceof ApiErrorResponse && error.status === 409) {
         if (this.isCurrentOperation(token, session))

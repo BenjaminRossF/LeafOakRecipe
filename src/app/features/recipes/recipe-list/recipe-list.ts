@@ -292,7 +292,7 @@ export default class RecipeList {
 
   onNewBook(): void {
     this.managementOpen.set(true);
-    this.management()?.openCreate();
+    this.management()?.openCreate(undefined, false);
   }
 
   isOwner(recipe: Recipe): boolean {

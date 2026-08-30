@@ -293,11 +293,17 @@ describe('RecipeList', () => {
     const management = harness.fixture.debugElement.query(By.directive(RecipeListBookManagement))
       .componentInstance as RecipeListBookManagement;
     expect(management.modalOpen()).toBe(true);
+    expect(management.drawerOpen()).toBe(false);
     expect(el.querySelector('app-recipe-list-book-management')?.classList.contains('hidden')).toBe(
       false,
     );
 
-    management.closeModal();
+    (el.querySelector('[data-test="book-modal-backdrop"]') as HTMLElement).dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true }),
+    );
+    await harness.fixture.whenStable();
+    expect(management.modalOpen()).toBe(false);
+    expect(management.drawerOpen()).toBe(false);
     trigger.click();
     await harness.fixture.whenStable();
     (el.querySelector('[aria-label="Manage books"]') as HTMLButtonElement).click();

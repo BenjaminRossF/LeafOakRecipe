@@ -64,7 +64,9 @@
       [attr.aria-label]="'Choose a book'"
       [style.top.px]="panelPosition().top"
       [style.left.px]="panelPosition().left"
-      class="fixed z-30 w-[min(22rem,calc(100vw-1rem))] overflow-hidden rounded-xl border border-sage/60 bg-surface shadow-[var(--shadow-card-hover)]"
+      animate.enter="book-selector-slide-in"
+      animate.leave="book-selector-slide-out"
+      class="fixed z-30 w-[min(16.5rem,calc(100vw-1rem))] overflow-hidden rounded-xl border border-sage/60 bg-surface shadow-[var(--shadow-card-hover)]"
     >
       <div class="max-h-[70vh] overflow-y-auto p-3">
         <div class="mb-2 flex items-center justify-between gap-2">
@@ -80,7 +82,7 @@
           </button>
         </div>
 
-        <div class="space-y-1" role="group" aria-label="Book filters">
+        <div class="space-y-1 border-t border-sage/30 pt-3" role="group" aria-label="Book filters">
           <button
             type="button"
             [attr.aria-pressed]="allBooksSelected()"
@@ -149,7 +151,7 @@
 
         @if (filterState() === 'pending' || filterState() === 'unavailable') {
           <div
-            class="mt-3 flex items-center justify-between gap-2"
+            class="mt-5 flex items-center justify-between gap-2 border-t border-sage/30 pt-4"
             [attr.role]="filterState() === 'unavailable' ? 'alert' : 'status'"
           >
             <p class="text-sm" [class.text-danger]="filterState() === 'unavailable'">
@@ -170,7 +172,11 @@
             </button>
           </div>
         }
-        <div aria-live="polite" [attr.aria-busy]="isLoading()" class="min-h-6">
+        <div
+          aria-live="polite"
+          [attr.aria-busy]="isLoading()"
+          class="mt-5 min-h-6 border-t border-sage/30 pt-4"
+        >
           @if (isLoading()) {
             <p class="flex items-center gap-2 text-sm text-ink-muted">
               <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>Loading
@@ -201,18 +207,18 @@
             [disabled]="isLoading()"
             (click)="loadMore.emit()"
             (keydown)="activateOnKey($event)"
-            class="mt-2 min-h-11 w-full rounded-lg border border-sage px-3 text-sm font-semibold text-moss disabled:opacity-50"
+            class="mt-3 min-h-11 w-full rounded-lg border border-sage px-3 text-sm font-semibold text-moss disabled:opacity-50"
           >
             {{ isLoading() ? 'Loading...' : 'Load more books' }}
           </button>
         }
-        <div class="mt-2 grid grid-cols-2 gap-2">
+        <div class="mt-5 flex flex-wrap items-center gap-3 border-t border-sage/30 pt-4">
           <button
             type="button"
             aria-label="New book"
             (click)="onNewBook()"
             (keydown)="activateOnKey($event)"
-            class="min-h-11 rounded-lg border border-moss px-2 text-sm font-semibold text-moss focus-visible:outline-leaf/50"
+            class="inline-flex min-h-10 items-center rounded-lg border border-moss px-3 text-sm font-semibold text-moss focus-visible:outline-leaf/50"
           >
             <svg lucidePlus aria-hidden="true" class="mr-1 inline h-4 w-4"></svg>New book
           </button>
@@ -221,7 +227,7 @@
             aria-label="Manage books"
             (click)="onManageBooks()"
             (keydown)="activateOnKey($event)"
-            class="min-h-11 rounded-lg border border-sage px-2 text-sm font-semibold text-ink focus-visible:outline-leaf/50"
+            class="inline-flex min-h-10 items-center rounded-lg border border-sage px-3 text-sm font-semibold text-ink focus-visible:outline-leaf/50"
           >
             Manage books
           </button>

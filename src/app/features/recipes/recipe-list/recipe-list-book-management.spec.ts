@@ -316,8 +316,12 @@ describe('RecipeListBookManagement', () => {
     fixture.componentInstance.recipesReloadRequested.subscribe(reloadRequested);
     fixture.componentInstance.openCreate();
     await fixture.componentInstance.save({ bookName: 'Meals', icon: 'Soup', color: '#3F5C45' });
+    expect(fixture.componentInstance.modalOpen()).toBe(false);
+    expect(fixture.componentInstance.drawerOpen()).toBe(false);
     fixture.componentInstance.openEdit(book);
     await fixture.componentInstance.save({ bookName: 'Dinners', icon: 'Soup', color: '#3F5C45' });
+    expect(fixture.componentInstance.modalOpen()).toBe(false);
+    expect(fixture.componentInstance.drawerOpen()).toBe(true);
     fixture.componentRef.setInput('selectedBookId', 'book-1');
     await fixture.whenStable();
     await fixture.componentInstance.delete(book);
