@@ -27,6 +27,7 @@
       </div>
       <button
         type="button"
+        #drawerClose
         data-test="book-management-close"
         aria-label="Close book management"
         (click)="closeDrawer()"
@@ -94,9 +95,11 @@
     [mode]="modalMode()"
     [initialValue]="initialValue()"
     [focusOrigin]="modalFocusOrigin()"
+    [focusFallback]="drawerClose?.nativeElement ?? null"
     [busy]="pendingId() !== null"
     [error]="error()"
     (submitted)="save($event)"
     (cancelled)="closeModal()"
+    (deactivated)="onModalDeactivated()"
   />
 }
