@@ -74,7 +74,14 @@ export class BookSelector implements OnDestroy {
   readonly expanded = signal(false);
   readonly panelId = `book-selector-panel-${++selectorInstance}`;
   readonly panelPosition = signal({ top: 8, left: 8 });
-  readonly selectedLabel = computed(() => this.selectedBook()?.bookName ?? 'All books');
+  readonly selectedLabel = computed(() => {
+    if (this.filterState() === 'unavailable') return 'Unavailable book';
+    return this.selectedBook()?.bookName ?? 'All books';
+  });
+
+  readonly allBooksSelected = computed(
+    () => this.selectedBook() === null && this.filterState() === 'none',
+  );
 
   @ViewChild('trigger') private trigger?: ElementRef<HTMLButtonElement>;
   @ViewChild('panel') private panel?: ElementRef<HTMLElement>;

@@ -72,3 +72,24 @@ endpoint readiness is claimed.
 ## Commit
 
 The commit is recorded by the final repository commit created for Task 5.
+
+## Final Review Fixes
+
+Implemented the final review corrections:
+
+- All book-filter transitions now restore focus to the compact selector trigger and leave local search text unchanged.
+- Unavailable direct-link filters render an explicit `Unavailable book` trigger label, do not mark All books as selected, expose unavailable status, and provide an accessible clear-filter action without changing the URL until the action is used.
+- Selector wrapper and trigger are full width on mobile, return to intrinsic sizing on desktop, and retain safe truncation for long names.
+- BookModal now receives the document Escape event and prevents default/immediate propagation so later document handlers cannot react to the topmost modal Escape.
+- Drawer focus restoration now rejects origins anywhere under an inert ancestor, matching BookModal behavior.
+- Selector pagination is named `Load more books`.
+- Added regression coverage for focus restoration/search preservation, unavailable semantics and clearing, responsive sizing, Escape propagation, and inert-ancestor drawer focus.
+
+Focused suites passed:
+
+- `book-selector.spec.ts`: 13 passed
+- `recipe-list.spec.ts`: 39 passed
+- `recipe-list-book-management.spec.ts`: 19 passed
+- `book-modal.spec.ts`: 16 passed
+
+`pnpm test` passed: 26 files, 498 tests. `pnpm build` and `ng build --configuration development` passed. `pnpm format:check` remains non-zero only for the four pre-existing files listed above; `git diff --check` passed.

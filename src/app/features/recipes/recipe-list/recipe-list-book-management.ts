@@ -348,7 +348,9 @@ export class RecipeListBookManagement
     this.previousInert.clear();
     if (!restoreFocus) return;
     const target =
-      this.focusOrigin && document.contains(this.focusOrigin) && !this.focusOrigin.inert
+      this.focusOrigin &&
+      document.contains(this.focusOrigin) &&
+      !this.hasInertAncestor(this.focusOrigin)
         ? this.focusOrigin
         : document.querySelector<HTMLElement>('#recipe-search, [data-test="recipes-heading"]');
     target?.focus();

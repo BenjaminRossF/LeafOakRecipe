@@ -64,7 +64,7 @@ export const BOOK_ICONS = [
     LucideX,
   ],
   host: {
-    '(document:keydown.escape)': 'onEscape()',
+    '(document:keydown.escape)': 'onEscape($event)',
     '(document:pointerdown)': 'onDocumentPointerDown($event)',
   },
   templateUrl: './book-modal.html',
@@ -132,7 +132,7 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
     });
   }
 
-  onEscape(event?: KeyboardEvent): void {
+  onEscape(event?: Event): void {
     if (!this.open()) return;
     event?.preventDefault();
     event?.stopImmediatePropagation();

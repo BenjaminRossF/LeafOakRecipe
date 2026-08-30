@@ -140,6 +140,50 @@ describe('RecipeListBookManagement', () => {
     launcher.remove();
   });
 
+  it('does not restore drawer focus to an origin inside an inert ancestor', async () => {
+    const shell = document.createElement('div');
+    const launcher = document.createElement('button');
+    shell.inert = true;
+    shell.append(launcher);
+    document.body.append(shell);
+    try {
+      const catalog = {
+        books: signal<readonly Book[]>([]),
+        error: signal<string | null>(null),
+        isLoading: signal(false),
+        loadFirstPage: vi.fn(),
+        refresh: vi.fn().mockResolvedValue(undefined),
+        invalidate: vi.fn(),
+        reconcile: vi.fn(),
+      };
+      await TestBed.configureTestingModule({
+        imports: [RecipeListBookManagement],
+        providers: [
+          { provide: BOOK_API, useValue: {} },
+          { provide: BookCatalogService, useValue: catalog },
+          {
+            provide: RecipeDeletionCoordinator,
+            useValue: {
+              onRestoration: vi.fn(() => () => undefined),
+              restoredResource: signal(null),
+            },
+          },
+          provideRouter([]),
+        ],
+      }).compileComponents();
+      const fixture = TestBed.createComponent(RecipeListBookManagement);
+      fixtures.add(fixture);
+      fixture.componentInstance.openManage();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.componentInstance['focusOrigin'] = launcher;
+      fixture.componentInstance.closeDrawer();
+      expect(document.activeElement).not.toBe(launcher);
+    } finally {
+      shell.remove();
+    }
+  });
+
   it('ignores a late save from a closed session without disturbing a reopened modal', async () => {
     let resolveCreate!: (value: Book) => void;
     const api = {

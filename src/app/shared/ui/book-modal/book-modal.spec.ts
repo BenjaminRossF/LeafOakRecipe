@@ -280,6 +280,29 @@ describe('BookModal', () => {
     expect(cancelled).toHaveBeenCalledTimes(3);
   });
 
+  it('passes Escape through the document handler and stops later document listeners', async () => {
+    await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
+    const fixture = TestBed.createComponent(BookModal);
+    const cancelled = vi.fn();
+    const laterListener = vi.fn();
+    fixture.componentInstance.cancelled.subscribe(cancelled);
+    document.addEventListener('keydown', laterListener);
+    try {
+      await fixture.whenStable();
+      const event = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      document.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(cancelled).toHaveBeenCalledOnce();
+      expect(laterListener).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', laterListener);
+    }
+  });
+
   it('restores focus to a fallback when the launcher is destroyed', async () => {
     await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
     const fixture = TestBed.createComponent(BookModal);

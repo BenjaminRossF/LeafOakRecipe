@@ -70,7 +70,7 @@ describe('BookSelector', () => {
     expect(panel.textContent).toContain('Summer baking');
     expect(panel.textContent).toContain('New book');
     expect(panel.textContent).toContain('Manage books');
-    expect(panel.textContent).toContain('Load more');
+    expect(panel.textContent).toContain('Load more books');
     expect(panel.querySelectorAll('[aria-pressed="true"]').length).toBe(1);
     expect(panel.querySelector('svg[lucidewine]')).not.toBeNull();
     expect(panel.querySelector('svg[lucidecookie]')).not.toBeNull();
@@ -125,6 +125,24 @@ describe('BookSelector', () => {
     expect(option.querySelector('.truncate')?.getAttribute('title')).toBe(longName);
   });
 
+  it('uses full-width mobile sizing and intrinsic desktop sizing for long labels', async () => {
+    const fixture = await render({
+      selectedBook: makeBook('long', 'A book with a very long name'),
+    });
+    const selector = fixture.nativeElement.querySelector(
+      '[data-test="book-selector"]',
+    ) as HTMLElement;
+    const trigger = fixture.nativeElement.querySelector(
+      '[data-test="book-selector-trigger"]',
+    ) as HTMLElement;
+    expect(selector.className).toContain('w-full');
+    expect(selector.className).toContain('sm:w-auto');
+    expect(trigger.className).toContain('w-full');
+    expect(trigger.className).toContain('sm:w-auto');
+    expect(trigger.className).toContain('max-w-full');
+    expect(trigger.querySelector('.truncate')).not.toBeNull();
+  });
+
   it('shows loading, empty, error/retry, and direct-link clear states', async () => {
     const fixture = await render({ isLoading: true, error: 'Offline', filterState: 'unavailable' });
     fixture.nativeElement.querySelector('button').click();
@@ -134,7 +152,20 @@ describe('BookSelector', () => {
     expect(fixture.nativeElement.textContent).toContain('Try again');
     expect(fixture.nativeElement.textContent).toContain('This book is unavailable.');
     expect(
+      fixture.nativeElement.querySelector('[data-test="book-selector-trigger"]')?.textContent,
+    ).toContain('Unavailable book');
+    expect(
       fixture.nativeElement.querySelector('[aria-label="Choose a book"] [role="alert"]'),
+    ).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(
+        '[aria-label="Unavailable book. Open to clear the book filter."]',
+      ),
+    ).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(
+        '[aria-label="Choose a book"] [aria-label="Clear book filter"]',
+      ),
     ).not.toBeNull();
 
     const empty = await render({ books: [], filterState: 'pending' });
@@ -195,7 +226,7 @@ describe('BookSelector', () => {
     ).click();
     fixture.nativeElement.querySelector('button:not([aria-label])') as HTMLButtonElement;
     const load = [...fixture.nativeElement.querySelectorAll('section button')].find((button) =>
-      button.textContent?.includes('Load more'),
+      button.textContent?.includes('Load more books'),
     ) as HTMLButtonElement;
     load.click();
     expect(retry).toHaveBeenCalledTimes(1);

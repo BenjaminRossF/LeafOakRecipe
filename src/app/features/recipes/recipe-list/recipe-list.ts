@@ -260,7 +260,7 @@ export default class RecipeList {
 
   clearBookFilter(): void {
     if (!this.bookId()) return;
-    this.focusAfterTransition = 'search';
+    this.focusAfterTransition = 'selector';
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { bookId: null },
@@ -269,7 +269,7 @@ export default class RecipeList {
   }
 
   selectBook(id: string, selected: boolean): void {
-    this.focusAfterTransition = selected ? 'selector' : 'search';
+    this.focusAfterTransition = 'selector';
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { bookId: selected ? id : null },

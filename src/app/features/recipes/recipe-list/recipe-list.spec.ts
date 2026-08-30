@@ -249,7 +249,7 @@ describe('RecipeList', () => {
     expect(getRecipes).toHaveBeenCalledTimes(2);
   });
 
-  it('selects a rendered book through the selector while preserving query and local search', async () => {
+  it('selects a rendered book through the selector while preserving query, search, and focus', async () => {
     await setup({ recipes, cursor: 'next' });
     const harness = await RouterTestingHarness.create();
     const component = await harness.navigateByUrl('/recipes?search=bread&keep=yes', RecipeList);
@@ -265,6 +265,7 @@ describe('RecipeList', () => {
     bookOption.click();
     await harness.fixture.whenStable();
     await vi.waitFor(() => expect(getBookRecipes).toHaveBeenCalled());
+    await wait(20);
     expect(TestBed.inject(Router).url).toBe('/recipes?search=bread&keep=yes&bookId=book-1');
     expect(getBookRecipes).toHaveBeenLastCalledWith(
       'book-1',
@@ -273,6 +274,8 @@ describe('RecipeList', () => {
       expect.any(AbortSignal),
     );
     expect(component.filteredRecipes().map((recipe) => recipe.id)).toEqual(['2']);
+    expect(component.search()).toBe('bread');
+    expect(document.activeElement).toBe(el.querySelector('[data-test="book-selector-trigger"]'));
   });
 
   it('routes selector creation and management actions to the mounted management component', async () => {
@@ -664,6 +667,16 @@ describe('RecipeList', () => {
     expect((harness.fixture.nativeElement as HTMLElement).textContent).toContain(
       'This book is unavailable.',
     );
+    expect(
+      (harness.fixture.nativeElement as HTMLElement).querySelector(
+        '[aria-label="Unavailable book. Open to clear the book filter."]',
+      ),
+    ).not.toBeNull();
+    expect(
+      (harness.fixture.nativeElement as HTMLElement).querySelector(
+        '[aria-label="Choose a book"] [aria-pressed="true"]',
+      ),
+    ).toBeNull();
     expect(TestBed.inject(Router).url).toContain('bookId=missing');
   });
 
@@ -890,7 +903,7 @@ describe('RecipeList', () => {
     expect(getBookRecipes.mock.calls.length).toBe(1);
   });
 
-  it('restores focus to the selected chip and then the search field when cleared', async () => {
+  it('restores focus to the selector trigger when selecting and clearing a book', async () => {
     await setup();
     const harness = await RouterTestingHarness.create();
     const component = await harness.navigateByUrl('/recipes', RecipeList);
@@ -907,11 +920,22 @@ describe('RecipeList', () => {
     await harness.fixture.whenStable();
     await wait(20);
     expect(focus).toHaveBeenCalled();
+    expect(document.activeElement).toBe(
+      (harness.fixture.nativeElement as HTMLElement).querySelector(
+        '[data-test="book-selector-trigger"]',
+      ),
+    );
+    expect(component.search()).toBe('');
     const callsAfterSelect = focus.mock.calls.length;
     component.clearBookFilter();
     await harness.fixture.whenStable();
     await wait(20);
     expect(focus.mock.calls.length).toBeGreaterThan(callsAfterSelect);
+    expect(document.activeElement).toBe(
+      (harness.fixture.nativeElement as HTMLElement).querySelector(
+        '[data-test="book-selector-trigger"]',
+      ),
+    );
     focus.mockRestore();
   });
 });

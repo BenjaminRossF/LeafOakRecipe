@@ -1,9 +1,13 @@
-<div class="relative inline-block" data-test="book-selector">
+<div class="relative inline-block w-full sm:w-auto" data-test="book-selector">
   <button
     #trigger
     type="button"
     data-test="book-selector-trigger"
-    [attr.aria-label]="selectedLabel()"
+    [attr.aria-label]="
+      filterState() === 'unavailable'
+        ? 'Unavailable book. Open to clear the book filter.'
+        : selectedLabel()
+    "
     [attr.aria-expanded]="expanded()"
     [attr.aria-controls]="panelId"
     (click)="toggle()"
@@ -11,7 +15,7 @@
     [style.background-color]="selectedBook()?.color ?? null"
     [style.border-color]="selectedBook()?.color ?? null"
     [style.color]="selectedBook() ? foreground(selectedBook()!) : null"
-    class="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-sage bg-surface px-3 text-sm font-semibold text-ink hover:bg-cream-deep focus-visible:outline-leaf/50"
+    class="inline-flex min-h-11 w-full max-w-full items-center gap-2 rounded-lg border border-sage bg-surface px-3 text-sm font-semibold text-ink hover:bg-cream-deep focus-visible:outline-leaf/50 sm:w-auto"
   >
     @if (selectedBook(); as book) {
       @switch (book.icon) {
@@ -79,7 +83,7 @@
         <div class="space-y-1" role="group" aria-label="Book filters">
           <button
             type="button"
-            [attr.aria-pressed]="selectedBook() === null"
+            [attr.aria-pressed]="allBooksSelected()"
             (click)="selectBook(null)"
             (keydown)="activateOnKey($event)"
             class="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm font-semibold text-ink hover:bg-cream-deep focus-visible:outline-leaf/50"
@@ -157,6 +161,7 @@
             </p>
             <button
               type="button"
+              aria-label="Clear book filter"
               (click)="clearFilter()"
               (keydown)="activateOnKey($event)"
               class="min-h-11 shrink-0 rounded-lg border border-sage px-3 text-sm font-semibold text-moss focus-visible:outline-leaf/50"
@@ -198,7 +203,7 @@
             (keydown)="activateOnKey($event)"
             class="mt-2 min-h-11 w-full rounded-lg border border-sage px-3 text-sm font-semibold text-moss disabled:opacity-50"
           >
-            {{ isLoading() ? 'Loading...' : 'Load more' }}
+            {{ isLoading() ? 'Loading...' : 'Load more books' }}
           </button>
         }
         <div class="mt-2 grid grid-cols-2 gap-2">
