@@ -13,7 +13,8 @@
      <router-outlet />              Lazy route content remains inside the shell
      ├── <app-recipe-list />        /recipes             (lazy)
        │     ├── search input + clear (placeholder: "Search recipes")
-       │     ├── authenticated book management + filter chips (query param: bookId)
+        │     ├── authenticated compact BookSelector (query param: bookId)
+        │     ├── feature-owned modal book-management drawer (mounted while closed)
        │     ├── authenticated list-level "New recipe" action
      │     ├── @for <app-recipe-card />  (× N)           (presentational, input() recipe)
      │     └── "Load more" button (cursor-based)
@@ -130,23 +131,28 @@ focus.
 
 ```
 Authenticated session ──► BookCatalogService ──► GET /books (active cursor pages)
-                                      │
-                                      ├─► recipe-list owns management and bookId transitions
-                                      │       └─► GET /books/{bookId}/recipes (sparse pages)
+                                       │
+                                       ├─► BookSelector (API-free disclosure) ──► bookId intent
+                                       │       └─► recipe-list owns transitions and local search
+                                       │               └─► GET /books/{bookId}/recipes (sparse pages)
+                                       ├─► recipe-list owns CRUD in modal drawer
                                        └─► recipe-detail reads embedded active books
                                                ├─► bodyless POST/DELETE attach or detach
                                                └─► GET /recipes/{recipeId} after mutation
 ```
 
-`BookCatalogService` caches only active books for the current authenticated
-session and invalidates its generation on logout or refresh. The recipe-list
-feature owns book management, query-param loading, and selected-filter
-reconciliation. Recipe detail reads up to five active books embedded in its
-`RecipeDetail`; it does not hydrate relationships through
-`GET /recipes/{recipeId}/books`. It owns per-pair mutation serialization and
-create-then-attach. `BookBadge` is a link and
-`BookFilterChip` is a separate toggle control; neither nests another
-interactive element.
+`BookCatalogService` alone loads and caches active books for the current
+authenticated session and invalidates its generation on logout or refresh. The
+API-free `BookSelector` receives that catalog and emits intents only. The
+recipe-list feature owns bookId transitions, local search, CRUD communication,
+the modal right-side drawer, and selected-filter reconciliation. The drawer is
+modal, inerting the page, trapping focus, locking body scrolling, and restoring
+focus to its surviving origin or fallback. Recipe detail reads up to five
+active books embedded in its `RecipeDetail`; it does not hydrate relationships
+through `GET /recipes/{recipeId}/books`. It owns per-pair mutation
+serialization and create-then-attach. `BookBadge` remains a link; selector
+choices are separate toggle controls and neither nests another interactive
+element.
 
 ## Data flows
 
@@ -432,9 +438,9 @@ interface BookApi {
 | Core / Books  | `core/books/`       | `BookCatalogService`: active session catalog, cursor/loading/error state, selected-book cache, generation invalidation                                                          | `BOOK_API`, `AuthService`, models                                                               |
 | Core / Auth   | `core/auth/`        | `AuthService` (wraps `angular-auth-oidc-client`), `authInterceptor`, `userResolver`                                                                                             | `angular-auth-oidc-client`, `environment`, `sessionStorage`                                     |
 | Layout        | `layout/header/`    | Header: Oak Recipe brand and account controls                                                                                                                                   | `@angular/router`, `AuthControls`                                                               |
-| Shared UI     | `shared/ui/`        | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge`                                                                                                                      | `@angular/router` (RecipeCard, AuthControls); `User` model (UserBadge)                          |
+| Shared UI     | `shared/ui/`        | `RecipeCard`, `AuthControls`, `SaveIndicator`, `UserBadge`, `BookSelector`                                                                                                      | `@angular/router` (RecipeCard, AuthControls); `User`/`Book` models (UserBadge, BookSelector)    |
 | Features      | `features/recipes/` | List page (guarded pagination, title search, book query filter, management and deletion arbitration); detail page (editing, embedded-book relationships and create-then-attach) | `RECIPE_API`, `BOOK_API`, `USER_API`, `BookCatalogService`, `AuthService`, shared UI components |
-| Shared UI     | `shared/ui/`        | `BookModal`, `BookPicker`, `BookBadge`, `BookFilterChip`, `book-color`: presentational book controls and shared color presentation; no API injection                            | `Book` model, `@angular/router` (badge)                                                         |
+| Shared UI     | `shared/ui/`        | `BookModal`, `BookPicker`, `BookBadge`, `BookSelector`, `book-color`: presentational book controls and shared color presentation; no API injection                              | `Book` model, `@angular/router` (badge)                                                         |
 | Features      | `features/auth/`    | Signup page                                                                                                                                                                     | `USER_API`, `AuthService`                                                                       |
 | Shell         | `app.ts`            | Skip link, header, `<router-outlet>`, footer                                                                                                                                    | `layout/`, `@angular/router`                                                                    |
 
@@ -601,11 +607,13 @@ the backend `{}` response to `void`.
 cursor/loading/error state, selected-book resolution, and generation invalidation.
 The recipe-list feature owns book management and deletion requests; recipe detail
 owns embedded-book relationship attach/detach and create-then-attach orchestration.
-`BookModal`, `BookPicker`, `BookBadge`, `BookFilterChip`, and `book-color` are
+`BookModal`, `BookPicker`, `BookBadge`, `BookSelector`, and `book-color` are
 presentational and never inject APIs. The modal has ten canonical preset radios
 plus a separate custom color input; its preview and badges use the shared
-`readableForeground` helper. Badges are links; filter chips are separate toggle
-controls.
+`readableForeground` helper. Badges are links; selector choices are separate
+toggle controls. The selector's book-specific Lucide icons and check marks are
+decorative and reused consistently; selection is conveyed by `aria-pressed` and
+the check state, never by color alone.
 
 Single-recipe reads return `RecipeDetail`, including up to five active embedded books;
 collection recipe responses remain plain `Recipe` objects. Recipe detail therefore makes

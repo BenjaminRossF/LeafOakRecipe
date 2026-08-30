@@ -6,25 +6,25 @@ repository's established attribute syntax, for example
 `<svg lucidePlus aria-hidden="true"></svg>`. The surrounding button owns the
 accessible name.
 
-| Action              | Icon                      | Button contract                                                                                         |
-| ------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Log in              | `LogIn`                   | Text button with `aria-label="Log in"`; starts the OIDC redirect.                                       |
-| Account disclosure  | `User` + `ChevronDown`    | Text trigger with expanded state and `aria-label="Open account details"`.                               |
-| Log out             | `LogOut`                  | Text button inside the account disclosure; owns the logout action.                                      |
-| New recipe          | `Plus`                    | List-level icon-led link to `/recipes/new`; its text label remains visible on coarse pointers.          |
-| Edit content        | `Pencil`                  | Quiet hover/focus affordance; the whole content trigger remains clickable.                              |
-| Add row             | `Plus`                    | Icon-only, `aria-label="Add ingredient"`, `title="Add ingredient"`.                                     |
-| Move earlier/later  | `ArrowUp` / `ArrowDown`   | Icon-only labels identify the row number and direction.                                                 |
-| Remove row          | `X`                       | Icon-only label identifies the row; disabled when the minimum row guard applies.                        |
-| Row actions         | `Ellipsis`                | Owner-only touch disclosure trigger; its contextual label identifies the ingredient or step row.        |
-| Recipe actions      | `Ellipsis`                | Owner-only disclosure beside the title; contains Delete and Add/remove books actions.                   |
-| Books               | Book-specific icon        | `BookBadge` is a 44 px router link to the matching `bookId` recipe filter.                              |
-| Clear or dismiss    | `X`                       | Icon-only `Clear search` or `Dismiss` control, depending on context.                                    |
-| Retry load          | `RotateCcw`               | Text button with retry wording and a visible retry icon.                                                |
-| Loading             | `LoaderCircle`            | Decorative spinner; `aria-hidden="true"`, never the only loading announcement.                          |
-| Pending save/delete | `LoaderCircle` / `Trash2` | Pair with visible or screen-reader status text; never communicate pending state by color or icon alone. |
-| Undo                | `Undo2` or text           | Toast action has the accessible name `Undo`; remains disabled while restoration is pending.             |
-| Dismiss             | `X`                       | Toast notification control is labelled `Dismiss notification`; it is not the same as row Remove.        |
+| Action              | Icon                      | Button contract                                                                                                |
+| ------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Log in              | `LogIn`                   | Text button with `aria-label="Log in"`; starts the OIDC redirect.                                              |
+| Account disclosure  | `User` + `ChevronDown`    | Text trigger with expanded state and `aria-label="Open account details"`.                                      |
+| Log out             | `LogOut`                  | Text button inside the account disclosure; owns the logout action.                                             |
+| New recipe          | `Plus`                    | List-level icon-led link to `/recipes/new`; its text label remains visible on coarse pointers.                 |
+| Edit content        | `Pencil`                  | Quiet hover/focus affordance; the whole content trigger remains clickable.                                     |
+| Add row             | `Plus`                    | Icon-only, `aria-label="Add ingredient"`, `title="Add ingredient"`.                                            |
+| Move earlier/later  | `ArrowUp` / `ArrowDown`   | Icon-only labels identify the row number and direction.                                                        |
+| Remove row          | `X`                       | Icon-only label identifies the row; disabled when the minimum row guard applies.                               |
+| Row actions         | `Ellipsis`                | Owner-only touch disclosure trigger; its contextual label identifies the ingredient or step row.               |
+| Recipe actions      | `Ellipsis`                | Owner-only disclosure beside the title; contains Delete and Add/remove books actions.                          |
+| Books               | Book-specific icon        | `BookBadge` is a 44 px router link; `BookSelector` reuses the same decorative icon mapping for filter choices. |
+| Clear or dismiss    | `X`                       | Icon-only `Clear search` or `Dismiss` control, depending on context.                                           |
+| Retry load          | `RotateCcw`               | Text button with retry wording and a visible retry icon.                                                       |
+| Loading             | `LoaderCircle`            | Decorative spinner; `aria-hidden="true"`, never the only loading announcement.                                 |
+| Pending save/delete | `LoaderCircle` / `Trash2` | Pair with visible or screen-reader status text; never communicate pending state by color or icon alone.        |
+| Undo                | `Undo2` or text           | Toast action has the accessible name `Undo`; remains disabled while restoration is pending.                    |
+| Dismiss             | `X`                       | Toast notification control is labelled `Dismiss notification`; it is not the same as row Remove.               |
 
 Action buttons use at least a 44 px square hit area, visible `:focus-visible`
 styling, and a complete accessible label even when the visual control is
@@ -80,7 +80,23 @@ keyboard focus are preserved for every preset and the custom input. The shared
 foreground choices are contrast-safe for the documented palette and representative
 custom colors.
 
-Book badges are single 44px links. Book chips are separate native toggle
-controls with `aria-pressed`; picker choices are native checkboxes with a
-labelled group. Do not nest any badge, chip, checkbox, or action button inside
-another interactive element.
+Book badges are single 44px links. `BookSelector` uses ordinary native buttons
+with `aria-pressed`, an explicit check mark, and an **All books** option. Its
+book icons and checks are non-interactive decorative reuse and are marked
+`aria-hidden`; selected state is never conveyed by color alone. Selector and
+picker choices are not nested in other controls. The detail `BookPicker` remains
+the labelled native-checkbox control and its behavior is unchanged.
+
+Book management opens in a modal right-side drawer. The drawer exposes one
+topmost dialog, makes the page inert, traps focus, locks body scrolling, and
+restores focus to the selector or a surviving fallback. Escape and outside
+activation close the topmost layer first, so the nested `BookModal` closes before
+the drawer. Active books populate choices; pending, loading, error, and
+unavailable states are announced with status/error text and are not represented
+by color or icon alone.
+
+Book API calls remain on the production authenticated Cognito bearer-token path.
+This icon and selector change does not alter the token type, interceptor,
+authorizer, validation contract, server-side owner enforcement, or AWS/IaC
+boundary. Foreign resources remain 404/unavailable; no `userId` or ownership
+field is sent or edited.

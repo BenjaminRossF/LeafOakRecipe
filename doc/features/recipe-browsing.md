@@ -23,9 +23,10 @@ header owns the authenticated **New recipe** action; it is not a header nav link
 uses the placeholder `Search recipes` and has a clear button. Results region is
 `aria-live="polite"`. Anonymous users do not trigger a recipe API request.
 
-**Books:** authenticated users see active results from `GET /books` as
-toggleable chips. Selecting a chip writes `bookId` while preserving other URL
-parameters and loads relationship pages from `GET /books/{bookId}/recipes`.
+**Books:** authenticated users see a compact `BookSelector` disclosure beside
+search. It renders active results from `GET /books`, plus an **All books** option,
+and selecting an option writes `bookId` while preserving other URL parameters.
+The list then loads relationship pages from `GET /books/{bookId}/recipes`.
 Title search remains local and combines with the server-side book filter.
 Direct URLs resolve the selected book before loading recipes, including
 recoverable pending-delete books. Missing, foreign, or expired books show an
@@ -87,8 +88,9 @@ is intentionally separate from the global toast presentation.
 
 ## Book browsing and management
 
-The authenticated list renders active `GET /books` results as separate
-`aria-pressed` filter chips beside title search. Chip selection navigates to
+The authenticated list renders a compact `BookSelector` beside title search.
+The disclosure uses ordinary buttons with `aria-pressed` selected state and
+keeps **All books** available. Selecting a book navigates to
 `/recipes?bookId=<id>` while preserving unrelated query parameters; clearing it
 removes only `bookId`. The selected ID is resolved before loading, including a
 pending book whose `undoUntil` has not expired. Missing, foreign, or expired
@@ -102,17 +104,30 @@ presence controls Load more even when hydration makes a page sparse or empty.
 The title query is then applied by a local `computed()` over the returned page
 results, so title and book filtering combine.
 
-The list owns book create/edit/delete management and uses the same reusable
-modal as detail. Modal validation and API errors are inline; relationship errors
-stay in the picker. Book deletion removes a book from active choices only after
-server confirmation, clears a selected filter, and uses the shared five-second
-global Undo arbitration. Relationships are retained; active relationship
-hydration omits pending books.
+`BookCatalogService` is the sole loader and cache for the authenticated active
+book catalog. `BookSelector` injects no API and emits selection, pagination,
+retry, new-book, and manage-books intents. The list owns `bookId` transitions,
+local search, and book create/edit/delete management. Management opens in the
+feature-owned modal right-side drawer; the drawer is modal, traps focus, makes
+the page inert, locks body scrolling, closes on Escape or backdrop activation,
+and restores focus to the selector or a safe search fallback. The existing
+`BookModal` remains the nested CRUD editor. Modal validation and API errors are
+inline; relationship errors stay in the detail `BookPicker`.
 
-Book badges are linked navigation controls and filter chips are independent
-toggle controls. Neither is nested in another interactive element. Local Express
-does not expose Book or RecipeBook endpoints, so repository tests use typed fakes
-and do not establish local browser readiness.
+Book deletion removes a book from active choices only after server confirmation,
+clears a selected filter, and uses the shared five-second global Undo
+arbitration. Relationships are retained; active relationship hydration omits
+pending books.
+
+Book badges are linked navigation controls; selector choices are independent
+toggle controls, and neither is nested in another interactive element. Local
+Express does not expose Book or RecipeBook endpoints, so repository tests use
+typed fakes and do not establish local browser readiness. Production Book API
+calls remain authenticated through the existing configured Cognito bearer-token
+path; this does not change the token type, interceptor, authorizer, or
+validation contract. Owner enforcement remains server-side: foreign resources
+surface as 404/unavailable. No `userId` or ownership field is sent or edited,
+and this frontend-only change includes no AWS/IaC work.
 
 ```html
 <app-recipe-card [recipe]="recipe" />
