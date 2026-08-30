@@ -303,6 +303,27 @@ describe('RecipeList', () => {
     expect(getBooks).toHaveBeenCalledTimes(1);
   });
 
+  it('closes management on logout and keeps it closed after re-authentication', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const trigger = el.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement;
+    trigger.click();
+    await harness.fixture.whenStable();
+    (el.querySelector('[aria-label="Manage books"]') as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
+    expect(component.managementOpen()).toBe(true);
+
+    auth.isAuthenticated.set(false);
+    await harness.fixture.whenStable();
+    expect(component.managementOpen()).toBe(false);
+    auth.isAuthenticated.set(true);
+    await harness.fixture.whenStable();
+    expect(component.managementOpen()).toBe(false);
+  });
+
   it('prevents duplicate loads and loads the next cursor', async () => {
     await setup({ recipes, cursor: 'next' });
     const harness = await RouterTestingHarness.create();

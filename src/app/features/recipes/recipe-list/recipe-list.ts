@@ -141,6 +141,7 @@ export default class RecipeList {
     effect(() => {
       if (!this.auth.isAuthenticated()) {
         this.authGeneration++;
+        this.managementOpen.set(false);
         this.allRecipes.set([]);
         this.cursor.set(undefined);
         this.search.set('');

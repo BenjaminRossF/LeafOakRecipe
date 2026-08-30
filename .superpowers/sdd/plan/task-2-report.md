@@ -119,3 +119,26 @@ local-search, authentication, and transition-generation behavior was retained.
 
 - The management presentation remains the existing surface; full drawer behavior and focus-return
   design remain deferred to Task 3.
+
+---
+
+# Task 2 Logout Review Fix Report
+
+## Fix
+
+- Reset `managementOpen` in the RecipeList authentication-loss effect, ensuring a mounted list
+  cannot reveal management automatically after re-authentication.
+
+## Test
+
+- Added a regression test that opens management, logs out, verifies it closes, then re-authenticates
+  and verifies it remains closed.
+
+## Verification
+
+- Recipe list: 1 file, 39 tests passed.
+- `git diff --check` passed before commit.
+
+## Concerns
+
+- Full management drawer redesign remains deferred to Task 3.
