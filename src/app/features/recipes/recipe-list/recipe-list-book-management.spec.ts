@@ -139,6 +139,95 @@ describe('RecipeListBookManagement', () => {
     launcher.remove();
   });
 
+  it('ignores a late save from a closed session without disturbing a reopened modal', async () => {
+    let resolveCreate!: (value: Book) => void;
+    const api = {
+      createBook: vi.fn(() => new Promise<Book>((resolve) => (resolveCreate = resolve))),
+    };
+    const catalog = {
+      books: signal<readonly Book[]>([]),
+      error: signal<string | null>(null),
+      isLoading: signal(false),
+      loadFirstPage: vi.fn(),
+      refresh: vi.fn().mockResolvedValue(undefined),
+      invalidate: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    await TestBed.configureTestingModule({
+      imports: [RecipeListBookManagement],
+      providers: [
+        { provide: BOOK_API, useValue: api },
+        { provide: BookCatalogService, useValue: catalog },
+        {
+          provide: RecipeDeletionCoordinator,
+          useValue: { onRestoration: vi.fn(() => () => undefined), restoredResource: signal(null) },
+        },
+        provideRouter([]),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(RecipeListBookManagement);
+    fixtures.add(fixture);
+    fixture.componentInstance.openCreate();
+    fixture.detectChanges();
+    const request = fixture.componentInstance.save({
+      bookName: 'Old request',
+      icon: 'Soup',
+      color: '#3F5C45',
+    });
+    fixture.componentInstance.closeModal();
+    fixture.componentInstance.openCreate();
+    resolveCreate(book);
+    await request;
+    await fixture.whenStable();
+    expect(fixture.componentInstance.modalOpen()).toBe(true);
+    expect(fixture.componentInstance.pendingId()).toBeNull();
+    expect(catalog.refresh).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late delete after drawer close while retaining the mounted Undo listener', async () => {
+    let resolveDelete!: (value: Book) => void;
+    const api = {
+      deleteBook: vi.fn(() => new Promise<Book>((resolve) => (resolveDelete = resolve))),
+    };
+    const catalog = {
+      books: signal<readonly Book[]>([book]),
+      error: signal<string | null>(null),
+      isLoading: signal(false),
+      loadFirstPage: vi.fn(),
+      refresh: vi.fn().mockResolvedValue(undefined),
+      invalidate: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    const onRestoration = vi.fn(() => () => undefined);
+    await TestBed.configureTestingModule({
+      imports: [RecipeListBookManagement],
+      providers: [
+        { provide: BOOK_API, useValue: api },
+        { provide: BookCatalogService, useValue: catalog },
+        {
+          provide: RecipeDeletionCoordinator,
+          useValue: {
+            delete: vi.fn(({ request }: { request: () => Promise<Book> }) => request()),
+            onRestoration,
+            restoredResource: signal(null),
+          },
+        },
+        provideRouter([]),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(RecipeListBookManagement);
+    fixtures.add(fixture);
+    fixture.componentInstance.openManage();
+    fixture.detectChanges();
+    const request = fixture.componentInstance.delete(book);
+    fixture.componentInstance.closeDrawer();
+    resolveDelete({ ...book, status: 'PENDING_DELETE' });
+    await request;
+    expect(fixture.componentInstance.pendingId()).toBeNull();
+    expect(catalog.invalidate).not.toHaveBeenCalled();
+    expect(onRestoration).toHaveBeenCalledOnce();
+  });
+
   it('owns typed create, update, and delete API orchestration', async () => {
     const api = {
       createBook: vi.fn().mockResolvedValue(book),

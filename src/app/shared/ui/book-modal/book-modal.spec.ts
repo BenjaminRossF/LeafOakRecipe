@@ -251,6 +251,21 @@ describe('BookModal', () => {
     expect(cancelled).toHaveBeenCalledTimes(2);
   });
 
+  it('traps naturally focusable links, selects, and textareas', async () => {
+    await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
+    const fixture = TestBed.createComponent(BookModal);
+    await fixture.whenStable();
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    dialog.insertAdjacentHTML(
+      'beforeend',
+      '<a href="/recipes">Recipes</a><select><option>One</option></select><textarea></textarea>',
+    );
+    const focusable = [...dialog.querySelectorAll<HTMLElement>('a, select, textarea')];
+    focusable.at(-1)?.focus();
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(document.activeElement).toBe(dialog.querySelector('button'));
+  });
+
   it('handles close, Escape, and outside dismissal through real DOM interaction', async () => {
     await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
     const fixture = TestBed.createComponent(BookModal);

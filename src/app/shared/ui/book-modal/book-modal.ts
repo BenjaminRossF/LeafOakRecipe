@@ -31,6 +31,9 @@ import { BOOK_COLORS, readableForeground } from '@shared/ui/book-color/book-colo
 export type BookModalMode = 'create' | 'edit';
 export type BookModalValue = CreateBook;
 
+export const OVERLAY_FOCUSABLE_SELECTOR =
+  'a[href], area[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
+
 export const BOOK_ICONS = [
   'Wine',
   'Martini',
@@ -75,10 +78,12 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
     color: '#3F5C45',
   });
   readonly focusOrigin = input<HTMLElement | null>(null);
+  readonly focusFallback = input<HTMLElement | null>(null);
   readonly busy = input(false);
   readonly error = input<string | null>(null);
   readonly submitted = output<BookModalValue>();
   readonly cancelled = output<void>();
+  readonly deactivated = output<void>();
   @ViewChild('dialog') private dialog?: ElementRef<HTMLElement>;
   @ViewChild('nameInput') private nameInput?: ElementRef<HTMLInputElement>;
 
@@ -145,7 +150,7 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
     if (event.key !== 'Tab' || !this.dialog) return;
     const focusable = [
       ...this.dialog.nativeElement.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        OVERLAY_FOCUSABLE_SELECTOR,
       ),
     ];
     if (!focusable.length) return;
@@ -193,14 +198,19 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
     document.body.style.overflow = this.bodyOverflow;
     for (const [element, inert] of this.previousInert) element.inert = inert;
     this.previousInert.clear();
-    const fallback =
+    const origin =
       this.previouslyFocused &&
       document.contains(this.previouslyFocused) &&
-      !this.previouslyFocused.inert
+        !this.previouslyFocused.inert
         ? this.previouslyFocused
-        : document.querySelector<HTMLElement>('main, h1, [data-test="recipes-heading"]');
+        : null;
+    const fallback = this.focusFallback();
     if (restoreFocus) {
-      const target = fallback ?? document.body;
+      if (!origin && fallback && fallback.closest('[inert]')) {
+        this.deactivated.emit();
+        return;
+      }
+      const target = origin ?? fallback ?? document.querySelector<HTMLElement>('main, h1, [data-test="recipes-heading"]') ?? document.body;
       if (target === document.body && !document.body.hasAttribute('tabindex')) {
         document.body.setAttribute('tabindex', '-1');
       }
@@ -208,6 +218,7 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
       if (this.bodyTabIndex === null) document.body.removeAttribute('tabindex');
       else document.body.setAttribute('tabindex', this.bodyTabIndex);
     }
+    this.deactivated.emit();
   }
 
   private elementHost(): HTMLElement | null {

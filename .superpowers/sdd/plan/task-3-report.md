@@ -48,3 +48,18 @@ pnpm exec ng test --include='src/app/features/recipes/recipe-list/recipe-list.sp
 Test Files  1 passed (1)
 Tests       39 passed (39)
 ```
+
+## Review Fixes
+
+- Added session and request generations so close, destroy, reopen, duplicate, and late save/delete completions cannot mutate a newer modal, emit stale events, refresh hidden UI, or clear newer pending state.
+- Replaced manual drawer inert timing with an explicit `BookModal.deactivated` layer-release contract; management releases and focuses the drawer only after modal snapshot restoration.
+- Added surviving launcher and drawer-close fallback focus handling, page fallback only when the drawer layer is unavailable, and safe destruction cleanup ordering.
+- Shared the expanded natural-focusable selector across both traps, including links, areas, selects, textareas, contenteditable controls, and tabindex controls.
+- Added regression coverage for late save/delete, reopened sessions, mounted Undo restoration listener after drawer close, nested focus behavior, and natural focusable controls.
+
+## Review Fix Verification
+
+```text
+Management + modal tests: 2 files passed, 32 tests passed
+Recipe-list regression: 1 file passed, 39 tests passed
+```

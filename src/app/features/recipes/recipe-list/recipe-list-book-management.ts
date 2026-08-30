@@ -20,7 +20,12 @@ import { BOOK_API, BookApi } from '@app/core/api/book-api';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
 import { Book, normalizeBookName } from '@app/core/models/book';
 import { RecipeDeletionCoordinator } from '@app/core/recipes/recipe-deletion-coordinator';
-import { BookModal, BookModalMode, BookModalValue } from '@shared/ui/book-modal/book-modal';
+import {
+  BookModal,
+  BookModalMode,
+  BookModalValue,
+  OVERLAY_FOCUSABLE_SELECTOR,
+} from '@shared/ui/book-modal/book-modal';
 import { BookBadge } from '@shared/ui/book-badge/book-badge';
 import { LucideLoaderCircle, LucidePencil, LucidePlus, LucideTrash2 } from '@lucide/angular';
 
@@ -56,12 +61,16 @@ export class RecipeListBookManagement
   readonly announcement = signal('');
   readonly drawerClosed = output<void>();
   @ViewChild('drawer') readonly drawer?: ElementRef<HTMLElement>;
+  @ViewChild('drawerClose') readonly drawerClose?: ElementRef<HTMLButtonElement>;
   readonly modalFocusOrigin = signal<HTMLElement | null>(null);
   private focusOrigin: HTMLElement | null = null;
   private bodyOverflow = '';
   private previousInert = new Map<HTMLElement, boolean>();
   private active = false;
   private destroyed = false;
+  private sessionGeneration = 0;
+  private nextOperation = 0;
+  private pendingOperation: { token: number; session: number } | null = null;
 
   ngOnInit(): void {
     void this.catalog.loadFirstPage();
@@ -89,12 +98,16 @@ export class RecipeListBookManagement
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.invalidateSession();
+    const modalWasOpen = this.modalOpen();
     this.modalOpen.set(false);
-    this.deactivateDrawer(false);
+    if (modalWasOpen) queueMicrotask(() => this.deactivateDrawer(false));
+    else this.deactivateDrawer(false);
   }
 
   openCreate(event?: Event): void {
     this.openDrawer();
+    this.invalidateSession();
     this.modalFocusOrigin.set(this.eventOrigin(event));
     this.error.set(null);
     this.editingBook.set(null);
@@ -104,6 +117,7 @@ export class RecipeListBookManagement
 
   openEdit(book: Book, event?: Event): void {
     this.openDrawer();
+    this.invalidateSession();
     this.modalFocusOrigin.set(this.eventOrigin(event));
     this.error.set(null);
     this.editingBook.set(book);
@@ -111,15 +125,21 @@ export class RecipeListBookManagement
     this.modalOpen.set(true);
   }
 
-  closeModal(): void {
+  closeModal(invalidate = true): void {
     this.modalOpen.set(false);
-    queueMicrotask(() =>
-      queueMicrotask(() => {
-        if (this.drawer?.nativeElement.inert) this.drawer.nativeElement.inert = false;
-        const origin = this.modalFocusOrigin();
-        if (origin && document.contains(origin)) origin.focus();
-      }),
-    );
+    if (invalidate) this.invalidateSession();
+  }
+
+  onModalDeactivated(): void {
+    if (!this.drawerOpen() || this.destroyed) return;
+    const drawer = this.drawer?.nativeElement;
+    if (drawer?.inert) drawer.inert = false;
+    const origin = this.modalFocusOrigin();
+    const target =
+      origin && document.contains(origin) && !origin.inert
+        ? origin
+        : this.drawerClose?.nativeElement;
+    target?.focus();
   }
 
   openManage(): void {
@@ -134,6 +154,7 @@ export class RecipeListBookManagement
   closeDrawer(): void {
     if (!this.drawerOpen()) return;
     const modalWasOpen = this.modalOpen();
+    this.invalidateSession();
     this.modalOpen.set(false);
     this.drawerOpen.set(false);
     if (modalWasOpen) {
@@ -159,9 +180,7 @@ export class RecipeListBookManagement
   onDrawerKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Tab' || !this.drawer || this.modalOpen()) return;
     const focusable = [
-      ...this.drawer.nativeElement.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
+      ...this.drawer.nativeElement.querySelectorAll<HTMLElement>(OVERLAY_FOCUSABLE_SELECTOR),
     ];
     if (!focusable.length) return;
     const first = focusable[0];
@@ -177,6 +196,9 @@ export class RecipeListBookManagement
 
   async save(value: BookModalValue): Promise<void> {
     if (this.pendingId()) return;
+    const session = this.sessionGeneration;
+    const token = ++this.nextOperation;
+    this.pendingOperation = { token, session };
     const book = this.editingBook();
     this.pendingId.set(book?.id ?? 'new');
     this.error.set(null);
@@ -184,12 +206,12 @@ export class RecipeListBookManagement
     const bookName = normalizeBookName(value.bookName);
     if (!bookName) {
       this.error.set('Book name is required.');
-      this.pendingId.set(null);
+      this.clearOperation(token, session);
       return;
     }
     if (trimmedName.length > 256) {
       this.error.set('Book names can be at most 256 characters.');
-      this.pendingId.set(null);
+      this.clearOperation(token, session);
       return;
     }
     const normalizedValue = { ...value, bookName };
@@ -197,23 +219,32 @@ export class RecipeListBookManagement
       const saved = book
         ? await this.api.updateBook(book.id, normalizedValue)
         : await this.api.createBook(normalizedValue);
+      if (!this.isCurrentOperation(token, session)) return;
       if (book) this.updated.emit(saved);
       else this.created.emit(saved);
-      this.modalOpen.set(false);
-      await this.catalog.refresh();
+      this.closeModal(false);
+      if (this.isCurrentSession(session) && this.drawerOpen()) await this.catalog.refresh();
     } catch (error) {
       if (error instanceof ApiErrorResponse && error.status === 409) {
-        this.error.set('A book with this name already exists.');
+        if (this.isCurrentOperation(token, session))
+          this.error.set('A book with this name already exists.');
       } else {
-        this.error.set(book ? "Couldn't update the book." : "Couldn't create the book.");
+        if (this.isCurrentOperation(token, session))
+          this.error.set(book ? "Couldn't update the book." : "Couldn't create the book.");
       }
     } finally {
-      this.pendingId.set(null);
+      if (this.pendingOperation?.token === token) {
+        this.pendingOperation = null;
+        if (this.isCurrentSession(session)) this.pendingId.set(null);
+      }
     }
   }
 
   async delete(book: Book): Promise<void> {
     if (this.pendingId()) return;
+    const session = this.sessionGeneration;
+    const token = ++this.nextOperation;
+    this.pendingOperation = { token, session };
     this.pendingId.set(book.id);
     this.error.set(null);
     try {
@@ -223,6 +254,7 @@ export class RecipeListBookManagement
         title: book.bookName,
         request: () => this.api.deleteBook(book.id),
       });
+      if (!this.isCurrentOperation(token, session)) return;
       this.deleted.emit(deleted);
       this.catalog.invalidate(book.id);
       if (this.selectedBookId() === book.id) {
@@ -230,9 +262,13 @@ export class RecipeListBookManagement
         this.bookFilterCleared.emit();
       }
     } catch (error) {
-      this.error.set(this.deleteErrorMessage(error, book.bookName));
+      if (this.isCurrentOperation(token, session))
+        this.error.set(this.deleteErrorMessage(error, book.bookName));
     } finally {
-      this.pendingId.set(null);
+      if (this.pendingOperation?.token === token) {
+        this.pendingOperation = null;
+        if (this.isCurrentSession(session)) this.pendingId.set(null);
+      }
     }
   }
 
@@ -258,6 +294,26 @@ export class RecipeListBookManagement
       this.drawerOpen.set(true);
       this.afterRenderActivate();
     }
+  }
+
+  private invalidateSession(): void {
+    this.sessionGeneration++;
+    this.pendingOperation = null;
+    this.pendingId.set(null);
+  }
+
+  private isCurrentSession(session: number): boolean {
+    return !this.destroyed && session === this.sessionGeneration;
+  }
+
+  private isCurrentOperation(token: number, session: number): boolean {
+    return this.isCurrentSession(session) && this.pendingOperation?.token === token;
+  }
+
+  private clearOperation(token: number, session: number): void {
+    if (this.pendingOperation?.token !== token) return;
+    this.pendingOperation = null;
+    if (this.isCurrentSession(session)) this.pendingId.set(null);
   }
 
   private eventOrigin(event?: Event): HTMLElement | null {
