@@ -217,7 +217,7 @@ only from server-confirmed state, with an inline relationship failure per book.
 The modal validates required name/icon/color fields and the 256-character name
 limit before emitting. Duplicate, validation, and create/edit API failures stay
 inline. All book controls preserve geometry and visible focus, and no badge,
-chip, checkbox, or button is nested inside another interactive element.
+selector choice, checkbox, or button is nested inside another interactive element.
 
 ### Steps (per-step rollout)
 
