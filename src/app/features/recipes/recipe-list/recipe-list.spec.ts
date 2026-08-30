@@ -655,7 +655,11 @@ describe('RecipeList', () => {
     await harness.navigateByUrl('/recipes?bookId=missing', RecipeList);
     await harness.fixture.whenStable();
     expect(getBookRecipes).not.toHaveBeenCalled();
-    (harness.fixture.nativeElement.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement).click();
+    (
+      harness.fixture.nativeElement.querySelector(
+        '[data-test="book-selector-trigger"]',
+      ) as HTMLButtonElement
+    ).click();
     await harness.fixture.whenStable();
     expect((harness.fixture.nativeElement as HTMLElement).textContent).toContain(
       'This book is unavailable.',
@@ -669,7 +673,11 @@ describe('RecipeList', () => {
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/recipes?keep=yes&bookId=uncached-active', RecipeList);
     await harness.fixture.whenStable();
-    (harness.fixture.nativeElement.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement).click();
+    (
+      harness.fixture.nativeElement.querySelector(
+        '[data-test="book-selector-trigger"]',
+      ) as HTMLButtonElement
+    ).click();
     await harness.fixture.whenStable();
     const allBooks = [...harness.fixture.nativeElement.querySelectorAll('section button')].find(
       (button: HTMLButtonElement) => button.textContent?.includes('All books'),
@@ -687,7 +695,11 @@ describe('RecipeList', () => {
     });
     await harness.navigateByUrl('/recipes?keep=yes&bookId=uncached-pending');
     await harness.fixture.whenStable();
-    (harness.fixture.nativeElement.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement).click();
+    (
+      harness.fixture.nativeElement.querySelector(
+        '[data-test="book-selector-trigger"]',
+      ) as HTMLButtonElement
+    ).click();
     await harness.fixture.whenStable();
     const pendingClear = [...harness.fixture.nativeElement.querySelectorAll('button')].find(
       (button: HTMLButtonElement) => button.textContent?.includes('Clear book filter'),
@@ -821,7 +833,11 @@ describe('RecipeList', () => {
     await harness.navigateByUrl('/recipes?bookId=expired', RecipeList);
     await harness.fixture.whenStable();
     expect(getBookRecipes).not.toHaveBeenCalled();
-    (harness.fixture.nativeElement.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement).click();
+    (
+      harness.fixture.nativeElement.querySelector(
+        '[data-test="book-selector-trigger"]',
+      ) as HTMLButtonElement
+    ).click();
     await harness.fixture.whenStable();
     expect((harness.fixture.nativeElement as HTMLElement).textContent).toContain(
       'This book is unavailable.',

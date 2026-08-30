@@ -113,8 +113,7 @@ export class BookCatalogService {
       if (
         !this.isCurrentLookup(generation) ||
         book.userId !== userId ||
-        (book.status === 'PENDING_DELETE' &&
-          (book.undoUntil ?? 0) <= Math.floor(Date.now() / 1000))
+        (book.status === 'PENDING_DELETE' && (book.undoUntil ?? 0) <= Math.floor(Date.now() / 1000))
       )
         return { state: 'unavailable', book: null };
       if (book.status === 'ACTIVE') this.cache(book);

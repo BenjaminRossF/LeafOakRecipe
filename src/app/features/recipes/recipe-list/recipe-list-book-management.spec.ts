@@ -69,6 +69,7 @@ describe('RecipeListBookManagement', () => {
     const launcher = document.createElement('button');
     document.body.append(launcher);
     launcher.focus();
+    const preexistingOverflow = document.body.style.overflow;
     fixture.componentInstance.openManage();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -85,7 +86,7 @@ describe('RecipeListBookManagement', () => {
     drawer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
     expect(document.activeElement).toBe(focusable[0]);
     fixture.componentInstance.closeDrawer();
-    expect(document.body.style.overflow).toBe('');
+    expect(document.body.style.overflow).toBe(preexistingOverflow);
     expect(document.activeElement).toBe(launcher);
     launcher.remove();
   });
