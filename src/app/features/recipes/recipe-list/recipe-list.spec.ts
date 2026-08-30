@@ -677,6 +677,11 @@ describe('RecipeList', () => {
         '[aria-label="Choose a book"] [aria-pressed="true"]',
       ),
     ).toBeNull();
+    expect(
+      (harness.fixture.nativeElement as HTMLElement).querySelector(
+        '[aria-label="Choose a book"] button:first-child [lucidecheck]',
+      ),
+    ).toBeNull();
     expect(TestBed.inject(Router).url).toContain('bookId=missing');
   });
 

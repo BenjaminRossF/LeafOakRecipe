@@ -90,7 +90,7 @@
           >
             <svg lucideBookOpen aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
             <span>All books</span>
-            @if (selectedBook() === null) {
+            @if (allBooksSelected()) {
               <svg lucideCheck aria-hidden="true" class="ml-auto h-4 w-4"></svg>
             }
           </button>

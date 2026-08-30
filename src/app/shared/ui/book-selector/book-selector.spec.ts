@@ -167,6 +167,11 @@ describe('BookSelector', () => {
         '[aria-label="Choose a book"] [aria-label="Clear book filter"]',
       ),
     ).not.toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(
+        '[aria-label="Choose a book"] button:first-child [lucidecheck]',
+      ),
+    ).toBeNull();
 
     const empty = await render({ books: [], filterState: 'pending' });
     empty.nativeElement.querySelector('button').click();

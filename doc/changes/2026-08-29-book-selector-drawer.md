@@ -32,3 +32,16 @@ ownership field is sent or edited.
 Repository search found no consumers of `BookFilterChip`; its TypeScript,
 template, and spec artifacts were removed. No application behavior changed
 beyond deleting those unused files.
+
+## Scoped review follow-up
+
+The All books check icon now uses `allBooksSelected()` rather than only the
+nullable selected-book value, so unavailable direct-link states do not show a
+false All books selection. Regression assertions cover both the selector and
+the recipe-list direct-link path.
+
+Status: fixed and verified.
+
+Tests: selector and recipe-list test targets pass.
+
+Concerns: none identified.
