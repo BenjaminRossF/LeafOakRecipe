@@ -88,3 +88,34 @@ local-search, authentication, and transition-generation behavior was retained.
 
 - Management remains mounted and hidden as requested; its drawer redesign and open-state/focus
   contract are intentionally deferred to the next task.
+
+---
+
+# Task 2 Review Fix Report
+
+## Fixes
+
+- Routed `BookSelector` `newBook` and `manageBooks` outputs through typed parent handlers.
+- Added explicit `openCreate()` and `openManagement()` child methods; management starts closed and
+  becomes accessible when either selector action is used.
+- Added `sm:max-w-md` to the search container while retaining mobile full-width behavior.
+- Required a non-empty authenticated user identity before cached or network selected-book
+  resolution, and always validated returned ownership against that identity.
+
+## Tests
+
+- Added parent integration coverage for New book and Manage books selector actions.
+- Asserted management is opened through the parent and catalog `getBooks` runs exactly once without
+  selector-induced duplicate loads.
+- Added catalog coverage for authenticated sessions with missing identity and no lookup request.
+
+## Verification
+
+- Recipe list: 1 file, 38 tests passed.
+- Book catalog: 1 file, 9 tests passed.
+- `git diff --check` passed before commit.
+
+## Concerns
+
+- The management presentation remains the existing surface; full drawer behavior and focus-return
+  design remain deferred to Task 3.

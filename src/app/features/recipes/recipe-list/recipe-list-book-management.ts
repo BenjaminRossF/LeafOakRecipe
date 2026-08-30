@@ -65,6 +65,10 @@ export class RecipeListBookManagement implements OnInit {
     this.modalOpen.set(false);
   }
 
+  openManagement(): void {
+    this.announcement.set('Book management opened.');
+  }
+
   async save(value: BookModalValue): Promise<void> {
     if (this.pendingId()) return;
     const book = this.editingBook();

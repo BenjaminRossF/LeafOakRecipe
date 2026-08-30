@@ -99,9 +99,11 @@ export class BookCatalogService {
   }
 
   async resolveSelectedBook(id: string): Promise<SelectedBookResolution> {
-    const cached = this.getCachedBookById(id);
-    if (cached) return { state: 'active', book: cached };
     if (!(await this.canLoad())) return { state: 'unavailable', book: null };
+    const userId = typeof this.auth.userId === 'function' ? this.auth.userId() : null;
+    if (!userId) return { state: 'unavailable', book: null };
+    const cached = this.getCachedBookById(id);
+    if (cached && cached.userId === userId) return { state: 'active', book: cached };
 
     const generation = this.lookupGeneration;
     const controller = new AbortController();
@@ -110,9 +112,7 @@ export class BookCatalogService {
       const book = await this.api.getBookById(id, controller.signal);
       if (
         !this.isCurrentLookup(generation) ||
-        (typeof this.auth.userId === 'function' &&
-          this.auth.userId() &&
-          book.userId !== this.auth.userId()) ||
+        book.userId !== userId ||
         (book.status === 'PENDING_DELETE' &&
           (book.undoUntil ?? 0) <= Math.floor(Date.now() / 1000))
       )

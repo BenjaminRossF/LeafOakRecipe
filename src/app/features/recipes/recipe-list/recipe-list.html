@@ -50,7 +50,7 @@
       [selectedBookId]="bookId()"
       (bookFilterCleared)="clearBookFilter()"
       (recipesReloadRequested)="reloadRecipes()"
-      class="hidden"
+      [class.hidden]="!managementOpen()"
     />
     <div class="mb-6 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
       <div class="min-w-0 sm:flex-1" aria-label="Filter by book">
@@ -64,10 +64,11 @@
           (bookSelected)="onBookSelected($event)"
           (loadMore)="bookCatalog.loadMore()"
           (retry)="bookCatalog.refresh()"
+          (newBook)="onNewBook()"
           (manageBooks)="onManageBooks()"
         />
       </div>
-      <div role="search" class="min-w-0 sm:flex-1">
+      <div role="search" class="min-w-0 sm:max-w-md sm:flex-1">
         <label for="recipe-search" class="sr-only">Search recipes</label>
         <div class="relative">
           <input

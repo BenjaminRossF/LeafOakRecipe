@@ -59,6 +59,7 @@ export default class RecipeList {
   private readonly destroyRef = inject(DestroyRef);
   private readonly deletionCoordinator = inject(RecipeDeletionCoordinator);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('recipesHeading');
+  private readonly management = viewChild(RecipeListBookManagement);
   private requestController: AbortController | undefined;
   private initialQueryTransition!: Promise<void>;
   private resolveInitialQueryTransition!: () => void;
@@ -88,6 +89,7 @@ export default class RecipeList {
   readonly restoredRecipeId = signal<string | null>(null);
   readonly restorationAnnouncement = signal('');
   readonly deleteError = signal<string | null>(null);
+  readonly managementOpen = signal(false);
 
   readonly hasMore = computed(() => this.cursor() !== undefined);
 
@@ -282,7 +284,13 @@ export default class RecipeList {
   }
 
   onManageBooks(): void {
-    // Management remains mounted while its drawer is introduced in the next task.
+    this.managementOpen.set(true);
+    this.management()?.openManagement();
+  }
+
+  onNewBook(): void {
+    this.managementOpen.set(true);
+    this.management()?.openCreate();
   }
 
   isOwner(recipe: Recipe): boolean {

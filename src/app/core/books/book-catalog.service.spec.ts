@@ -124,6 +124,15 @@ describe('BookCatalogService', () => {
     expect(api.getBookById).not.toHaveBeenCalled();
   });
 
+  it('treats an authenticated session without a user identity as unavailable', async () => {
+    auth.userId.set(null);
+    await expect(catalog.resolveSelectedBook('book-1')).resolves.toEqual({
+      state: 'unavailable',
+      book: null,
+    });
+    expect(api.getBookById).not.toHaveBeenCalled();
+  });
+
   it('does not call the API for an anonymous session', async () => {
     auth.isAuthenticated.mockReturnValue(false);
     await catalog.loadFirstPage();

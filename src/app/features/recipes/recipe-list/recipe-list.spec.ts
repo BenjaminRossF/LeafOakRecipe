@@ -55,6 +55,7 @@ class Away {}
 describe('RecipeList', () => {
   let auth: ReturnType<typeof createAuthMock>;
   let getRecipes: ReturnType<typeof vi.fn>;
+  let getBooks: ReturnType<typeof vi.fn>;
   let getBookRecipes: ReturnType<typeof vi.fn>;
   let getBookById: ReturnType<typeof vi.fn>;
   let deleteRecipe: ReturnType<typeof vi.fn>;
@@ -89,6 +90,7 @@ describe('RecipeList', () => {
   async function setup(result: unknown = { recipes, cursor: undefined }) {
     auth = createAuthMock();
     getRecipes = vi.fn().mockResolvedValue(result);
+    getBooks = vi.fn().mockResolvedValue({ books: [book] });
     getBookRecipes = vi.fn().mockResolvedValue(result);
     getBookById = vi.fn().mockResolvedValue(book);
     deleteRecipe = vi.fn().mockResolvedValue({ ...recipes[0], status: 'PENDING_DELETE' });
@@ -103,7 +105,7 @@ describe('RecipeList', () => {
         {
           provide: BOOK_API,
           useValue: {
-            getBooks: vi.fn().mockResolvedValue({ books: [book] }),
+            getBooks,
             getBookById,
             getBookRecipes,
             deleteBook,
@@ -271,6 +273,34 @@ describe('RecipeList', () => {
       expect.any(AbortSignal),
     );
     expect(component.filteredRecipes().map((recipe) => recipe.id)).toEqual(['2']);
+  });
+
+  it('routes selector creation and management actions to the mounted management component', async () => {
+    await setup();
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/recipes', RecipeList);
+    await harness.fixture.whenStable();
+    const el = harness.fixture.nativeElement as HTMLElement;
+    const trigger = el.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement;
+
+    trigger.click();
+    await harness.fixture.whenStable();
+    (el.querySelector('[aria-label="New book"]') as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
+    const management = harness.fixture.debugElement.query(By.directive(RecipeListBookManagement))
+      .componentInstance as RecipeListBookManagement;
+    expect(management.modalOpen()).toBe(true);
+    expect(el.querySelector('app-recipe-list-book-management')?.classList.contains('hidden')).toBe(
+      false,
+    );
+
+    management.closeModal();
+    trigger.click();
+    await harness.fixture.whenStable();
+    (el.querySelector('[aria-label="Manage books"]') as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
+    expect(management.announcement()).toBe('Book management opened.');
+    expect(getBooks).toHaveBeenCalledTimes(1);
   });
 
   it('prevents duplicate loads and loads the next cursor', async () => {
