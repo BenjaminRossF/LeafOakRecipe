@@ -137,13 +137,13 @@ export class BookSelector implements OnDestroy {
   }
 
   onNewBook(): void {
-    this.newBook.emit();
     this.close();
+    this.newBook.emit();
   }
 
   onManageBooks(): void {
-    this.manageBooks.emit();
     this.close();
+    this.manageBooks.emit();
   }
 
   activateOnKey(event: KeyboardEvent): void {

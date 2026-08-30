@@ -74,6 +74,7 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
     icon: 'Utensils',
     color: '#3F5C45',
   });
+  readonly focusOrigin = input<HTMLElement | null>(null);
   readonly busy = input(false);
   readonly error = input<string | null>(null);
   readonly submitted = output<BookModalValue>();
@@ -125,13 +126,18 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
     });
   }
 
-  onEscape(): void {
-    if (this.open()) this.cancelled.emit();
+  onEscape(event?: KeyboardEvent): void {
+    if (!this.open()) return;
+    event?.preventDefault();
+    event?.stopImmediatePropagation();
+    this.cancelled.emit();
   }
 
   onDocumentPointerDown(event: PointerEvent): void {
     if (!this.open() || !this.dialog || this.dialog.nativeElement.contains(event.target as Node))
       return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
     this.cancelled.emit();
   }
 
@@ -169,7 +175,8 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
     if (!this.open() || !this.dialog || this.active) return;
     this.active = true;
     this.previouslyFocused =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      this.focusOrigin() ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     this.bodyOverflow = document.body.style.overflow;
     this.bodyTabIndex = document.body.getAttribute('tabindex');
     document.body.style.overflow = 'hidden';
@@ -187,7 +194,9 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
     for (const [element, inert] of this.previousInert) element.inert = inert;
     this.previousInert.clear();
     const fallback =
-      this.previouslyFocused && document.contains(this.previouslyFocused)
+      this.previouslyFocused &&
+      document.contains(this.previouslyFocused) &&
+      !this.previouslyFocused.inert
         ? this.previouslyFocused
         : document.querySelector<HTMLElement>('main, h1, [data-test="recipes-heading"]');
     if (restoreFocus) {

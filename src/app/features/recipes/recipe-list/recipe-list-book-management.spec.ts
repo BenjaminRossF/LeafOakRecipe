@@ -38,6 +38,107 @@ describe('RecipeListBookManagement', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps management closed until opened and exposes a focus-trapped drawer', async () => {
+    const catalog = {
+      books: signal<readonly Book[]>([book]),
+      error: signal<string | null>(null),
+      isLoading: signal(false),
+      loadFirstPage: vi.fn(),
+      refresh: vi.fn().mockResolvedValue(undefined),
+      invalidate: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    await TestBed.configureTestingModule({
+      imports: [RecipeListBookManagement],
+      providers: [
+        { provide: BOOK_API, useValue: {} },
+        { provide: BookCatalogService, useValue: catalog },
+        {
+          provide: RecipeDeletionCoordinator,
+          useValue: { onRestoration: vi.fn(() => () => undefined), restoredResource: signal(null) },
+        },
+        provideRouter([]),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(RecipeListBookManagement);
+    fixtures.add(fixture);
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-test="books-heading"]')).toBeNull();
+
+    const launcher = document.createElement('button');
+    document.body.append(launcher);
+    launcher.focus();
+    fixture.componentInstance.openManage();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')?.getAttribute('aria-modal')).toBe(
+      'true',
+    );
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.activeElement).toBe(
+      fixture.nativeElement.querySelector('[data-test="book-management-close"]'),
+    );
+    const drawer = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    const focusable = drawer.querySelectorAll<HTMLElement>('button:not([disabled])');
+    focusable[focusable.length - 1].focus();
+    drawer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+    expect(document.activeElement).toBe(focusable[0]);
+    fixture.componentInstance.closeDrawer();
+    expect(document.body.style.overflow).toBe('');
+    expect(document.activeElement).toBe(launcher);
+    launcher.remove();
+  });
+
+  it('opens the modal inside the drawer and gives modal Escape/outside precedence', async () => {
+    const catalog = {
+      books: signal<readonly Book[]>([book]),
+      error: signal<string | null>(null),
+      isLoading: signal(false),
+      loadFirstPage: vi.fn(),
+      refresh: vi.fn().mockResolvedValue(undefined),
+      invalidate: vi.fn(),
+      reconcile: vi.fn(),
+    };
+    await TestBed.configureTestingModule({
+      imports: [RecipeListBookManagement],
+      providers: [
+        { provide: BOOK_API, useValue: {} },
+        { provide: BookCatalogService, useValue: catalog },
+        {
+          provide: RecipeDeletionCoordinator,
+          useValue: { onRestoration: vi.fn(() => () => undefined), restoredResource: signal(null) },
+        },
+        provideRouter([]),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(RecipeListBookManagement);
+    fixtures.add(fixture);
+    const launcher = document.createElement('button');
+    document.body.append(launcher);
+    launcher.focus();
+    fixture.componentInstance.openManage();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const drawer = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    const newBook = fixture.nativeElement.querySelector(
+      '[data-test="book-management-control"]',
+    ) as HTMLButtonElement;
+    newBook.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[data-test="book-modal"]')).not.toBeNull();
+    expect(drawer.inert).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.modalOpen()).toBe(false);
+    expect(fixture.componentInstance.drawerOpen()).toBe(true);
+    expect(document.activeElement).toBe(newBook);
+    fixture.componentInstance.closeDrawer();
+    launcher.remove();
+  });
+
   it('owns typed create, update, and delete API orchestration', async () => {
     const api = {
       createBook: vi.fn().mockResolvedValue(book),

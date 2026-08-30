@@ -142,6 +142,7 @@ export default class RecipeList {
       if (!this.auth.isAuthenticated()) {
         this.authGeneration++;
         this.managementOpen.set(false);
+        this.management()?.closeDrawer();
         this.allRecipes.set([]);
         this.cursor.set(undefined);
         this.search.set('');
@@ -286,7 +287,7 @@ export default class RecipeList {
 
   onManageBooks(): void {
     this.managementOpen.set(true);
-    this.management()?.openManagement();
+    this.management()?.openManage();
   }
 
   onNewBook(): void {
@@ -470,8 +471,7 @@ export default class RecipeList {
             this.loadStarted = true;
             void this.loadPage();
           }
-        }
-        else if (this.bookFilterState() !== 'unavailable') void this.loadPage();
+        } else if (this.bookFilterState() !== 'unavailable') void this.loadPage();
         this.scheduleQueryFocus();
       }
     }
@@ -494,9 +494,7 @@ export default class RecipeList {
   private focusQueryTarget(targetName: string, attempt = 0): void {
     const root = this.heading()?.nativeElement.closest('app-root') ?? document;
     const target = root.querySelector<HTMLElement>(
-      targetName === 'selector'
-        ? '[data-test="book-selector-trigger"]'
-        : '#recipe-search',
+      targetName === 'selector' ? '[data-test="book-selector-trigger"]' : '#recipe-search',
     );
     if (!target) {
       if (attempt < 5) setTimeout(() => this.focusQueryTarget(targetName, attempt + 1));

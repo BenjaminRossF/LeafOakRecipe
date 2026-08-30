@@ -50,6 +50,7 @@
       [selectedBookId]="bookId()"
       (bookFilterCleared)="clearBookFilter()"
       (recipesReloadRequested)="reloadRecipes()"
+      (drawerClosed)="managementOpen.set(false)"
       [class.hidden]="!managementOpen()"
     />
     <div class="mb-6 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">

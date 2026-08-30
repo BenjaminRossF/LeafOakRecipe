@@ -1,79 +1,102 @@
-<section
-  aria-labelledby="books-heading"
-  class="mb-10 rounded-2xl border border-sage/40 bg-surface p-5 sm:p-6"
->
-  <div class="flex flex-wrap items-start justify-between gap-4">
-    <div>
-      <h2
-        id="books-heading"
-        data-test="books-heading"
-        tabindex="-1"
-        class="font-display text-xl font-semibold text-ink"
+@if (drawerOpen()) {
+  <div
+    class="fixed inset-0 z-40 bg-ink/40"
+    data-test="book-management-backdrop"
+    (click)="closeDrawer()"
+  ></div>
+  <section
+    #drawer
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-hidden]="modalOpen() ? 'true' : null"
+    aria-labelledby="books-heading"
+    class="fixed inset-y-0 right-0 z-40 flex w-full max-w-xl flex-col overflow-y-auto border-l border-sage/40 bg-surface p-5 shadow-2xl sm:p-7 [padding-bottom:env(safe-area-inset-bottom)] sm:w-[min(92vw,36rem)]"
+    (keydown)="onDrawerKeydown($event)"
+  >
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h2
+          id="books-heading"
+          data-test="books-heading"
+          tabindex="-1"
+          class="font-display text-xl font-semibold text-ink"
+        >
+          Books
+        </h2>
+        <p class="mt-1 text-sm text-ink-muted">Keep recipe shelves named and easy to recognize.</p>
+      </div>
+      <button
+        type="button"
+        data-test="book-management-close"
+        aria-label="Close book management"
+        (click)="closeDrawer()"
+        class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-2xl text-ink-muted hover:bg-cream-deep focus-visible:outline-leaf/50"
       >
-        Books
-      </h2>
-      <p class="mt-1 text-sm text-ink-muted">Keep recipe shelves named and easy to recognize.</p>
+        ×
+      </button>
     </div>
+
+    @if (error(); as message) {
+      <p role="alert" class="mt-4 text-sm text-danger">{{ message }}</p>
+    }
+    @if (catalog.error(); as message) {
+      <p role="alert" class="mt-4 text-sm text-danger">{{ message }}</p>
+    }
+    @if (catalog.isLoading() && !catalog.books().length) {
+      <p role="status" class="mt-5 flex items-center gap-2 text-sm text-ink-muted">
+        <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>Loading
+        books...
+      </p>
+    } @else if (!catalog.books().length) {
+      <p class="mt-5 text-sm text-ink-muted">No books yet. Create your first shelf.</p>
+    } @else {
+      <ul class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        @for (book of catalog.books(); track book.id) {
+          <li class="flex min-w-0 items-center gap-2 rounded-xl border border-sage/30 p-2">
+            <app-book-badge [book]="book" />
+            <div class="ml-auto flex shrink-0">
+              <button
+                type="button"
+                (click)="openEdit(book, $event)"
+                [attr.aria-label]="'Edit ' + book.bookName"
+                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-moss hover:bg-cream-deep focus-visible:outline-leaf/50"
+              >
+                <svg lucidePencil aria-hidden="true" class="h-4 w-4"></svg>
+              </button>
+              <button
+                type="button"
+                (click)="delete(book)"
+                [disabled]="pendingId() !== null"
+                [attr.aria-label]="'Delete ' + book.bookName"
+                class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-danger hover:bg-danger/10 focus-visible:outline-leaf/50 disabled:opacity-50"
+              >
+                <svg lucideTrash2 aria-hidden="true" class="h-4 w-4"></svg>
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    }
+
     <button
       type="button"
       data-test="book-management-control"
-      (click)="openCreate()"
+      (click)="openCreate($event)"
       class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-moss px-4 text-sm font-semibold text-cream hover:bg-moss-deep focus-visible:outline-leaf/50"
     >
       <svg lucidePlus aria-hidden="true" class="h-4 w-4"></svg>New book
     </button>
-  </div>
-
-  @if (error(); as message) {
-    <p role="alert" class="mt-4 text-sm text-danger">{{ message }}</p>
-  }
-  @if (catalog.error(); as message) {
-    <p role="alert" class="mt-4 text-sm text-danger">{{ message }}</p>
-  }
-  @if (catalog.isLoading() && !catalog.books().length) {
-    <p role="status" class="mt-5 flex items-center gap-2 text-sm text-ink-muted">
-      <svg lucideLoaderCircle aria-hidden="true" class="h-4 w-4 animate-spin"></svg>Loading books...
-    </p>
-  } @else if (!catalog.books().length) {
-    <p class="mt-5 text-sm text-ink-muted">No books yet. Create your first shelf.</p>
-  } @else {
-    <ul class="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      @for (book of catalog.books(); track book.id) {
-        <li class="flex min-w-0 items-center gap-2 rounded-xl border border-sage/30 p-2">
-          <app-book-badge [book]="book" />
-          <div class="ml-auto flex shrink-0">
-            <button
-              type="button"
-              (click)="openEdit(book)"
-              [attr.aria-label]="'Edit ' + book.bookName"
-              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-moss hover:bg-cream-deep focus-visible:outline-leaf/50"
-            >
-              <svg lucidePencil aria-hidden="true" class="h-4 w-4"></svg>
-            </button>
-            <button
-              type="button"
-              (click)="delete(book)"
-              [disabled]="pendingId() !== null"
-              [attr.aria-label]="'Delete ' + book.bookName"
-              class="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-danger hover:bg-danger/10 focus-visible:outline-leaf/50 disabled:opacity-50"
-            >
-              <svg lucideTrash2 aria-hidden="true" class="h-4 w-4"></svg>
-            </button>
-          </div>
-        </li>
-      }
-    </ul>
-  }
-
-  @if (modalOpen()) {
-    <app-book-modal
-      [open]="modalOpen()"
-      [mode]="modalMode()"
-      [initialValue]="initialValue()"
-      [busy]="pendingId() !== null"
-      [error]="error()"
-      (submitted)="save($event)"
-      (cancelled)="closeModal()"
-    />
-  }
-</section>
+  </section>
+}
+@if (modalOpen()) {
+  <app-book-modal
+    [open]="modalOpen()"
+    [mode]="modalMode()"
+    [initialValue]="initialValue()"
+    [focusOrigin]="modalFocusOrigin()"
+    [busy]="pendingId() !== null"
+    [error]="error()"
+    (submitted)="save($event)"
+    (cancelled)="closeModal()"
+  />
+}

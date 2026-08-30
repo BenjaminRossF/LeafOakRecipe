@@ -1,4 +1,20 @@
-import { Component, DestroyRef, OnInit, inject, input, output, signal } from '@angular/core';
+import {
+  AfterViewInit,
+  AfterViewChecked,
+  Component,
+  DestroyRef,
+  ElementRef,
+  Injector,
+  OnDestroy,
+  OnInit,
+  ViewChild,
+  afterNextRender,
+  inject,
+  runInInjectionContext,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { BOOK_API, BookApi } from '@app/core/api/book-api';
 import { BookCatalogService } from '@app/core/books/book-catalog.service';
@@ -11,12 +27,19 @@ import { LucideLoaderCircle, LucidePencil, LucidePlus, LucideTrash2 } from '@luc
 @Component({
   selector: 'app-recipe-list-book-management',
   imports: [BookModal, BookBadge, LucideLoaderCircle, LucidePencil, LucidePlus, LucideTrash2],
+  host: {
+    '(document:keydown.escape)': 'onEscape($event)',
+    '(document:pointerdown)': 'onDocumentPointerDown($event)',
+  },
   templateUrl: './recipe-list-book-management.html',
 })
-export class RecipeListBookManagement implements OnInit {
+export class RecipeListBookManagement
+  implements OnInit, AfterViewInit, AfterViewChecked, OnDestroy
+{
   private readonly api = inject<BookApi>(BOOK_API);
   private readonly deletionCoordinator = inject(RecipeDeletionCoordinator);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   readonly catalog = inject(BookCatalogService);
   readonly selectedBookId = input<string | null>(null);
   readonly created = output<Book>();
@@ -25,11 +48,20 @@ export class RecipeListBookManagement implements OnInit {
   readonly bookFilterCleared = output<void>();
   readonly recipesReloadRequested = output<void>();
   readonly modalOpen = signal(false);
+  readonly drawerOpen = signal(false);
   readonly modalMode = signal<BookModalMode>('create');
   readonly editingBook = signal<Book | null>(null);
   readonly pendingId = signal<string | null>(null);
   readonly error = signal<string | null>(null);
   readonly announcement = signal('');
+  readonly drawerClosed = output<void>();
+  @ViewChild('drawer') readonly drawer?: ElementRef<HTMLElement>;
+  readonly modalFocusOrigin = signal<HTMLElement | null>(null);
+  private focusOrigin: HTMLElement | null = null;
+  private bodyOverflow = '';
+  private previousInert = new Map<HTMLElement, boolean>();
+  private active = false;
+  private destroyed = false;
 
   ngOnInit(): void {
     void this.catalog.loadFirstPage();
@@ -47,14 +79,32 @@ export class RecipeListBookManagement implements OnInit {
     }
   }
 
-  openCreate(): void {
+  ngAfterViewInit(): void {
+    if (this.drawerOpen()) this.afterRenderActivate();
+  }
+
+  ngAfterViewChecked(): void {
+    if (this.drawerOpen() && !this.active) this.activateDrawer();
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    this.modalOpen.set(false);
+    this.deactivateDrawer(false);
+  }
+
+  openCreate(event?: Event): void {
+    this.openDrawer();
+    this.modalFocusOrigin.set(this.eventOrigin(event));
     this.error.set(null);
     this.editingBook.set(null);
     this.modalMode.set('create');
     this.modalOpen.set(true);
   }
 
-  openEdit(book: Book): void {
+  openEdit(book: Book, event?: Event): void {
+    this.openDrawer();
+    this.modalFocusOrigin.set(this.eventOrigin(event));
     this.error.set(null);
     this.editingBook.set(book);
     this.modalMode.set('edit');
@@ -63,10 +113,66 @@ export class RecipeListBookManagement implements OnInit {
 
   closeModal(): void {
     this.modalOpen.set(false);
+    queueMicrotask(() =>
+      queueMicrotask(() => {
+        if (this.drawer?.nativeElement.inert) this.drawer.nativeElement.inert = false;
+        const origin = this.modalFocusOrigin();
+        if (origin && document.contains(origin)) origin.focus();
+      }),
+    );
+  }
+
+  openManage(): void {
+    this.openDrawer();
+    this.announcement.set('Book management opened.');
   }
 
   openManagement(): void {
-    this.announcement.set('Book management opened.');
+    this.openManage();
+  }
+
+  closeDrawer(): void {
+    if (!this.drawerOpen()) return;
+    const modalWasOpen = this.modalOpen();
+    this.modalOpen.set(false);
+    this.drawerOpen.set(false);
+    if (modalWasOpen) {
+      runInInjectionContext(this.injector, () =>
+        afterNextRender(() => this.finishDrawerClose(true)),
+      );
+    } else {
+      this.finishDrawerClose(true);
+    }
+  }
+
+  onEscape(event: Event): void {
+    if (this.modalOpen()) return;
+    event.preventDefault();
+    this.closeDrawer();
+  }
+
+  onDocumentPointerDown(event: PointerEvent): void {
+    if (!this.drawerOpen() || this.modalOpen() || !this.drawer) return;
+    if (!this.drawer.nativeElement.contains(event.target as Node)) this.closeDrawer();
+  }
+
+  onDrawerKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Tab' || !this.drawer || this.modalOpen()) return;
+    const focusable = [
+      ...this.drawer.nativeElement.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ];
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   async save(value: BookModalValue): Promise<void> {
@@ -143,5 +249,76 @@ export class RecipeListBookManagement implements OnInit {
     return book
       ? { bookName: book.bookName, icon: book.icon, color: book.color }
       : { bookName: '', icon: 'Utensils', color: '#3F5C45' };
+  }
+
+  private openDrawer(): void {
+    if (!this.drawerOpen()) {
+      this.focusOrigin =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      this.drawerOpen.set(true);
+      this.afterRenderActivate();
+    }
+  }
+
+  private eventOrigin(event?: Event): HTMLElement | null {
+    return event?.currentTarget instanceof HTMLElement
+      ? event.currentTarget
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+  }
+
+  private activateDrawer(): void {
+    if (this.destroyed || !this.drawerOpen() || !this.drawer || this.active) return;
+    this.active = true;
+    this.bodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    for (const element of this.backgroundElements()) {
+      this.previousInert.set(element, element.inert);
+      element.inert = true;
+    }
+    queueMicrotask(() => this.drawer?.nativeElement.querySelector<HTMLElement>('button')?.focus());
+  }
+
+  private afterRenderActivate(): void {
+    runInInjectionContext(this.injector, () => afterNextRender(() => this.activateDrawer()));
+  }
+
+  private deactivateDrawer(restoreFocus: boolean): void {
+    if (!this.active) return;
+    this.active = false;
+    document.body.style.overflow = this.bodyOverflow;
+    for (const [element, inert] of this.previousInert) element.inert = inert;
+    this.previousInert.clear();
+    if (!restoreFocus) return;
+    const target =
+      this.focusOrigin && document.contains(this.focusOrigin) && !this.focusOrigin.inert
+        ? this.focusOrigin
+        : document.querySelector<HTMLElement>('#recipe-search, [data-test="recipes-heading"]');
+    target?.focus();
+  }
+
+  private finishDrawerClose(restoreFocus: boolean): void {
+    this.deactivateDrawer(restoreFocus);
+    this.drawerClosed.emit();
+  }
+
+  private backgroundElements(): HTMLElement[] {
+    const host = this.drawer?.nativeElement.closest<HTMLElement>('app-recipe-list-book-management');
+    if (!host) return [];
+    const background = new Set<HTMLElement>();
+    let current: HTMLElement | null = host;
+    while (current?.parentElement && current.parentElement !== document.body) {
+      for (const sibling of current.parentElement.children) {
+        if (sibling !== current && sibling instanceof HTMLElement) background.add(sibling);
+      }
+      current = current.parentElement;
+    }
+    if (current?.parentElement === document.body) {
+      for (const sibling of document.body.children) {
+        if (sibling !== current && sibling instanceof HTMLElement) background.add(sibling);
+      }
+    }
+    return [...background];
   }
 }
