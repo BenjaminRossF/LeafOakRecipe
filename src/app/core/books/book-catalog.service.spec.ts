@@ -21,6 +21,7 @@ describe('BookCatalogService', () => {
   let auth: {
     isAuthenticated: ReturnType<typeof vi.fn>;
     waitForReady: ReturnType<typeof vi.fn>;
+    userId: ReturnType<typeof signal<string | null>>;
     onLogout: ReturnType<typeof vi.fn>;
     sessionGeneration: ReturnType<typeof signal<number>>;
   };
@@ -31,6 +32,7 @@ describe('BookCatalogService', () => {
     auth = {
       isAuthenticated: vi.fn(() => true),
       waitForReady: vi.fn(async () => undefined),
+      userId: signal('user-1'),
       onLogout: vi.fn((listener: () => void) => {
         logout = listener;
         return () => undefined;
@@ -66,6 +68,60 @@ describe('BookCatalogService', () => {
     api.getBookById.mockResolvedValue(book);
     await expect(catalog.getBookById(book.id)).resolves.toEqual(book);
     expect(catalog.getCachedBookById(book.id)).toEqual(book);
+  });
+
+  it('resolves active and pending books without adding pending books to the catalog', async () => {
+    api.getBookById.mockResolvedValueOnce(book);
+    await expect(catalog.resolveSelectedBook('book-1')).resolves.toEqual({
+      state: 'active',
+      book,
+    });
+
+    const pending = {
+      ...book,
+      id: 'pending',
+      status: 'PENDING_DELETE' as const,
+      undoUntil: Math.floor(Date.now() / 1000) + 60,
+    };
+    api.getBookById.mockResolvedValueOnce(pending);
+    await expect(catalog.resolveSelectedBook('pending')).resolves.toEqual({
+      state: 'pending',
+      book: pending,
+    });
+    expect(catalog.books()).not.toContainEqual(pending);
+  });
+
+  it('returns unavailable for expired, missing, and foreign books', async () => {
+    api.getBookById.mockResolvedValueOnce({
+      ...book,
+      status: 'PENDING_DELETE',
+      undoUntil: Math.floor(Date.now() / 1000) - 1,
+    });
+    await expect(catalog.resolveSelectedBook('expired')).resolves.toEqual({
+      state: 'unavailable',
+      book: null,
+    });
+
+    api.getBookById.mockRejectedValueOnce(new Error('missing'));
+    await expect(catalog.resolveSelectedBook('missing')).resolves.toEqual({
+      state: 'unavailable',
+      book: null,
+    });
+
+    api.getBookById.mockResolvedValueOnce({ ...book, userId: 'other-user' });
+    await expect(catalog.resolveSelectedBook('foreign')).resolves.toEqual({
+      state: 'unavailable',
+      book: null,
+    });
+  });
+
+  it('does not look up a selected book anonymously', async () => {
+    auth.isAuthenticated.mockReturnValue(false);
+    await expect(catalog.resolveSelectedBook('book-1')).resolves.toEqual({
+      state: 'unavailable',
+      book: null,
+    });
+    expect(api.getBookById).not.toHaveBeenCalled();
   });
 
   it('does not call the API for an anonymous session', async () => {

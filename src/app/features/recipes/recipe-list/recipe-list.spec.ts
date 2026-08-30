@@ -192,13 +192,13 @@ describe('RecipeList', () => {
     await vi.waitFor(() =>
       expect(
         (harness.fixture.nativeElement as HTMLElement).querySelector(
-          'button[data-test="book-chip-book-1"]',
+          '[data-test="book-selector-trigger"]',
         ),
       ).not.toBeNull(),
     );
     const el = harness.fixture.nativeElement as HTMLElement;
     expect(el.querySelector('input[placeholder="Search recipes"]')).not.toBeNull();
-    expect(el.querySelector('label.sr-only')?.textContent).toContain('Search recipes');
+    expect(el.querySelector('label[for="recipe-search"]')?.textContent).toContain('Search recipes');
     const newRecipe = el.querySelector('a[title="New recipe"]');
     expect(newRecipe?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(newRecipe?.className).toContain('w-11');
@@ -245,6 +245,32 @@ describe('RecipeList', () => {
     (el.querySelector('button[title="Retry"]') as HTMLButtonElement)?.click();
     await harness.fixture.whenStable();
     expect(getRecipes).toHaveBeenCalledTimes(2);
+  });
+
+  it('selects a rendered book through the selector while preserving query and local search', async () => {
+    await setup({ recipes, cursor: 'next' });
+    const harness = await RouterTestingHarness.create();
+    const component = await harness.navigateByUrl('/recipes?search=bread&keep=yes', RecipeList);
+    await harness.fixture.whenStable();
+    const el = harness.fixture.nativeElement as HTMLElement;
+    component.search.set('bread');
+    const trigger = el.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement;
+    trigger.click();
+    await harness.fixture.whenStable();
+    const bookOption = [...el.querySelectorAll('section[aria-label="Choose a book"] button')].find(
+      (button) => button.getAttribute('aria-label') === book.bookName,
+    ) as HTMLButtonElement;
+    bookOption.click();
+    await harness.fixture.whenStable();
+    await vi.waitFor(() => expect(getBookRecipes).toHaveBeenCalled());
+    expect(TestBed.inject(Router).url).toBe('/recipes?search=bread&keep=yes&bookId=book-1');
+    expect(getBookRecipes).toHaveBeenLastCalledWith(
+      'book-1',
+      20,
+      undefined,
+      expect.any(AbortSignal),
+    );
+    expect(component.filteredRecipes().map((recipe) => recipe.id)).toEqual(['2']);
   });
 
   it('prevents duplicate loads and loads the next cursor', async () => {
@@ -578,6 +604,8 @@ describe('RecipeList', () => {
     await harness.navigateByUrl('/recipes?bookId=missing', RecipeList);
     await harness.fixture.whenStable();
     expect(getBookRecipes).not.toHaveBeenCalled();
+    (harness.fixture.nativeElement.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
     expect((harness.fixture.nativeElement as HTMLElement).textContent).toContain(
       'This book is unavailable.',
     );
@@ -590,11 +618,13 @@ describe('RecipeList', () => {
     const harness = await RouterTestingHarness.create();
     await harness.navigateByUrl('/recipes?keep=yes&bookId=uncached-active', RecipeList);
     await harness.fixture.whenStable();
-    const activeClear = [...harness.fixture.nativeElement.querySelectorAll('button')].find(
-      (button: HTMLButtonElement) => button.textContent?.includes('Clear book filter'),
+    (harness.fixture.nativeElement.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
+    const allBooks = [...harness.fixture.nativeElement.querySelectorAll('section button')].find(
+      (button: HTMLButtonElement) => button.textContent?.includes('All books'),
     ) as HTMLButtonElement;
-    expect(activeClear).toBeDefined();
-    activeClear.click();
+    expect(allBooks).toBeDefined();
+    allBooks.click();
     await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toBe('/recipes?keep=yes');
 
@@ -602,9 +632,11 @@ describe('RecipeList', () => {
       ...book,
       id: 'uncached-pending',
       status: 'PENDING_DELETE',
-      undoUntil: Date.now() + 60_000,
+      undoUntil: Math.floor(Date.now() / 1000) + 60,
     });
     await harness.navigateByUrl('/recipes?keep=yes&bookId=uncached-pending');
+    await harness.fixture.whenStable();
+    (harness.fixture.nativeElement.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement).click();
     await harness.fixture.whenStable();
     const pendingClear = [...harness.fixture.nativeElement.querySelectorAll('button')].find(
       (button: HTMLButtonElement) => button.textContent?.includes('Clear book filter'),
@@ -620,6 +652,7 @@ describe('RecipeList', () => {
     const harness = await RouterTestingHarness.create();
     const component = await harness.navigateByUrl('/recipes?bookId=book-1', RecipeList);
     await harness.fixture.whenStable();
+    await wait(0);
     getBookRecipes.mockResolvedValueOnce({ recipes: [recipes[1]], cursor: undefined });
     component.loadMore();
     await harness.fixture.whenStable();
@@ -702,7 +735,7 @@ describe('RecipeList', () => {
     resolvers.get('A')?.[1]({ ...book, id: 'A' });
     await harness.fixture.whenStable();
     expect(component.bookId()).toBe('A');
-    expect(getBookRecipes).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(getBookRecipes).toHaveBeenCalledOnce());
 
     resolvers.get('A')?.[0]({ ...book, id: 'A' });
     resolvers.get('B')?.[0]({ ...book, id: 'B' });
@@ -737,6 +770,8 @@ describe('RecipeList', () => {
     await harness.navigateByUrl('/recipes?bookId=expired', RecipeList);
     await harness.fixture.whenStable();
     expect(getBookRecipes).not.toHaveBeenCalled();
+    (harness.fixture.nativeElement.querySelector('[data-test="book-selector-trigger"]') as HTMLButtonElement).click();
+    await harness.fixture.whenStable();
     expect((harness.fixture.nativeElement as HTMLElement).textContent).toContain(
       'This book is unavailable.',
     );
@@ -745,7 +780,11 @@ describe('RecipeList', () => {
 
   it('loads a pending-delete book and reconciles its undo restoration', async () => {
     await setup({ recipes: [], cursor: undefined });
-    const pending = { ...book, status: 'PENDING_DELETE' as const, undoUntil: Date.now() + 10_000 };
+    const pending = {
+      ...book,
+      status: 'PENDING_DELETE' as const,
+      undoUntil: Math.floor(Date.now() / 1000) + 10,
+    };
     getBookById.mockResolvedValueOnce({ ...pending, id: 'pending-id' });
     getBookRecipes.mockResolvedValueOnce({ recipes: [], cursor: undefined });
     const harness = await RouterTestingHarness.create();
@@ -792,7 +831,7 @@ describe('RecipeList', () => {
     await vi.waitFor(() =>
       expect(
         (harness.fixture.nativeElement as HTMLElement).querySelector(
-          'button[data-test="book-chip-book-1"]',
+          '[data-test="book-selector-trigger"]',
         ),
       ).not.toBeNull(),
     );

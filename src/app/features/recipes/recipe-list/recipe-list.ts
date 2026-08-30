@@ -28,7 +28,7 @@ import {
 } from '@lucide/angular';
 import { ApiErrorResponse } from '@app/core/api/api-error';
 import { RecipeListBookManagement } from './recipe-list-book-management';
-import { BookFilterChip } from '@shared/ui/book-filter-chip/book-filter-chip';
+import { BookSelector } from '@shared/ui/book-selector/book-selector';
 
 const PAGE_SIZE = 20;
 
@@ -39,7 +39,7 @@ const PAGE_SIZE = 20;
     RouterLink,
     RecipeCard,
     RecipeListBookManagement,
-    BookFilterChip,
+    BookSelector,
     LucideLoaderCircle,
     LucideLogIn,
     LucidePlus,
@@ -60,7 +60,6 @@ export default class RecipeList {
   private readonly deletionCoordinator = inject(RecipeDeletionCoordinator);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('recipesHeading');
   private requestController: AbortController | undefined;
-  private bookResolutionController: AbortController | undefined;
   private initialQueryTransition!: Promise<void>;
   private resolveInitialQueryTransition!: () => void;
   private initialQueryTransitionActive = true;
@@ -118,7 +117,6 @@ export default class RecipeList {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
       this.requestController?.abort();
-      this.bookResolutionController?.abort();
     });
     this.initialQueryTransition = new Promise(
       (resolve) => (this.resolveInitialQueryTransition = resolve),
@@ -150,7 +148,6 @@ export default class RecipeList {
         this.pendingDeleteIds.set(new Set());
         this.deleteError.set(null);
         this.requestController?.abort();
-        this.bookResolutionController?.abort();
       }
     });
     void this.initialize();
@@ -259,8 +256,7 @@ export default class RecipeList {
 
   clearBookFilter(): void {
     if (!this.bookId()) return;
-    this.focusAfterTransition = null;
-    this.focusBookChip(null);
+    this.focusAfterTransition = 'search';
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { bookId: null },
@@ -269,8 +265,7 @@ export default class RecipeList {
   }
 
   selectBook(id: string, selected: boolean): void {
-    this.focusAfterTransition = selected ? id : null;
-    this.focusBookChip(selected ? id : null);
+    this.focusAfterTransition = selected ? 'selector' : 'search';
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParams: { bookId: selected ? id : null },
@@ -278,16 +273,16 @@ export default class RecipeList {
     });
   }
 
-  bookChipSelected(id: string): boolean {
-    return this.bookId() === id;
+  onBookSelected(id: string | null): void {
+    if (id === null) {
+      this.clearBookFilter();
+      return;
+    }
+    this.selectBook(id, true);
   }
 
-  isSelectedBook(book: { id: string }): boolean {
-    return book.id === this.bookId();
-  }
-
-  selectedBookNotInCatalog(): boolean {
-    return !this.bookCatalog.books().some((book) => this.isSelectedBook(book));
+  onManageBooks(): void {
+    // Management remains mounted while its drawer is introduced in the next task.
   }
 
   isOwner(recipe: Recipe): boolean {
@@ -413,7 +408,6 @@ export default class RecipeList {
     const transitionGeneration = ++this.queryTransitionGeneration;
     this.queryTransitionPending = true;
     this.requestController?.abort();
-    this.bookResolutionController?.abort();
     this.listGeneration++;
     this.bookId.set(id);
     this.selectedBook.set(null);
@@ -445,35 +439,32 @@ export default class RecipeList {
         this.completeInitialQueryTransition();
       return;
     }
-    const controller = new AbortController();
-    this.bookResolutionController = controller;
     try {
-      const book =
-        this.bookCatalog.getCachedBookById(id) ??
-        (await this.bookApi.getBookById(id, controller.signal));
+      const resolution = await this.bookCatalog.resolveSelectedBook(id);
       if (
         this.destroyed ||
         this.bookId() !== id ||
         transitionGeneration !== this.queryTransitionGeneration
       )
         return;
-      if (!book || (book.status === 'PENDING_DELETE' && (book.undoUntil ?? 0) <= Date.now())) {
-        this.bookFilterState.set('unavailable');
-      } else {
-        this.selectedBook.set(book);
-        this.bookFilterState.set(book.status === 'PENDING_DELETE' ? 'pending' : 'active');
-      }
+      this.selectedBook.set(resolution.book);
+      this.bookFilterState.set(resolution.state);
     } catch {
       if (this.bookId() === id && transitionGeneration === this.queryTransitionGeneration)
         this.bookFilterState.set('unavailable');
     } finally {
       if (this.bookId() === id && transitionGeneration === this.queryTransitionGeneration) {
         this.queryTransitionPending = false;
-        if (initial) this.completeInitialQueryTransition();
+        if (initial) {
+          this.completeInitialQueryTransition();
+          if (this.auth.isAuthenticated() && this.bookFilterState() !== 'unavailable') {
+            this.loadStarted = true;
+            void this.loadPage();
+          }
+        }
         else if (this.bookFilterState() !== 'unavailable') void this.loadPage();
         this.scheduleQueryFocus();
       }
-      if (this.bookResolutionController === controller) this.bookResolutionController = undefined;
     }
   }
 
@@ -488,16 +479,18 @@ export default class RecipeList {
     if (this.focusAfterTransition === undefined) return;
     const focusTarget = this.focusAfterTransition;
     this.focusAfterTransition = undefined;
-    queueMicrotask(() => queueMicrotask(() => this.focusBookChip(focusTarget)));
+    queueMicrotask(() => queueMicrotask(() => this.focusQueryTarget(focusTarget ?? 'search')));
   }
 
-  private focusBookChip(id: string | null, attempt = 0): void {
+  private focusQueryTarget(targetName: string, attempt = 0): void {
     const root = this.heading()?.nativeElement.closest('app-root') ?? document;
-    const target = id
-      ? root.querySelector<HTMLElement>(`button[data-test="book-chip-${id}"]`)
-      : root.querySelector<HTMLElement>('#recipe-search');
+    const target = root.querySelector<HTMLElement>(
+      targetName === 'selector'
+        ? '[data-test="book-selector-trigger"]'
+        : '#recipe-search',
+    );
     if (!target) {
-      if (attempt < 5) setTimeout(() => this.focusBookChip(id, attempt + 1));
+      if (attempt < 5) setTimeout(() => this.focusQueryTarget(targetName, attempt + 1));
       return;
     }
     target.focus();

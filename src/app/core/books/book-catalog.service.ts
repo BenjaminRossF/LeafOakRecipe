@@ -5,6 +5,11 @@ import { Book } from '@app/core/models/book';
 
 const PAGE_SIZE = 20;
 
+export type SelectedBookResolution =
+  | { state: 'active'; book: Book }
+  | { state: 'pending'; book: Book }
+  | { state: 'unavailable'; book: null };
+
 @Service()
 export class BookCatalogService {
   private readonly api = inject<BookApi>(BOOK_API);
@@ -13,6 +18,7 @@ export class BookCatalogService {
   private abortController: AbortController | undefined;
   private readonly lookupControllers = new Set<AbortController>();
   private generation = 0;
+  private lookupGeneration = 0;
   private sessionGeneration = -1;
 
   readonly books = signal<readonly Book[]>([]);
@@ -65,6 +71,7 @@ export class BookCatalogService {
 
   reconcile(book: Book): void {
     this.generation++;
+    this.lookupGeneration++;
     if (book.status === 'ACTIVE') this.booksById.set(book.id, book);
     else this.booksById.delete(book.id);
     this.books.set([...this.booksById.values()].filter((item) => item.status === 'ACTIVE'));
@@ -91,8 +98,37 @@ export class BookCatalogService {
     return undefined;
   }
 
+  async resolveSelectedBook(id: string): Promise<SelectedBookResolution> {
+    const cached = this.getCachedBookById(id);
+    if (cached) return { state: 'active', book: cached };
+    if (!(await this.canLoad())) return { state: 'unavailable', book: null };
+
+    const generation = this.lookupGeneration;
+    const controller = new AbortController();
+    this.lookupControllers.add(controller);
+    try {
+      const book = await this.api.getBookById(id, controller.signal);
+      if (
+        !this.isCurrentLookup(generation) ||
+        (typeof this.auth.userId === 'function' &&
+          this.auth.userId() &&
+          book.userId !== this.auth.userId()) ||
+        (book.status === 'PENDING_DELETE' &&
+          (book.undoUntil ?? 0) <= Math.floor(Date.now() / 1000))
+      )
+        return { state: 'unavailable', book: null };
+      if (book.status === 'ACTIVE') this.cache(book);
+      return { state: book.status === 'PENDING_DELETE' ? 'pending' : 'active', book };
+    } catch {
+      return { state: 'unavailable', book: null };
+    } finally {
+      this.lookupControllers.delete(controller);
+    }
+  }
+
   invalidate(id?: string): void {
     this.generation++;
+    this.lookupGeneration++;
     this.abortController?.abort();
     this.abortController = undefined;
     for (const controller of this.lookupControllers) controller.abort();
@@ -133,5 +169,9 @@ export class BookCatalogService {
 
   private isCurrent(generation: number): boolean {
     return generation === this.generation && this.auth.isAuthenticated();
+  }
+
+  private isCurrentLookup(generation: number): boolean {
+    return generation === this.lookupGeneration && this.auth.isAuthenticated();
   }
 }

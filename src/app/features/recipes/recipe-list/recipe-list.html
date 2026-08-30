@@ -50,56 +50,48 @@
       [selectedBookId]="bookId()"
       (bookFilterCleared)="clearBookFilter()"
       (recipesReloadRequested)="reloadRecipes()"
+      class="hidden"
     />
-    <div class="mb-6" aria-labelledby="book-filter-label">
-      <p id="book-filter-label" class="mb-2 text-sm font-semibold text-ink-muted">Filter by book</p>
-      @if (bookFilterState() === 'resolving') {
-        <p role="status" class="text-sm text-ink-muted">Finding that book...</p>
-      } @else if (bookFilterState() === 'pending') {
-        <div class="flex flex-wrap items-center gap-3">
-          <p role="status" class="text-sm text-ink-muted">
-            This book is pending deletion. Recipes remain available until the undo window ends.
-          </p>
-          <button
-            type="button"
-            (click)="clearBookFilter()"
-            class="min-h-11 rounded-lg border border-sage px-3 text-sm font-semibold text-moss focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf/50"
-          >
-            Clear book filter
-          </button>
-        </div>
-      } @else if (bookFilterState() === 'unavailable') {
-        <div class="flex flex-wrap items-center gap-3" role="alert">
-          <p class="text-sm text-danger">This book is unavailable.</p>
-          <button
-            type="button"
-            (click)="clearBookFilter()"
-            class="min-h-11 rounded-lg border border-sage px-3 text-sm font-semibold text-moss focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf/50"
-          >
-            Clear book filter
-          </button>
-        </div>
-      } @else if (bookCatalog.books().length) {
-        <div class="flex flex-wrap gap-2">
-          @for (book of bookCatalog.books(); track book.id) {
-            <app-book-filter-chip
-              [book]="book"
-              [selected]="bookChipSelected(book.id)"
-              [testId]="'book-chip-' + book.id"
-              (toggled)="selectBook(book.id, $event)"
-            />
+    <div class="mb-6 flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end">
+      <div class="min-w-0 sm:flex-1" aria-label="Filter by book">
+        <app-book-selector
+          [books]="bookCatalog.books()"
+          [selectedBook]="selectedBook()"
+          [isLoading]="bookCatalog.isLoading()"
+          [hasMore]="bookCatalog.cursor() !== undefined"
+          [error]="bookCatalog.error()"
+          [filterState]="bookFilterState()"
+          (bookSelected)="onBookSelected($event)"
+          (loadMore)="bookCatalog.loadMore()"
+          (retry)="bookCatalog.refresh()"
+          (manageBooks)="onManageBooks()"
+        />
+      </div>
+      <div role="search" class="min-w-0 sm:flex-1">
+        <label for="recipe-search" class="sr-only">Search recipes</label>
+        <div class="relative">
+          <input
+            id="recipe-search"
+            type="search"
+            autocomplete="off"
+            [value]="search()"
+            (input)="onSearchInput($event)"
+            class="min-h-11 w-full rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
+            placeholder="Search recipes"
+          />
+          @if (search().trim()) {
+            <button
+              type="button"
+              (click)="clearSearch()"
+              title="Clear search"
+              aria-label="Clear search"
+              class="absolute right-2 top-1/2 inline-flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center text-sm font-semibold text-moss hover:text-moss-deep focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf/50"
+            >
+              <svg lucideX aria-hidden="true" class="h-4 w-4"></svg>
+            </button>
           }
         </div>
-      }
-      @if (bookId() && bookFilterState() === 'active' && selectedBookNotInCatalog()) {
-        <button
-          type="button"
-          (click)="clearBookFilter()"
-          class="mt-2 min-h-11 rounded-lg border border-sage px-3 text-sm font-semibold text-moss focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf/50"
-        >
-          Clear book filter
-        </button>
-      }
+      </div>
     </div>
     @if (createError(); as message) {
       <div
@@ -123,32 +115,6 @@
         <p class="text-sm text-danger">{{ message }}</p>
       </div>
     }
-
-    <div role="search" class="mb-6 flex flex-col gap-3 sm:max-w-sm">
-      <label for="recipe-search" class="sr-only">Search recipes</label>
-      <div class="relative">
-        <input
-          id="recipe-search"
-          type="search"
-          autocomplete="off"
-          [value]="search()"
-          (input)="onSearchInput($event)"
-          class="w-full min-h-11 rounded-lg border border-sage bg-surface px-3 py-2 text-base text-ink placeholder:text-ink-muted focus:border-leaf"
-          placeholder="Search recipes"
-        />
-        @if (search().trim()) {
-          <button
-            type="button"
-            (click)="clearSearch()"
-            title="Clear search"
-            aria-label="Clear search"
-            class="absolute right-2 top-1/2 inline-flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center text-sm font-semibold text-moss hover:text-moss-deep focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-leaf/50"
-          >
-            <svg lucideX aria-hidden="true" class="h-4 w-4"></svg>
-          </button>
-        }
-      </div>
-    </div>
 
     <div
       aria-live="polite"
