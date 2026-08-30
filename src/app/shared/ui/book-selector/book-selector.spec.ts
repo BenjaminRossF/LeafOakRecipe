@@ -90,7 +90,7 @@ describe('BookSelector', () => {
     expect(panel.querySelector('svg[lucidecookie]')).not.toBeNull();
   });
 
-  it('uses the selected book icon and persisted color on the closed trigger', async () => {
+  it('uses the selected book icon and color marker on the closed trigger', async () => {
     const selected = makeBook('selected', 'Dark pantry', 'Martini', '#123456');
     const fixture = await render({ selectedBook: selected });
     const trigger = fixture.nativeElement.querySelector(
@@ -98,8 +98,8 @@ describe('BookSelector', () => {
     ) as HTMLElement;
     expect(trigger.querySelector('svg[lucidemartini]')).not.toBeNull();
     expect(trigger.querySelector('svg[lucidebookopen]')).toBeNull();
-    expect(trigger.style.backgroundColor).toBe('rgb(18, 52, 86)');
-    expect(trigger.style.color).toBe('rgb(255, 255, 255)');
+    expect(trigger.style.getPropertyValue('--book-color')).toBe('#123456');
+    expect(trigger.querySelector('[data-test="book-selector-trigger-marker"]')).not.toBeNull();
     expect(trigger.textContent).toContain('Dark pantry');
   });
 
@@ -109,7 +109,7 @@ describe('BookSelector', () => {
     await fixture.whenStable();
     const bookButton = fixture.nativeElement.querySelectorAll('section button')[3] as HTMLElement;
     expect(bookButton.style.getPropertyValue('--book-color')).toBe('#123456');
-    expect(bookButton.style.getPropertyValue('--book-foreground')).toBe('#FFFFFF');
+    expect(bookButton.querySelector('[data-test="book-selector-marker"]')).not.toBeNull();
     expect(bookButton.getAttribute('aria-pressed')).toBe('true');
     expect(bookButton.querySelector('[lucidecheck]')).not.toBeNull();
   });

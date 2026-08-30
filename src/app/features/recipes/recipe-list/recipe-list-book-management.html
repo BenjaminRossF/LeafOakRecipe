@@ -58,7 +58,7 @@
       <ul class="mt-6 w-full max-w-full space-y-3 border-t border-sage/30 pt-5 sm:w-fit">
         @for (book of catalog.books(); track book.id) {
           <li
-            class="flex w-full max-w-full min-w-0 items-center gap-0 rounded-xl border border-sage/30 px-0 py-2"
+            class="flex w-full max-w-full min-w-0 items-center gap-0 rounded-xl border border-sage/30 px-2 py-2"
           >
             <app-book-badge [book]="book" class="min-w-0" />
             <div class="ml-auto flex shrink-0 gap-1">

@@ -12,49 +12,52 @@
     [attr.aria-controls]="panelId"
     (click)="toggle()"
     (keydown)="activateOnKey($event)"
-    [style.background-color]="selectedBook()?.color ?? null"
-    [style.border-color]="selectedBook()?.color ?? null"
-    [style.color]="selectedBook() ? foreground(selectedBook()!) : null"
-    class="inline-flex min-h-11 w-full max-w-full items-center gap-2 rounded-lg border border-sage bg-surface px-3 text-sm font-semibold text-ink hover:bg-cream-deep focus-visible:outline-leaf/50 sm:w-auto"
+    [style.--book-color]="selectedBook()?.color ?? null"
+    class="inline-flex min-h-11 w-full max-w-full items-center gap-2 rounded-lg border border-cream-deep bg-surface px-2 py-1.5 text-sm font-semibold text-ink transition-colors duration-200 hover:border-sage hover:bg-cream-deep focus-visible:outline-leaf/50 sm:w-auto"
   >
     @if (selectedBook(); as book) {
+      <span
+        aria-hidden="true"
+        data-test="book-selector-trigger-marker"
+        class="h-5 w-1.5 shrink-0 rounded-full bg-[color:var(--book-color)]"
+      ></span>
       @switch (book.icon) {
         @case ('Wine') {
-          <svg lucideWine aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideWine aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
         @case ('Martini') {
-          <svg lucideMartini aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideMartini aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
         @case ('Utensils') {
-          <svg lucideUtensils aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideUtensils aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
         @case ('Salad') {
-          <svg lucideSalad aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideSalad aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
         @case ('CakeSlice') {
-          <svg lucideCakeSlice aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideCakeSlice aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
         @case ('Croissant') {
-          <svg lucideCroissant aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideCroissant aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
         @case ('Soup') {
-          <svg lucideSoup aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideSoup aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
         @case ('GitFork') {
-          <svg lucideGitFork aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideGitFork aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
         @case ('IceCreamBowl') {
-          <svg lucideIceCreamBowl aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideIceCreamBowl aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
         @default {
-          <svg lucideCookie aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+          <svg lucideCookie aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
         }
       }
     } @else {
-      <svg lucideBookOpen aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+      <svg lucideBookOpen aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
     }
     <span class="min-w-0 truncate">{{ selectedLabel() }}</span>
-    <svg lucideChevronDown aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+    <svg lucideChevronDown aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
   </button>
 
   @if (expanded()) {
@@ -104,39 +107,47 @@
               (click)="selectBook(book.id)"
               (keydown)="activateOnKey($event)"
               [style.--book-color]="book.color"
-              [style.--book-foreground]="foreground(book)"
-              class="flex min-h-11 w-full items-center gap-3 rounded-lg bg-[color:var(--book-color)] px-2 py-2 text-left text-sm font-semibold text-[color:var(--book-foreground)] hover:opacity-90 focus-visible:outline-leaf/50"
+              class="flex min-h-11 w-full items-center gap-2 rounded-lg border border-cream-deep bg-surface px-2 py-1.5 text-left text-sm font-semibold text-ink transition-colors duration-200 hover:border-sage hover:bg-cream-deep aria-[pressed=true]:border-moss aria-[pressed=true]:bg-cream-deep focus-visible:outline-leaf/50"
             >
+              <span
+                aria-hidden="true"
+                data-test="book-selector-marker"
+                class="h-5 w-1.5 shrink-0 rounded-full bg-[color:var(--book-color)]"
+              ></span>
               @switch (book.icon) {
                 @case ('Wine') {
-                  <svg lucideWine aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg lucideWine aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
                 }
                 @case ('Martini') {
-                  <svg lucideMartini aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg lucideMartini aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
                 }
                 @case ('Utensils') {
-                  <svg lucideUtensils aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg lucideUtensils aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
                 }
                 @case ('Salad') {
-                  <svg lucideSalad aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg lucideSalad aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
                 }
                 @case ('CakeSlice') {
-                  <svg lucideCakeSlice aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg lucideCakeSlice aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
                 }
                 @case ('Croissant') {
-                  <svg lucideCroissant aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg lucideCroissant aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
                 }
                 @case ('Soup') {
-                  <svg lucideSoup aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg lucideSoup aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
                 }
                 @case ('GitFork') {
-                  <svg lucideGitFork aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg lucideGitFork aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
                 }
                 @case ('IceCreamBowl') {
-                  <svg lucideIceCreamBowl aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg
+                    lucideIceCreamBowl
+                    aria-hidden="true"
+                    class="h-3.5 w-3.5 shrink-0 text-ink-muted"
+                  ></svg>
                 }
                 @default {
-                  <svg lucideCookie aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+                  <svg lucideCookie aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
                 }
               }
               <span class="min-w-0 flex-1 truncate" [attr.title]="book.bookName">{{

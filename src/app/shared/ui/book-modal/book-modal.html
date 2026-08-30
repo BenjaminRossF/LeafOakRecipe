@@ -189,12 +189,49 @@
         </div>
         <div class="flex items-center justify-between gap-3">
           <span
-            class="rounded-full px-3 py-2 text-sm font-semibold text-ink"
-            [style.background-color]="model().color"
-            [style.color]="foreground()"
+            class="inline-flex min-h-11 max-w-full min-w-0 items-center gap-2 rounded-md border border-cream-deep bg-surface px-2 py-1.5 text-sm font-semibold text-ink"
             data-test="book-preview"
-            >{{ model().bookName || 'Book preview' }}</span
           >
+            <span
+              class="h-5 w-1.5 shrink-0 rounded-full"
+              [style.background-color]="model().color"
+              data-test="book-preview-marker"
+              aria-hidden="true"
+            ></span>
+            @switch (model().icon) {
+              @case ('Wine') {
+                <svg lucideWine aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+              @case ('Martini') {
+                <svg lucideMartini aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+              @case ('Utensils') {
+                <svg lucideUtensils aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+              @case ('Salad') {
+                <svg lucideSalad aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+              @case ('CakeSlice') {
+                <svg lucideCakeSlice aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+              @case ('Croissant') {
+                <svg lucideCroissant aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+              @case ('Soup') {
+                <svg lucideSoup aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+              @case ('GitFork') {
+                <svg lucideGitFork aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+              @case ('IceCreamBowl') {
+                <svg lucideIceCreamBowl aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+              @default {
+                <svg lucideCookie aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-ink-muted"></svg>
+              }
+            }
+            <span class="min-w-0 truncate">{{ model().bookName || 'Book preview' }}</span>
+          </span>
           <button
             type="submit"
             [disabled]="busy() || !bookForm().valid()"

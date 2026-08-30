@@ -58,8 +58,11 @@ describe('BookModal', () => {
     const preview = fixture.nativeElement.querySelector(
       '[data-test="book-preview"]',
     ) as HTMLElement;
-    expect(preview.style.backgroundColor).toBe('rgb(171, 205, 239)');
-    expect(preview.style.color).toBe('rgb(0, 0, 0)');
+    expect(
+      (preview.querySelector('[data-test="book-preview-marker"]') as HTMLElement).style
+        .backgroundColor,
+    ).toBe('rgb(171, 205, 239)');
+    expect(preview.querySelector('svg[lucidewine]')).not.toBeNull();
   });
 
   it('renders the ten preset colors in order and selects Blue and Orange by label', async () => {
@@ -105,25 +108,23 @@ describe('BookModal', () => {
     expect(colorInputs[7].checked).toBe(true);
     expect(fixture.componentInstance.model().color).toBe('#2F5D8C');
     expect(
-      (fixture.nativeElement.querySelector('[data-test="book-preview"]') as HTMLElement).style
-        .backgroundColor,
+      (
+        fixture.nativeElement.querySelector(
+          '[data-test="book-preview-marker"]',
+        ) as HTMLElement
+      ).style.backgroundColor,
     ).toBe('rgb(47, 93, 140)');
-    expect(
-      (fixture.nativeElement.querySelector('[data-test="book-preview"]') as HTMLElement).style
-        .color,
-    ).toBe('rgb(255, 255, 255)');
     colorLabels[8]?.click();
     await fixture.whenStable();
     expect(colorInputs[8].checked).toBe(true);
     expect(fixture.componentInstance.model().color).toBe('#B4532A');
     expect(
-      (fixture.nativeElement.querySelector('[data-test="book-preview"]') as HTMLElement).style
-        .backgroundColor,
+      (
+        fixture.nativeElement.querySelector(
+          '[data-test="book-preview-marker"]',
+        ) as HTMLElement
+      ).style.backgroundColor,
     ).toBe('rgb(180, 83, 42)');
-    expect(
-      (fixture.nativeElement.querySelector('[data-test="book-preview"]') as HTMLElement).style
-        .color,
-    ).toBe('rgb(255, 255, 255)');
   });
 
   it.each([
@@ -133,7 +134,7 @@ describe('BookModal', () => {
     ['#2F5D8C', '#FFFFFF'],
     ['#B4532A', '#FFFFFF'],
     ['#abcdef', '#000000'],
-  ])('updates preview background and foreground for %s', async (color, foreground) => {
+  ])('updates preview marker color for %s', async (color) => {
     await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
     const fixture = TestBed.createComponent(BookModal);
     fixture.componentRef.setInput('initialValue', {
@@ -145,8 +146,10 @@ describe('BookModal', () => {
     const preview = fixture.nativeElement.querySelector(
       '[data-test="book-preview"]',
     ) as HTMLElement;
-    expect(preview.style.backgroundColor).toBe(cssColor(color));
-    expect(preview.style.color).toBe(cssColor(foreground));
+    expect(
+      (preview.querySelector('[data-test="book-preview-marker"]') as HTMLElement).style
+        .backgroundColor,
+    ).toBe(cssColor(color));
   });
 
   it('keeps hidden radios focusable and exposes tile focus styling', async () => {

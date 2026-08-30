@@ -28,13 +28,14 @@ describe('BookBadge', () => {
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
     const badge = el.querySelector('[data-test="book-badge"]') as HTMLAnchorElement;
-    const iconTile = badge.querySelector('[data-test="book-badge-icon"]') as HTMLElement;
+    const marker = badge.querySelector('[data-test="book-badge-marker"]') as HTMLElement;
     const icon = badge.querySelector('svg[lucidewine]');
 
     expect(badge.textContent).toContain(book.bookName);
     expect(badge.style.getPropertyValue('--book-color')).toBe(book.color);
     expect(badge.className).toContain('min-h-11');
-    expect(iconTile.className).toContain('text-[color:var(--book-foreground)]');
+    expect(marker.className).toContain('bg-[color:var(--book-color)]');
+    expect(marker.getAttribute('aria-hidden')).toBe('true');
     expect(icon).not.toBeNull();
     expect(icon?.getAttribute('aria-hidden')).toBe('true');
     expect(badge.href).toContain('/recipes?bookId=b1');
@@ -53,11 +54,11 @@ describe('BookBadge', () => {
     fixture.componentRef.setInput('book', { ...book, color });
     await fixture.whenStable();
     const badge = fixture.nativeElement.querySelector('[data-test="book-badge"]') as HTMLElement;
-    const iconTile = badge.querySelector('[data-test="book-badge-icon"]') as HTMLElement;
+    const marker = badge.querySelector('[data-test="book-badge-marker"]') as HTMLElement;
     expect(badge.style.getPropertyValue('--book-color')).toBe(color);
     expect(badge.className).toContain('min-h-11');
     expect(badge.style.getPropertyValue('--book-foreground')).toBe(foreground);
-    expect(iconTile.className).toContain('text-[color:var(--book-foreground)]');
+    expect(marker).not.toBeNull();
     expect(badge.className).toContain('focus-visible:ring-2');
   });
 });
