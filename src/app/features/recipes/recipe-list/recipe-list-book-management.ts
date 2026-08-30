@@ -136,7 +136,7 @@ export class RecipeListBookManagement
     if (drawer?.inert) drawer.inert = false;
     const origin = this.modalFocusOrigin();
     const target =
-      origin && document.contains(origin) && !origin.inert
+      origin && document.contains(origin) && !this.hasInertAncestor(origin)
         ? origin
         : this.drawerClose?.nativeElement;
     target?.focus();
@@ -376,5 +376,14 @@ export class RecipeListBookManagement
       }
     }
     return [...background];
+  }
+
+  private hasInertAncestor(element: HTMLElement): boolean {
+    let current: HTMLElement | null = element;
+    while (current) {
+      if (current.inert) return true;
+      current = current.parentElement;
+    }
+    return false;
   }
 }

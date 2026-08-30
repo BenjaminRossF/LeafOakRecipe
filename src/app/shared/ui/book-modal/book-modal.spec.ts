@@ -288,4 +288,23 @@ describe('BookModal', () => {
     expect(document.activeElement).toBe(document.body);
     expect(document.body.tabIndex).toBe(-1);
   });
+
+  it('does not restore focus to an origin inside an inert ancestor', async () => {
+    const shell = document.createElement('div');
+    const launcher = document.createElement('button');
+    shell.inert = true;
+    shell.append(launcher);
+    document.body.append(shell);
+    try {
+      await TestBed.configureTestingModule({ imports: [BookModal] }).compileComponents();
+      const fixture = TestBed.createComponent(BookModal);
+      fixture.componentRef.setInput('focusOrigin', launcher);
+      await fixture.whenStable();
+      fixture.destroy();
+      expect(document.activeElement).not.toBe(launcher);
+      expect(document.activeElement).toBe(document.body);
+    } finally {
+      shell.remove();
+    }
+  });
 });

@@ -61,5 +61,17 @@ Tests       39 passed (39)
 
 ```text
 Management + modal tests: 2 files passed, 32 tests passed
-Recipe-list regression: 1 file passed, 39 tests passed
+ Recipe-list regression: 1 file passed, 39 tests passed
+ ```
+
+## Remaining Finding Fix
+
+- Updated modal and drawer focus validation to walk each origin’s complete ancestor chain and reject any native `inert` ancestor, not only an inert origin element or attribute selector.
+- Kept the existing `BookModal.deactivated` coordination contract so the drawer is released before management restores launcher focus.
+- Added a regression test covering a modal origin nested inside an inert ancestor.
+
+## Remaining Finding Verification
+
+```text
+Management + modal tests: 2 files passed, 33 tests passed
 ```

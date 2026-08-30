@@ -110,6 +110,7 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['initialValue'] && !this.busy() && !this.active)
       this.model.set({ ...this.initialValue() });
+    if (changes['focusOrigin'] && this.active) this.previouslyFocused = this.focusOrigin();
     if (changes['open'] && this.open()) queueMicrotask(() => this.activate());
     if (changes['open'] && !this.open()) this.deactivate(true);
   }
@@ -149,9 +150,7 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
   onDialogKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Tab' || !this.dialog) return;
     const focusable = [
-      ...this.dialog.nativeElement.querySelectorAll<HTMLElement>(
-        OVERLAY_FOCUSABLE_SELECTOR,
-      ),
+      ...this.dialog.nativeElement.querySelectorAll<HTMLElement>(OVERLAY_FOCUSABLE_SELECTOR),
     ];
     if (!focusable.length) return;
     const first = focusable[0];
@@ -201,16 +200,20 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
     const origin =
       this.previouslyFocused &&
       document.contains(this.previouslyFocused) &&
-        !this.previouslyFocused.inert
+      !this.hasInertAncestor(this.previouslyFocused)
         ? this.previouslyFocused
         : null;
     const fallback = this.focusFallback();
     if (restoreFocus) {
-      if (!origin && fallback && fallback.closest('[inert]')) {
+      if (!origin && fallback && this.hasInertAncestor(fallback)) {
         this.deactivated.emit();
         return;
       }
-      const target = origin ?? fallback ?? document.querySelector<HTMLElement>('main, h1, [data-test="recipes-heading"]') ?? document.body;
+      const target =
+        origin ??
+        fallback ??
+        document.querySelector<HTMLElement>('main, h1, [data-test="recipes-heading"]') ??
+        document.body;
       if (target === document.body && !document.body.hasAttribute('tabindex')) {
         document.body.setAttribute('tabindex', '-1');
       }
@@ -227,6 +230,15 @@ export class BookModal implements OnChanges, AfterViewInit, OnDestroy {
       this.dialog?.nativeElement.closest('[data-test="book-modal-backdrop"]')?.parentElement ??
       null
     );
+  }
+
+  private hasInertAncestor(element: HTMLElement): boolean {
+    let current: HTMLElement | null = element;
+    while (current) {
+      if (current.inert) return true;
+      current = current.parentElement;
+    }
+    return false;
   }
 
   private backgroundElements(): HTMLElement[] {
