@@ -17,6 +17,18 @@ const books = [
   makeBook('two', 'Summer baking', 'NotAnIcon', '#123456'),
 ];
 
+const canonicalBooks = [
+  'Wine',
+  'Martini',
+  'Utensils',
+  'Salad',
+  'CakeSlice',
+  'Croissant',
+  'Soup',
+  'GitFork',
+  'IceCreamBowl',
+].map((icon, index) => makeBook(`canonical-${index}`, icon, icon, '#3F5C45'));
+
 describe('BookSelector', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({ imports: [BookSelector] }).compileComponents();
@@ -63,6 +75,32 @@ describe('BookSelector', () => {
     expect(panel.querySelector('svg[lucidewine]')).not.toBeNull();
     expect(panel.querySelector('svg[lucidecookie]')).not.toBeNull();
     expect(panel.querySelector('svg[lucidecheck]')).not.toBeNull();
+  });
+
+  it('renders every canonical icon branch and the unknown-icon cookie fallback', async () => {
+    const fixture = await render({
+      books: [...canonicalBooks, makeBook('unknown', 'Unknown', 'Other')],
+    });
+    fixture.nativeElement.querySelector('button').click();
+    await fixture.whenStable();
+    const panel = fixture.nativeElement.querySelector('section') as HTMLElement;
+    for (const icon of canonicalBooks.map((book) => iconSelector(book.icon))) {
+      expect(panel.querySelector(`svg[${icon}]`)).not.toBeNull();
+    }
+    expect(panel.querySelector('svg[lucidecookie]')).not.toBeNull();
+  });
+
+  it('uses the selected book icon and persisted color on the closed trigger', async () => {
+    const selected = makeBook('selected', 'Dark pantry', 'Martini', '#123456');
+    const fixture = await render({ selectedBook: selected });
+    const trigger = fixture.nativeElement.querySelector(
+      '[data-test="book-selector-trigger"]',
+    ) as HTMLElement;
+    expect(trigger.querySelector('svg[lucidemartini]')).not.toBeNull();
+    expect(trigger.querySelector('svg[lucidebookopen]')).toBeNull();
+    expect(trigger.style.backgroundColor).toBe('rgb(18, 52, 86)');
+    expect(trigger.style.color).toBe('rgb(255, 255, 255)');
+    expect(trigger.textContent).toContain('Dark pantry');
   });
 
   it('uses arbitrary colors and readable foreground without color-only selection meaning', async () => {
@@ -126,15 +164,42 @@ describe('BookSelector', () => {
 
     trigger.click();
     await fixture.whenStable();
-    (fixture.nativeElement.querySelector('[aria-label="New book"]') as HTMLButtonElement)?.click();
+    const newBook = fixture.nativeElement.querySelector(
+      '[aria-label="New book"]',
+    ) as HTMLButtonElement;
+    newBook.click();
     expect(created).toHaveBeenCalled();
     expect(component.expanded()).toBe(false);
+    expect(document.activeElement).toBe(trigger);
     trigger.click();
     await fixture.whenStable();
-    (
-      fixture.nativeElement.querySelector('[aria-label="Manage books"]') as HTMLButtonElement
-    )?.click();
+    const manage = fixture.nativeElement.querySelector(
+      '[aria-label="Manage books"]',
+    ) as HTMLButtonElement;
+    manage.click();
     expect(managed).toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('emits retry and load more actions', async () => {
+    const fixture = await render({ error: 'Offline', hasMore: true });
+    const component = fixture.componentInstance;
+    const retry = vi.fn();
+    const loadMore = vi.fn();
+    component.retry.subscribe(retry);
+    component.loadMore.subscribe(loadMore);
+    fixture.nativeElement.querySelector('button').click();
+    await fixture.whenStable();
+    (
+      fixture.nativeElement.querySelector('button[aria-label="Try again"]') as HTMLButtonElement
+    ).click();
+    fixture.nativeElement.querySelector('button:not([aria-label])') as HTMLButtonElement;
+    const load = [...fixture.nativeElement.querySelectorAll('section button')].find((button) =>
+      button.textContent?.includes('Load more'),
+    ) as HTMLButtonElement;
+    load.click();
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(loadMore).toHaveBeenCalledTimes(1);
   });
 
   it('supports Escape, outside and inside pointerdown, Enter, and Space', async () => {
@@ -160,13 +225,41 @@ describe('BookSelector', () => {
       'section button',
     )[1] as HTMLButtonElement;
     allBooks.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    allBooks.click();
     expect(component.expanded()).toBe(false);
     trigger.click();
     await fixture.whenStable();
     allBooks.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
-    allBooks.click();
     expect(component.expanded()).toBe(false);
+  });
+
+  it('restores focus to an external launcher or safe page fallback on destroy', async () => {
+    const launcher = document.createElement('button');
+    document.body.append(launcher);
+    const fallback = document.createElement('h1');
+    fallback.tabIndex = -1;
+    document.body.append(fallback);
+    try {
+      launcher.focus();
+      const fixture = await render();
+      const trigger = fixture.nativeElement.querySelector('button') as HTMLButtonElement;
+      trigger.click();
+      await fixture.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      fixture.destroy();
+      expect(document.activeElement).toBe(launcher);
+
+      const second = await render();
+      const secondTrigger = second.nativeElement.querySelector('button') as HTMLButtonElement;
+      secondTrigger.click();
+      await second.whenStable();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      launcher.remove();
+      second.destroy();
+      expect(document.activeElement).toBe(fallback);
+    } finally {
+      launcher.remove();
+      fallback.remove();
+    }
   });
 
   it('clamps the panel to the viewport and removes global listeners on destroy', async () => {
@@ -193,8 +286,18 @@ describe('BookSelector', () => {
     expect(panel.className).toContain('w-[min(22rem,calc(100vw-1rem))]');
     expect(panel.querySelector('.max-h-\\[70vh\\]')).not.toBeNull();
     expect(Number.parseFloat(panel.style.left)).toBeGreaterThanOrEqual(8);
+    const keydownRemove = vi.spyOn(document, 'removeEventListener');
+    const resizeRemove = vi.spyOn(window, 'removeEventListener');
     fixture.destroy();
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(component.expanded()).toBe(false);
+    expect(keydownRemove).toHaveBeenCalledWith('keydown', expect.any(Function));
+    expect(keydownRemove).toHaveBeenCalledWith('pointerdown', expect.any(Function));
+    expect(resizeRemove).toHaveBeenCalledWith('resize', expect.any(Function));
+    expect(resizeRemove).toHaveBeenCalledWith('scroll', expect.any(Function), true);
   });
 });
+
+function iconSelector(icon: string): string {
+  return `lucide${icon.toLowerCase()}`;
+}

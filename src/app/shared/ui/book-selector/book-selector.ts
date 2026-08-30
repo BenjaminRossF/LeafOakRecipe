@@ -80,6 +80,7 @@ export class BookSelector implements OnDestroy {
   @ViewChild('panel') private panel?: ElementRef<HTMLElement>;
   private readonly host = inject(ElementRef<HTMLElement>);
   private previouslyFocused: HTMLElement | null = null;
+  private focusOwned = false;
   private destroyed = false;
   private readonly onResize = () => this.positionPanel();
   private readonly onScroll = () => this.positionPanel();
@@ -98,6 +99,7 @@ export class BookSelector implements OnDestroy {
     }
     this.previouslyFocused =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.focusOwned = true;
     this.expanded.set(true);
     setTimeout(() => {
       if (this.destroyed) return;
@@ -109,6 +111,7 @@ export class BookSelector implements OnDestroy {
   close(): void {
     if (!this.expanded()) return;
     this.expanded.set(false);
+    this.focusOwned = false;
     const fallback =
       this.previouslyFocused && document.contains(this.previouslyFocused)
         ? this.previouslyFocused
@@ -141,6 +144,12 @@ export class BookSelector implements OnDestroy {
   onManageBooks(): void {
     this.manageBooks.emit();
     this.close();
+  }
+
+  activateOnKey(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).click();
   }
 
   private positionPanel(): void {
@@ -179,10 +188,28 @@ export class BookSelector implements OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    const activeElement = document.activeElement;
+    const focusIsInSelector =
+      activeElement instanceof HTMLElement &&
+      (this.trigger?.nativeElement.contains(activeElement) ||
+        this.panel?.nativeElement.contains(activeElement));
+    const ownsFocus = this.expanded() && this.focusOwned && focusIsInSelector;
     document.removeEventListener('keydown', this.onDocumentKeydown);
     document.removeEventListener('pointerdown', this.onDocumentPointerdown);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('scroll', this.onScroll, true);
     this.expanded.set(false);
+    this.focusOwned = false;
+    if (!ownsFocus) return;
+
+    const fallback =
+      this.previouslyFocused &&
+      !this.host.nativeElement.contains(this.previouslyFocused) &&
+      document.contains(this.previouslyFocused)
+        ? this.previouslyFocused
+        : ([...document.querySelectorAll<HTMLElement>('h1, main')]
+            .reverse()
+            .find((element) => element.tabIndex >= -1) ?? null);
+    fallback?.focus();
   }
 }
