@@ -81,3 +81,32 @@ Book color documentation. The management component itself was not changed.
 - The planning checklist in `doc/plan.md` intentionally retains its historical
   Task 4 checklist references; no application or feature documentation retains
   obsolete chip/card behavior.
+
+## Review Fixes
+
+- Marked the August 24 UI section explicitly historical and pointed it to the
+  current compact selector/drawer contract; chips are no longer described as
+  current UI.
+- Removed the duplicate `BookSelector` from the general Shared UI row in
+  `doc/architecture.md`; the book-specific Shared UI ownership row remains the
+  sole architecture entry.
+- Marked the completed planning checklist's chip and old Books-card references
+  as historical migration targets. Unrelated dated implementation reports were
+  left unchanged.
+
+## Review Fix Verification
+
+- Documentation search confirmed chip wording is either explicitly historical or
+  a cleanup/migration reference; no current UI description uses chips.
+- Prettier and `git diff --check` passed for all modified files.
+
+## Follow-up Review Verification
+
+- Updated `doc/changes/2026-08-24-books.md` to label its chip wording historical
+  and identify the compact selector as current.
+- Confirmed `doc/architecture.md` has exactly one Shared UI ownership row for
+  `BookSelector`.
+- Marked planning migration-target references as historical and replaced the
+  remaining current detail-design "chip" wording with "selector choice".
+- Documentation reference search and Prettier checks passed; no application
+  behavior changed, so no additional application test or build run was needed.
