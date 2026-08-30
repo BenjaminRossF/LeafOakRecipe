@@ -138,4 +138,122 @@
     animation: ingredient-appear 0.3s ease-out both;
     overflow: hidden;
   }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .book-management-backdrop-in {
+      animation: book-management-backdrop-in 220ms ease-out both;
+    }
+
+    .book-management-backdrop-out {
+      animation: book-management-backdrop-out 180ms ease-in both;
+    }
+
+    .book-modal-slide-in {
+      animation: book-modal-slide-in 220ms ease-out both;
+    }
+
+    .book-modal-slide-out {
+      animation: book-modal-slide-out 180ms ease-in both;
+    }
+
+    .book-selector-slide-in {
+      animation: book-selector-slide-in 180ms ease-out both;
+    }
+
+    .book-selector-slide-out {
+      animation: book-selector-slide-out 140ms ease-in both;
+    }
+
+    .book-management-slide-in {
+      animation: book-management-slide-in 220ms ease-out both;
+    }
+
+    .book-management-slide-out {
+      animation: book-management-slide-out 180ms ease-in both;
+    }
+  }
+}
+
+@keyframes book-management-backdrop-in {
+  from {
+    opacity: 0;
+    backdrop-filter: blur(0);
+  }
+  to {
+    opacity: 1;
+    backdrop-filter: blur(2px);
+  }
+}
+
+@keyframes book-management-backdrop-out {
+  from {
+    opacity: 1;
+    backdrop-filter: blur(2px);
+  }
+  to {
+    opacity: 0;
+    backdrop-filter: blur(0);
+  }
+}
+
+@keyframes book-modal-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes book-modal-slide-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+
+@keyframes book-selector-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes book-selector-slide-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+}
+
+@keyframes book-management-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes book-management-slide-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
 }
