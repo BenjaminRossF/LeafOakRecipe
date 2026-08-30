@@ -6,39 +6,44 @@
   [attr.title]="book().bookName"
   [attr.aria-label]="'Filter recipes by ' + book().bookName"
   data-test="book-badge"
-  class="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-[color:var(--book-color)] bg-[color:var(--book-color)] px-3 py-2 text-sm font-semibold text-[color:var(--book-foreground)] outline-2 outline-offset-2 outline-white transition focus-visible:outline-white focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-cream"
+  class="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full border border-sage/60 bg-surface px-2.5 py-1.5 text-sm font-semibold text-ink transition-colors duration-200 hover:border-[color:var(--book-color)] hover:bg-cream-deep focus-visible:outline-white focus-visible:ring-2 focus-visible:ring-leaf focus-visible:ring-offset-2 focus-visible:ring-offset-cream"
 >
-  @switch (book().icon) {
-    @case ('Wine') {
-      <svg lucideWine aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
+  <span
+    data-test="book-badge-icon"
+    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[color:var(--book-color)] text-[color:var(--book-foreground)]"
+  >
+    @switch (book().icon) {
+      @case ('Wine') {
+        <svg lucideWine aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
+      @case ('Martini') {
+        <svg lucideMartini aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
+      @case ('Utensils') {
+        <svg lucideUtensils aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
+      @case ('Salad') {
+        <svg lucideSalad aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
+      @case ('CakeSlice') {
+        <svg lucideCakeSlice aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
+      @case ('Croissant') {
+        <svg lucideCroissant aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
+      @case ('Soup') {
+        <svg lucideSoup aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
+      @case ('GitFork') {
+        <svg lucideGitFork aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
+      @case ('IceCreamBowl') {
+        <svg lucideIceCreamBowl aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
+      @default {
+        <svg lucideCookie aria-hidden="true" class="h-3.5 w-3.5"></svg>
+      }
     }
-    @case ('Martini') {
-      <svg lucideMartini aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
-    }
-    @case ('Utensils') {
-      <svg lucideUtensils aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
-    }
-    @case ('Salad') {
-      <svg lucideSalad aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
-    }
-    @case ('CakeSlice') {
-      <svg lucideCakeSlice aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
-    }
-    @case ('Croissant') {
-      <svg lucideCroissant aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
-    }
-    @case ('Soup') {
-      <svg lucideSoup aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
-    }
-    @case ('GitFork') {
-      <svg lucideGitFork aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
-    }
-    @case ('IceCreamBowl') {
-      <svg lucideIceCreamBowl aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
-    }
-    @default {
-      <svg lucideCookie aria-hidden="true" class="h-4 w-4 shrink-0"></svg>
-    }
-  }
-  <span class="min-w-0 break-words">{{ book().bookName }}</span>
+  </span>
+  <span class="min-w-0 max-w-[min(16rem,60vw)] truncate">{{ book().bookName }}</span>
 </a>
