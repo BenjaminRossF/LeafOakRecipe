@@ -4167,10 +4167,12 @@ describe('RecipeDetail', () => {
     const { fixture } = await render();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[data-test="recipe-actions-trigger"]')).not.toBeNull();
+    expect(el.querySelector('[data-test="attached-books-region"]')).toBeNull();
     expect(el.querySelector('[data-test="attached-books"]')).toBeNull();
     userId.set(OTHER_ID);
     await fixture.whenStable();
     expect(el.querySelector('[data-test="recipe-actions-trigger"]')).toBeNull();
+    expect(el.querySelector('[data-test="attached-books-region"]')).toBeNull();
     expect(el.querySelector('[data-test="attached-books"]')).toBeNull();
   });
 

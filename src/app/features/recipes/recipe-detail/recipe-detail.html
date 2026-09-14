@@ -229,15 +229,19 @@
             }
           </div>
 
-          <div class="mt-3 min-h-11 max-w-2xl" aria-live="polite">
-            @if (attachedBooks().length > 0) {
+          @if (attachedBooks().length > 0) {
+            <div
+              data-test="attached-books-region"
+              class="mt-3 min-h-11 max-w-2xl"
+              aria-live="polite"
+            >
               <div data-test="attached-books" class="flex flex-wrap items-center gap-2">
                 @for (book of attachedBooks(); track book.id) {
                   <app-book-badge [book]="book" />
                 }
               </div>
-            }
-          </div>
+            </div>
+          }
 
           <!-- Servings (click-to-edit, discreet — title pattern) -->
           @if (editingPart() === 'portion') {

@@ -875,6 +875,10 @@ changes. TTL cleanup is asynchronous and best effort, not the undo-window author
 | `DELETE` | `/recipes/{id}/books/{bookId}` | `200 {}` |
 | `GET` | `/books/{bookId}/recipes` | `200 { recipes: Recipe[]; cursor?: string }` |
 
+For attach and detach, `id` is the recipe ID path parameter and `bookId` is the book ID path
+parameter. The request body is omitted and Cognito authentication is required. Attach returns
+`200 RecipeBook`; detach returns `200 {}`. `PATCH /recipes/{id}` does not manage relationships.
+
 Attach verifies both owner-scoped entities are active and conditionally prevents duplicate
 relationships. Missing or foreign/inactive owners return `404`; duplicate attachment returns
 `409`; transaction conflicts return `409`. Detach returns `404` when the relationship is absent.
